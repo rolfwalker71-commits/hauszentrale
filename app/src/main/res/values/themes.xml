@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Hauszentrale" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/hz_ground</item>
+        <item name="android:statusBarColor">@color/hz_ground</item>
+        <item name="android:navigationBarColor">@color/hz_ground</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <color name="hz_ground">#07090D</color>
+    <color name="hz_accent">#F2A541</color>
+</resources>

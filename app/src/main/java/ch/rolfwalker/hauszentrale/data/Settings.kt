@@ -1,0 +1,91 @@
+package ch.rolfwalker.hauszentrale.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/**
+ * All settings in one place, backed by SharedPreferences and mirrored as Compose state.
+ * Secrets (token, password) live in [Secrets], never here.
+ */
+object Settings {
+    private lateinit var p: SharedPreferences
+
+    fun init(ctx: Context) {
+        p = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        proxmoxUrl = p.getString("proxmoxUrl", "https://192.168.5.101:8006")!!
+        proxmoxTokenId = p.getString("proxmoxTokenId", "root@pam!hauszentrale")!!
+        proxmoxFingerprint = p.getString("proxmoxFingerprint", null)
+        synologyUrl = p.getString("synologyUrl", "https://192.168.5.5:5501")!!
+        synologyUser = p.getString("synologyUser", "hauszentrale")!!
+        synologyFingerprint = p.getString("synologyFingerprint", null)
+        weatherName = p.getString("weatherName", "Altdorf UR")!!
+        weatherLat = p.getFloat("weatherLat", 46.8805f).toDouble()
+        weatherLon = p.getFloat("weatherLon", 8.6444f).toDouble()
+        favorites = p.getString("favorites", "")!!.split(',').filter { it.isNotBlank() }
+        hiddenApps = p.getStringSet("hiddenApps", emptySet())!!.toSet()
+        sound = p.getBoolean("sound", true)
+        vibration = p.getBoolean("vibration", true)
+        overlay = p.getBoolean("overlay", true)
+        notifications = p.getBoolean("notifications", true)
+        storageWarnPercent = p.getInt("storageWarnPercent", 90)
+        monitorInBackground = p.getBoolean("monitorInBackground", false)
+        homeOverride = p.getBoolean("homeOverride", true)
+        stationClock = p.getBoolean("stationClock", false)
+        expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
+    }
+
+    var proxmoxUrl by pref("proxmoxUrl", "")
+    var proxmoxTokenId by pref("proxmoxTokenId", "")
+    var proxmoxFingerprint by prefN("proxmoxFingerprint")
+    var synologyUrl by pref("synologyUrl", "")
+    var synologyUser by pref("synologyUser", "")
+    var synologyFingerprint by prefN("synologyFingerprint")
+    var weatherName by pref("weatherName", "")
+    var weatherLat by prefD("weatherLat", 0.0)
+    var weatherLon by prefD("weatherLon", 0.0)
+
+    /** Package names of the favourite row, in order. Empty = not chosen yet (filled from usage or alphabetically). */
+    var favorites by prefList("favorites")
+    var hiddenApps by prefSet("hiddenApps")
+
+    /** Global switches for sound and vibration (apply to the whole app). */
+    var sound by prefB("sound", true)
+    var vibration by prefB("vibration", true)
+    var overlay by prefB("overlay", true)
+    var notifications by prefB("notifications", true)
+    var storageWarnPercent by prefI("storageWarnPercent", 90)
+    var monitorInBackground by prefB("monitorInBackground", false)
+    var homeOverride by prefB("homeOverride", true)
+    /** Second hand sweeps in 58.5 s and waits at twelve, the minute hand jumps. */
+    var stationClock by prefB("stationClock", false)
+
+    /** Guests (`node/vmid`) seen running; a stopped one in this set raises a warning until acknowledged. */
+    var expectedRunning by prefSet("expectedRunning")
+
+    // --- tiny delegates: Compose state + immediate write ---
+    private class Box<T>(var v: T)
+
+    private fun pref(key: String, def: String) = Delegate(def, { p.edit().putString(key, it).apply() })
+    private fun prefN(key: String) = Delegate<String?>(null, { p.edit().putString(key, it).apply() })
+    private fun prefB(key: String, def: Boolean) = Delegate(def, { p.edit().putBoolean(key, it).apply() })
+    private fun prefI(key: String, def: Int) = Delegate(def, { p.edit().putInt(key, it).apply() })
+    private fun prefD(key: String, def: Double) = Delegate(def, { p.edit().putFloat(key, it.toFloat()).apply() })
+    private fun prefList(key: String) = Delegate<List<String>>(emptyList(), { p.edit().putString(key, it.joinToString(",")).apply() })
+    private fun prefSet(key: String) = Delegate<Set<String>>(emptySet(), { p.edit().putStringSet(key, it).apply() })
+
+    class Delegate<T>(initial: T, private val write: (T) -> Unit) {
+        private var state = mutableStateOf(initial)
+        private var loaded = false
+        operator fun getValue(thisRef: Any?, prop: kotlin.reflect.KProperty<*>): T = state.value
+        operator fun setValue(thisRef: Any?, prop: kotlin.reflect.KProperty<*>, value: T) {
+            val changed = state.value != value
+            state.value = value
+            // the first assignment in init() only loads; later ones persist
+            if (loaded && changed) write(value)
+            loaded = true
+        }
+    }
+}

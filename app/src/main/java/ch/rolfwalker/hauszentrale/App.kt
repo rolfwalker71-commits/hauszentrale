@@ -1,0 +1,21 @@
+package ch.rolfwalker.hauszentrale
+
+import android.app.Application
+import ch.rolfwalker.hauszentrale.data.Secrets
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.system.Alerts
+import ch.rolfwalker.hauszentrale.system.Device
+import ch.rolfwalker.hauszentrale.system.MonitorService
+
+class App : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Settings.init(this)
+        Secrets.init(this)
+        Alerts.init(this)
+        HouseMonitor.init(this)
+        // On the TV the monitor runs all the time (warning card over films); on phones only if switched on.
+        if (Device.isTv(this) || Settings.monitorInBackground) MonitorService.start(this)
+    }
+}

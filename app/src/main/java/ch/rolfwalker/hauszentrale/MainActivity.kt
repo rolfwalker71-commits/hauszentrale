@@ -1,0 +1,75 @@
+package ch.rolfwalker.hauszentrale
+
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import ch.rolfwalker.hauszentrale.apps.AppRepo
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.system.Alerts
+import ch.rolfwalker.hauszentrale.system.Device
+import ch.rolfwalker.hauszentrale.ui.AlertsScreen
+import ch.rolfwalker.hauszentrale.ui.AllAppsScreen
+import ch.rolfwalker.hauszentrale.ui.Launcher
+import ch.rolfwalker.hauszentrale.ui.PhoneHome
+import ch.rolfwalker.hauszentrale.ui.ProxmoxScreen
+import ch.rolfwalker.hauszentrale.ui.Screen
+import ch.rolfwalker.hauszentrale.ui.SettingsScreen
+import ch.rolfwalker.hauszentrale.ui.SynologyScreen
+import ch.rolfwalker.hauszentrale.ui.theme.HauszentraleTheme
+import kotlinx.coroutines.launch
+
+class MainActivity : ComponentActivity() {
+    private val stack = mutableStateListOf(Screen.Home)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val tv = Device.isTv(this)
+        if (intent?.getStringExtra("screen") == "alerts") stack.add(Screen.Alerts)
+        lifecycleScope.launch { AppRepo.load(this@MainActivity) }
+        setContent {
+            HauszentraleTheme {
+                val house by HouseMonitor.state.collectAsStateWithLifecycle()
+                val apps by AppRepo.apps.collectAsStateWithLifecycle()
+                LifecycleResumeEffect(Unit) {
+                    HouseMonitor.acquire()
+                    Alerts.launcherVisible = true
+                    onPauseOrDispose { HouseMonitor.release(); Alerts.launcherVisible = false }
+                }
+                val favorites = remember(apps, Settings.favorites) { AppRepo.favorites(apps) }
+                val nav: (Screen) -> Unit = { stack.add(it) }
+                val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }
+                // the home screen of a launcher has nowhere to go back to
+                BackHandler(enabled = stack.size > 1 || tv) { back() }
+                when (stack.last()) {
+                    Screen.Home -> if (tv) Launcher(house, apps, favorites, nav) else PhoneHome(house, nav)
+                    Screen.AllApps -> AllAppsScreen(apps, back)
+                    Screen.Settings -> SettingsScreen(tv, back)
+                    Screen.Proxmox -> ProxmoxScreen(house, tv, back)
+                    Screen.Synology -> SynologyScreen(house, tv, back)
+                    Screen.Alerts -> AlertsScreen(house, tv, back)
+                }
+                LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Home button: back to the start screen; from a notification: straight to the warnings
+        stack.clear(); stack.add(Screen.Home)
+        if (intent.getStringExtra("screen") == "alerts") stack.add(Screen.Alerts)
+        lifecycleScope.launch { AppRepo.load(this@MainActivity) }
+    }
+}

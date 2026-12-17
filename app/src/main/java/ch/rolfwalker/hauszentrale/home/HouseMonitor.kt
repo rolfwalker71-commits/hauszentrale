@@ -1,0 +1,192 @@
+package ch.rolfwalker.hauszentrale.home
+
+import android.content.Context
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.system.Alerts
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+
+enum class Source { PROXMOX, SYNOLOGY }
+
+data class Alert(val key: String, val source: Source, val title: String, val detail: String, val since: LocalDateTime, val guestKey: String? = null)
+
+/** Result of the last poll of one system: data, or an error text, or not set up. */
+data class Part<T>(val data: T? = null, val error: String? = null, val configured: Boolean = false, val at: LocalDateTime? = null)
+
+data class House(
+    val proxmox: Part<ProxmoxStatus> = Part(),
+    val synology: Part<SynologyStatus> = Part(),
+    val weather: Weather? = null,
+    val alerts: List<Alert> = emptyList(),
+    val updatedAt: LocalDateTime? = null,
+    /** Guest id → progress text of a running power action. */
+    val busy: Map<String, String> = emptyMap(),
+)
+
+/**
+ * Polls Proxmox and Synology every minute and the weather every 15 minutes while someone needs it
+ * (the launcher on screen or the monitor service), and turns the state into warnings.
+ */
+object HouseMonitor {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _state = MutableStateFlow(House())
+    val state: StateFlow<House> = _state
+
+    private var job: Job? = null
+    private var users = 0
+    private var weatherAt = 0L
+    private var proxmoxFailures = 0
+    private val alertSince = mutableMapOf<String, LocalDateTime>()
+    private val announced = mutableSetOf<String>()
+    private lateinit var app: Context
+
+    fun init(ctx: Context) { app = ctx.applicationContext }
+
+    @Synchronized fun acquire() {
+        users++
+        if (job?.isActive != true) job = scope.launch { loop() }
+    }
+
+    @Synchronized fun release() {
+        users = (users - 1).coerceAtLeast(0)
+        if (users == 0) { job?.cancel(); job = null }
+    }
+
+    fun refreshNow(weatherToo: Boolean = false) {
+        if (weatherToo) weatherAt = 0
+        scope.launch { poll() }
+    }
+
+    private suspend fun loop() {
+        while (scope.isActive) {
+            poll()
+            delay(60_000)
+        }
+    }
+
+    private val pollLock = kotlinx.coroutines.sync.Mutex()
+
+    private suspend fun poll() = pollLock.withLockSafe {
+        val now = LocalDateTime.now()
+        var s = _state.value
+
+        if (System.currentTimeMillis() - weatherAt > 15 * 60_000) {
+            runCatching { WeatherApi.load() }.onSuccess { s = s.copy(weather = it); weatherAt = System.currentTimeMillis() }
+        }
+
+        s = s.copy(
+            proxmox = if (!Proxmox.configured) Part() else runCatching { Proxmox.status() }.fold(
+                { proxmoxFailures = 0; Part(it, null, true, now) },
+                { proxmoxFailures++; Part(s.proxmox.data, it.message ?: "Nicht erreichbar", true, s.proxmox.at) },
+            ),
+            synology = if (!Synology.configured) Part() else runCatching { Synology.status() }.fold(
+                { Part(it, null, true, now) },
+                { Synology.logout(); Part(s.synology.data, it.message ?: "Nicht erreichbar", true, s.synology.at) },
+            ),
+            updatedAt = now,
+        )
+        // clear progress of power actions once Proxmox reports the new state
+        s.proxmox.data?.let { px -> s = s.copy(busy = s.busy.filterKeys { id -> px.guests.none { g -> g.id == id && g.status != busyFrom[id] } }) }
+
+        val alerts = evaluate(s)
+        s = s.copy(alerts = alerts)
+        _state.value = s
+        announce(alerts)
+    }
+
+    private suspend fun <T> kotlinx.coroutines.sync.Mutex.withLockSafe(block: suspend () -> T): T? =
+        if (tryLock()) try { block() } finally { unlock() } else null
+
+    private fun evaluate(s: House): List<Alert> {
+        val out = mutableListOf<Alert>()
+        val now = LocalDateTime.now()
+        fun add(key: String, src: Source, title: String, detail: String, guest: String? = null) {
+            out += Alert(key, src, title, detail, alertSince.getOrPut(key) { now }, guest)
+        }
+        val warnAt = Settings.storageWarnPercent
+
+        s.proxmox.takeIf { it.configured }?.let { p ->
+            if (p.error != null && proxmoxFailures >= 2) add("pve-down", Source.PROXMOX, "Proxmox nicht erreichbar", p.error)
+            p.data?.let { px ->
+                px.nodes.filter { !it.online }.forEach { add("pve-node-${it.name}", Source.PROXMOX, "Knoten ${it.name} offline", "Proxmox") }
+                // remember guests that run; a remembered one that stops is a warning until it runs again or is acknowledged
+                val running = px.guests.filter { it.running }.map { it.key }.toSet()
+                if (running.isNotEmpty() && !running.all { it in Settings.expectedRunning }) Settings.expectedRunning = Settings.expectedRunning + running
+                px.guests.filter { !it.running && it.key in Settings.expectedRunning && busyFrom[it.id] == null }.forEach {
+                    add("pve-guest-${it.key}", Source.PROXMOX, "${it.kind} ${it.name} gestoppt", "Proxmox · ${it.node}", it.key)
+                }
+                px.storages.filter { it.percent >= warnAt }.forEach {
+                    add("pve-store-${it.node}-${it.name}", Source.PROXMOX, "Speicher ${it.name} ${it.percent.toInt()} % voll", "Proxmox · ${it.node}")
+                }
+            }
+        }
+        s.synology.takeIf { it.configured }?.let { p ->
+            if (p.error != null) add("syn-down", Source.SYNOLOGY, "Synology nicht erreichbar", p.error)
+            p.data?.let { syn ->
+                syn.volumes.filter { !it.healthy }.forEach { add("syn-vol-${it.name}", Source.SYNOLOGY, "${it.name}: ${statusText(it.status)}", "Synology") }
+                syn.volumes.filter { it.percent >= warnAt }.forEach { add("syn-full-${it.name}", Source.SYNOLOGY, "${it.name} ${it.percent.toInt()} % voll", "Synology") }
+                syn.disks.filter { !it.healthy }.forEach { add("syn-disk-${it.name}", Source.SYNOLOGY, "${it.name}: ${statusText(it.status)}", "Synology · Disk") }
+                syn.backups.filter { it.failed }.forEach { add("syn-bkp-${it.name}", Source.SYNOLOGY, "Backup «${it.name}» fehlgeschlagen", "Hyper Backup") }
+            }
+        }
+        alertSince.keys.retainAll(out.map { it.key }.toSet())
+        announced.retainAll(out.map { it.key }.toSet())
+        return out
+    }
+
+    private fun statusText(s: String) = when (s.lowercase()) {
+        "degraded" -> "beeinträchtigt"
+        "crashed" -> "abgestürzt"
+        "warning" -> "Warnung"
+        "failing" -> "fällt aus"
+        "repairing" -> "wird repariert"
+        else -> s
+    }
+
+    private fun announce(alerts: List<Alert>) {
+        val fresh = alerts.filter { it.key !in announced }
+        if (fresh.isEmpty()) return
+        announced += fresh.map { it.key }
+        Alerts.show(app, fresh)
+    }
+
+    /** "Stopped on purpose": no warning for this guest until it runs again. */
+    fun acknowledge(alert: Alert) {
+        alert.guestKey?.let { Settings.expectedRunning = Settings.expectedRunning - it }
+        _state.value = _state.value.copy(alerts = _state.value.alerts.filter { it.key != alert.key })
+        refreshNow()
+    }
+
+    private val busyFrom = mutableMapOf<String, String>()
+
+    fun power(guest: PveGuest, action: PowerAction, onError: (String) -> Unit) {
+        busyFrom[guest.id] = guest.status
+        _state.value = _state.value.copy(busy = _state.value.busy + (guest.id to action.progress))
+        scope.launch {
+            runCatching { Proxmox.power(guest, action) }.onFailure {
+                busyFrom.remove(guest.id)
+                _state.value = _state.value.copy(busy = _state.value.busy - guest.id)
+                onError(it.message ?: "Aktion fehlgeschlagen")
+                return@launch
+            }
+            if (action == PowerAction.START) Settings.expectedRunning = Settings.expectedRunning + guest.key
+            if (action == PowerAction.SHUTDOWN || action == PowerAction.STOP) Settings.expectedRunning = Settings.expectedRunning - guest.key
+            // follow the change quickly, then fall back to the normal rhythm
+            repeat(12) {
+                delay(5_000)
+                poll()
+                if (guest.id !in _state.value.busy) { busyFrom.remove(guest.id); return@launch }
+            }
+            busyFrom.remove(guest.id)
+            _state.value = _state.value.copy(busy = _state.value.busy - guest.id)
+        }
+    }
+}

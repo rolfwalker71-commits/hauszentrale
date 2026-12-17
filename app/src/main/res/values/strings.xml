@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Hauszentrale</string>
+    <string name="home_button_service">Hauszentrale: Home-Taste</string>
+    <string name="home_button_service_desc">Öffnet die Hauszentrale, wenn du auf der Fernbedienung die Home-Taste drückst. Liest keine Inhalte anderer Apps.</string>
+</resources>

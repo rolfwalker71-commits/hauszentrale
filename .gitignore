@@ -1,0 +1,18 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+.kotlin/
+.claude/
+# signing – never commit
+keystore.properties
+*.jks
+*.keystore
+
+# built APKs live on the GitHub release
+apk/*.apk
+
+# icon.png is a release asset (scripts/icon-png.py), not part of the repo
+icon.png

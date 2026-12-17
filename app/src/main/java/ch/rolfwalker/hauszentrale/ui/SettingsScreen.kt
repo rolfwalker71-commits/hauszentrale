@@ -1,0 +1,281 @@
+package ch.rolfwalker.hauszentrale.ui
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings as AndroidSettings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import ch.rolfwalker.hauszentrale.BuildConfig
+import ch.rolfwalker.hauszentrale.data.Secrets
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.home.Place
+import ch.rolfwalker.hauszentrale.home.Proxmox
+import ch.rolfwalker.hauszentrale.home.Synology
+import ch.rolfwalker.hauszentrale.home.WeatherApi
+import ch.rolfwalker.hauszentrale.net.PinningTrust
+import ch.rolfwalker.hauszentrale.system.Device
+import ch.rolfwalker.hauszentrale.system.HomeButtonService
+import ch.rolfwalker.hauszentrale.system.MonitorService
+import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
+import ch.rolfwalker.hauszentrale.ui.theme.Hz
+import ch.rolfwalker.hauszentrale.update.UpdateSection
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
+    val ctx = LocalContext.current
+    Page("Einstellungen", onBack, tv) {
+        Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ProxmoxSettings()
+            SynologySettings()
+            WeatherSettings()
+
+            Group("Warnungen") {
+                if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten rechts, verschwindet nach 12 Sekunden", Settings.overlay) { Settings.overlay = it }
+                else Toggle("Mitteilungen", null, Settings.notifications) { Settings.notifications = it }
+                Toggle("Ton", "Gilt für die ganze App", Settings.sound) { Settings.sound = it }
+                if (!tv) Toggle("Vibration", "Gilt für die ganze App", Settings.vibration) { Settings.vibration = it }
+                Text("Speicher-Warnung ab", fontSize = 12.sp, color = Hz.muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(80, 85, 90, 95).forEach { v ->
+                        ActionButton("$v %", { Settings.storageWarnPercent = v; HouseMonitor.refreshNow() }, primary = Settings.storageWarnPercent == v)
+                    }
+                }
+                if (!tv) {
+                    val notif = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                    Toggle("Im Hintergrund überwachen", "Meldet Warnungen auch, wenn die App geschlossen ist", Settings.monitorInBackground) {
+                        Settings.monitorInBackground = it
+                        if (it) {
+                            if (Build.VERSION.SDK_INT >= 33) notif.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            MonitorService.start(ctx)
+                        } else MonitorService.stop(ctx)
+                    }
+                }
+            }
+
+            Group("Uhr") {
+                Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }
+            }
+
+            if (tv) LauncherSettings()
+
+            UpdateSection(alwaysShow = true)
+            Text("Hauszentrale ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Wetter: Open-Meteo", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.padding(bottom = 24.dp))
+        }
+    }
+}
+
+@Composable
+private fun Group(title: String, content: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(14.dp)).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Text(title, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text)
+        content()
+    }
+}
+
+@Composable
+private fun Toggle(title: String, sub: String?, value: Boolean, onChange: (Boolean) -> Unit) {
+    Focusable({ onChange(!value) }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), focusScale = 1.01f) { f ->
+        Row(Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.25f) else Color.Transparent).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(title, fontSize = 13.sp, color = Hz.text)
+                if (sub != null) Text(sub, fontSize = 10.5.sp, color = Hz.muted)
+            }
+            Switch(value, onCheckedChange = null)
+        }
+    }
+}
+
+@Composable
+private fun Field(label: String, value: String, onChange: (String) -> Unit, secret: Boolean = false, placeholder: String? = null) {
+    OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth(), singleLine = true,
+        label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
+        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Uri),
+        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Hz.accent, unfocusedBorderColor = Color(0xFF3A4452)),
+    )
+}
+
+/** Result of a connection test, including the certificate question. */
+private sealed interface Test {
+    data object Running : Test
+    data class Ok(val text: String) : Test
+    data class Fail(val text: String) : Test
+    data class AskTrust(val fingerprint: String) : Test
+}
+
+@Composable
+private fun TestResult(t: Test?, onTrust: (String) -> Unit) {
+    when (t) {
+        null -> {}
+        Test.Running -> Text("Verbinde …", fontSize = 12.sp, color = Hz.muted)
+        is Test.Ok -> Text(t.text, fontSize = 12.sp, color = Hz.okText)
+        is Test.Fail -> Text(t.text, fontSize = 12.sp, color = Hz.warnText)
+        is Test.AskTrust -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Der Server hat ein eigenes Zertifikat. Vertrauen?", fontSize = 12.sp, color = Hz.text)
+            Text("SHA-256: " + t.fingerprint.take(47) + " …", fontSize = 10.sp, color = Hz.muted)
+            ActionButton("Zertifikat vertrauen", { onTrust(t.fingerprint) }, primary = true)
+        }
+    }
+}
+
+@Composable
+private fun ProxmoxSettings() {
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(Settings.proxmoxUrl) }
+    var tokenId by remember { mutableStateOf(Settings.proxmoxTokenId) }
+    var secret by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+
+    fun run() = scope.launch {
+        test = Test.Running
+        val probe = Proxmox.probe()
+        val fp = probe.fingerprint
+        if (probe.error != null && fp == null) { test = Test.Fail("Nicht erreichbar: ${probe.error}"); return@launch }
+        if (fp != null && Settings.proxmoxFingerprint?.let { PinningTrust.normalize(it) } != PinningTrust.normalize(fp)) {
+            test = Test.AskTrust(fp); return@launch
+        }
+        test = runCatching { Proxmox.status() }.fold(
+            { Test.Ok("Verbunden · ${it.nodes.size} Knoten · ${it.guests.size} VMs und Container") },
+            { Test.Fail(it.message ?: "Fehler") },
+        )
+        HouseMonitor.refreshNow()
+    }
+
+    Group("Proxmox") {
+        Field("Adresse", url, { url = it })
+        Field("Token-ID", tokenId, { tokenId = it }, placeholder = "root@pam!hauszentrale")
+        Field("Token-Secret", secret, { secret = it }, secret = true, placeholder = if (Secrets.has(Secrets.PROXMOX_TOKEN)) "gespeichert (leer lassen = behalten)" else null)
+        ActionButton("Speichern und testen", {
+            Settings.proxmoxUrl = url.trim(); Settings.proxmoxTokenId = tokenId.trim()
+            if (secret.isNotBlank()) { Secrets.set(Secrets.PROXMOX_TOKEN, secret.trim()); secret = "" }
+            run()
+        }, primary = true)
+        TestResult(test) { fp -> Settings.proxmoxFingerprint = fp; run() }
+    }
+}
+
+@Composable
+private fun SynologySettings() {
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(Settings.synologyUrl) }
+    var user by remember { mutableStateOf(Settings.synologyUser) }
+    var pw by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+
+    fun run() = scope.launch {
+        test = Test.Running
+        val probe = Synology.probe()
+        val fp = probe.fingerprint
+        if (probe.error != null && fp == null) { test = Test.Fail("Nicht erreichbar: ${probe.error}"); return@launch }
+        if (fp != null && Settings.synologyFingerprint?.let { PinningTrust.normalize(it) } != PinningTrust.normalize(fp)) {
+            test = Test.AskTrust(fp); return@launch
+        }
+        Synology.logout()
+        test = runCatching { Synology.status() }.fold(
+            { s -> Test.Ok("Verbunden · ${listOfNotNull(s.model, s.dsm).joinToString(" · ")}" + if (s.missing.isNotEmpty()) "\nNicht lesbar: ${s.missing.joinToString(", ")}" else "") },
+            { Test.Fail(it.message ?: "Fehler") },
+        )
+        HouseMonitor.refreshNow()
+    }
+
+    Group("Synology") {
+        Field("Adresse", url, { url = it })
+        Field("Benutzer", user, { user = it })
+        Field("Passwort", pw, { pw = it }, secret = true, placeholder = if (Secrets.has(Secrets.SYNOLOGY_PASSWORD)) "gespeichert (leer lassen = behalten)" else null)
+        Text("Speicher und Disks sieht DSM nur mit Administratorrechten. Zwei-Faktor-Anmeldung für diesen Benutzer ausschalten.", fontSize = 10.5.sp, color = Hz.muted)
+        ActionButton("Speichern und testen", {
+            Settings.synologyUrl = url.trim(); Settings.synologyUser = user.trim()
+            if (pw.isNotBlank()) { Secrets.set(Secrets.SYNOLOGY_PASSWORD, pw); pw = "" }
+            run()
+        }, primary = true)
+        TestResult(test) { fp -> Settings.synologyFingerprint = fp; run() }
+    }
+}
+
+@Composable
+private fun WeatherSettings() {
+    val scope = rememberCoroutineScope()
+    var q by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<Place>>(emptyList()) }
+    Group("Wetter") {
+        Text("Ort: ${Settings.weatherName}", fontSize = 13.sp, color = Hz.text)
+        Field("Anderer Ort", q, { q = it })
+        ActionButton("Suchen", { scope.launch { results = runCatching { WeatherApi.search(q) }.getOrDefault(emptyList()) } })
+        results.forEach { p ->
+            ActionButton("${p.name} · ${p.detail}", {
+                Settings.weatherName = p.name; Settings.weatherLat = p.lat; Settings.weatherLon = p.lon
+                results = emptyList(); q = ""
+                HouseMonitor.refreshNow(weatherToo = true)
+            })
+        }
+    }
+}
+
+@Composable
+private fun LauncherSettings() {
+    val ctx = LocalContext.current
+    var tick by remember { mutableStateOf(0) }
+    LifecycleResumeEffect(Unit) { tick++; onPauseOrDispose { } }
+    val home = remember(tick) { Device.homeServiceEnabled(ctx) }
+    val overlay = remember(tick) { Device.canDrawOverlays(ctx) }
+    val usage = remember(tick) { Device.hasUsageAccess(ctx) }
+    fun open(action: String, pkg: Boolean = false) = runCatching {
+        ctx.startActivity(Intent(action).apply { if (pkg) data = Uri.parse("package:${ctx.packageName}") }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    Group("Startbildschirm") {
+        Toggle("Home-Taste öffnet die Hauszentrale", if (home) "Bedienungshilfe ist aktiv" else "Bedienungshilfe «Hauszentrale: Home-Taste» ist noch aus", Settings.homeOverride) { Settings.homeOverride = it }
+        if (!home) ActionButton("Bedienungshilfen öffnen", { open(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS) })
+        StatusLine(overlay, if (overlay) "Einblendung über anderen Apps erlaubt" else "Einblendung über anderen Apps noch nicht erlaubt")
+        if (!overlay) ActionButton("Erlauben", { open(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg = true) })
+        StatusLine(usage, if (usage) "Zuletzt benutzte Apps bekannt" else "Zuletzt benutzte Apps unbekannt (Favoriten alphabetisch)")
+        ActionButton("Google-TV-Startbildschirm öffnen", {
+            HomeButtonService.googleOnPurpose = true
+            runCatching {
+                ctx.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(HomeButtonService.GOOGLE_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { HomeButtonService.googleOnPurpose = false }
+        })
+        Spacer(Modifier.width(1.dp))
+    }
+}

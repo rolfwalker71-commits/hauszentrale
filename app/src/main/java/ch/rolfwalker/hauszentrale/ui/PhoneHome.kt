@@ -1,0 +1,78 @@
+package ch.rolfwalker.hauszentrale.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ch.rolfwalker.hauszentrale.home.House
+import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
+import ch.rolfwalker.hauszentrale.ui.theme.Hz
+
+/** Phone and tablet: the same house overview without the app row. */
+@Composable
+fun PhoneHome(house: House, nav: (Screen) -> Unit) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Hz.ground).drawBehind {
+            drawRect(Brush.radialGradient(listOf(Hz.accent.copy(alpha = 0.28f), Color.Transparent), Offset(size.width * 0.1f, 0f), size.width * 0.9f))
+            drawRect(Brush.radialGradient(listOf(Hz.deepBlue.copy(alpha = 0.45f), Color.Transparent), Offset(size.width, size.height * 0.5f), size.width * 0.8f))
+        },
+    ) {
+        val wide = maxWidth > 700.dp
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Hauszentrale", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Hz.text, modifier = Modifier.weight(1f))
+                Focusable({ nav(Screen.Settings) }, shape = CircleShape) {
+                    Icon(Icons.Outlined.Settings, "Einstellungen", tint = Hz.text, modifier = Modifier.padding(10.dp).size(22.dp))
+                }
+            }
+            val n = house.alerts.size
+            if (house.proxmox.configured || house.synology.configured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
+                Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                AnalogClock(if (wide) 200.dp else 130.dp)
+                WeatherCard(house.weather, Modifier.weight(1f))
+            }
+            val cards: List<@Composable (Modifier) -> Unit> = listOf(
+                { m -> Focusable({ nav(if (house.proxmox.configured) Screen.Proxmox else Screen.Settings) }, m) { f -> ProxmoxCard(house, f, Modifier.fillMaxWidth()) } },
+                { m -> Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, m) { f -> SynologyCard(house, f, Modifier.fillMaxWidth()) } },
+            )
+            if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { cards.forEach { it(Modifier.weight(1f)) } }
+            else cards.forEach { it(Modifier.fillMaxWidth()) }
+            Text("aktualisiert ${Fmt.time(house.updatedAt)}", fontSize = 11.sp, color = Hz.faint)
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+}

@@ -1,0 +1,9 @@
+# Hauszentrale (Android, Kotlin/Compose)
+
+- Launcher für Google TV (Strong-Box, Android 14, armeabi-v7a, 1920×1080 @ 320 dpi = 960×540 dp, wenig RAM: keine Blur-Effekte) plus Handy/Tablet-Ansicht.
+- Bauen: Java 21 (`export JAVA_HOME=$(/usr/libexec/java_home -v 21)`), `./gradlew assembleDebug`; Release über `scripts/release.sh <yyyymmddNN> "Notizen"` (APK `apk/Hauszentrale-<Version>-<Code>.apk`, Release mit `icon.png` im öffentlichen Repo rolfwalker71-commits/hauszentrale).
+- Box per ADB: `adb connect 192.168.5.29:5555` (Mac: falls „No route to host“, `adb kill-server; adb nodaemon server` im Hintergrund).
+- Secrets nie im Code, Chat oder Repo: Eingabe in der App, Speicherung AES/GCM im Android Keystore (`data/Secrets.kt`). LAN-Zertifikate per SHA-256-Pinning nach Rückfrage.
+- Proxmox 192.168.5.101:8006 (API-Token), Synology https://192.168.5.5:5501 (DSM API), Wetter Altdorf UR (Open-Meteo).
+- Fokus auf TV: oranger Ring (`ui/Components.kt` Focusable), Knöpfe werden orange.
+- Schweizer Rechtschreibung (kein ß), Datum dd.mm.yyyy, Zeit hh:mm.
