@@ -57,7 +57,7 @@ fun FlipClock(height: Dp) {
             delay(60_000L - (System.currentTimeMillis() % 60_000L) + 20)
         }
     }
-    val cardW = height * 0.86f
+    val cardW = height * 1.02f
     Row(
         Modifier.semantics { contentDescription = "Uhr ${time.hour}:${"%02d".format(time.minute)}" },
         horizontalArrangement = Arrangement.spacedBy(height * 0.07f),
@@ -103,14 +103,14 @@ private fun FlipCard(value: String, w: Dp, h: Dp) {
 @Composable
 private fun Half(text: String, w: Dp, h: Dp, top: Boolean, modifier: Modifier = Modifier) {
     val half = h / 2
-    val shape = if (top) RoundedCornerShape(topStart = h * 0.08f, topEnd = h * 0.08f) else RoundedCornerShape(bottomStart = h * 0.08f, bottomEnd = h * 0.08f)
+    val shape = if (top) RoundedCornerShape(topStart = h * 0.07f, topEnd = h * 0.07f) else RoundedCornerShape(bottomStart = h * 0.07f, bottomEnd = h * 0.07f)
     Box(
         modifier.offset(y = if (top) 0.dp else half).size(w, half).clipToBounds()
             .background(Brush.verticalGradient(if (top) listOf(CardTop, CardTop.copy(red = 0.13f)) else listOf(CardBottom, CardBottom.copy(red = 0.09f))), shape),
     ) {
         Column(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).offset(y = if (top) 0.dp else -half).size(w, h), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            val fs = with(LocalDensity.current) { (h * 0.7f).toSp() }
-            Text(text, fontFamily = Grotesk, fontWeight = FontWeight.SemiBold, fontSize = fs / LocalDensity.current.fontScale, color = Digits, maxLines = 1, softWrap = false, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            val fs = with(LocalDensity.current) { (h * 0.84f).toSp() }
+            Text(text, fontFamily = Grotesk, fontWeight = FontWeight.SemiBold, fontSize = fs / LocalDensity.current.fontScale, color = Digits, maxLines = 1, style = androidx.compose.ui.text.TextStyle(lineHeight = fs / LocalDensity.current.fontScale, platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false), lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both)), softWrap = false, modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
