@@ -309,6 +309,32 @@ object Eufy {
         }
     }
 
+    /** Subscribes to the robot's biz/ topic (map stream) and calls [onFrame] for each message until [until] is true. */
+    fun listenBiz(until: () -> Boolean, onFrame: (ByteArray) -> Unit) {
+        val s = login()
+        val d = device ?: robot(s)
+        val m = mqtt ?: mqttInfo(s)
+        val model = d.s("device_model").orEmpty(); val sn = d.s("device_sn").orEmpty()
+        val clientId = "android-${m.appName}-eufy_android_${udid}_${m.userId}-${System.currentTimeMillis()}"
+        val c = MqttClient("ssl://${m.endpoint}:8883", clientId, MemoryPersistence())
+        val opts = MqttConnectOptions().apply {
+            userName = m.thing; socketFactory = sslContext(m.cert, m.key).socketFactory
+            connectionTimeout = 15; keepAliveInterval = 60; isCleanSession = true
+        }
+        try {
+            c.connect(opts)
+            c.subscribe("biz/eufy_home/$model/$sn/res", 0) { _, msg -> onFrame(msg.payload) }
+            while (!until() && c.isConnected) Thread.sleep(1000)
+            if (!c.isConnected) throw EufyException("MQTT getrennt")
+        } catch (e: Exception) {
+            mqtt = null
+            throw e
+        } finally {
+            runCatching { if (c.isConnected) c.disconnect(2000) }
+            runCatching { c.close() }
+        }
+    }
+
     private fun sslContext(certPem: String, keyPem: String): SSLContext {
         val cert = CertificateFactory.getInstance("X.509").generateCertificate(certPem.byteInputStream()) as X509Certificate
         val ks = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setKeyEntry("eufy", privateKey(keyPem), CharArray(0), arrayOf(cert)) }

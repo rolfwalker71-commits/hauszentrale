@@ -1,5 +1,10 @@
 package ch.rolfwalker.hauszentrale.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,32 +48,48 @@ import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
 
 /** Throughput as two lines (down teal, up violet), scaled to the highest value. */
+/**
+ * Live WAN curve over the last [windowSec] seconds. The samples arrive every few seconds; the curve
+ * scrolls smoothly in between. Only the Canvas redraws (4 times a second), nothing recomposes.
+ */
 @Composable
-fun TrafficGraph(samples: List<Pair<Long, Long>>, modifier: Modifier) {
+fun TrafficGraph(@Suppress("UNUSED_PARAMETER") legacy: List<Pair<Long, Long>>, modifier: Modifier, windowSec: Int = 120) {
+    val samples by HouseMonitor.rates.collectAsState()
+    val now = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now.longValue = System.currentTimeMillis(); delay(250) } }
     Canvas(modifier) {
-        if (samples.size < 2) return@Canvas
-        val max = samples.maxOf { maxOf(it.first, it.second) }.coerceAtLeast(125_000).toFloat() // at least 1 Mbit/s
-        val stepX = size.width / (samples.size - 1)
-        fun line(v: (Pair<Long, Long>) -> Long, c: Color, fill: Boolean) {
+        val t1 = now.longValue - 3_000 // a little behind "now", so a new sample slides in instead of jumping
+        val t0 = t1 - windowSec * 1000L
+        val pts = samples.filter { it.t >= t0 - 15_000 }
+        if (pts.size < 2) return@Canvas
+        val max = pts.maxOf { maxOf(it.down, it.up) }.coerceAtLeast(125_000).toFloat() // at least 1 Mbit/s
+        fun x(t: Long) = (t - t0).toFloat() / (t1 - t0) * size.width
+        fun line(v: (HouseMonitor.RateSample) -> Long, c: Color, fill: Boolean) {
             val p = Path()
-            samples.forEachIndexed { i, s ->
-                val x = i * stepX; val y = size.height - v(s) / max * size.height * 0.92f
-                if (i == 0) p.moveTo(x, y) else p.lineTo(x, y)
+            var px = 0f; var py = 0f
+            pts.forEachIndexed { i, s ->
+                val xx = x(s.t); val yy = size.height - v(s) / max * size.height * 0.92f
+                if (i == 0) p.moveTo(xx, yy) else { val mx = (px + xx) / 2; p.cubicTo(mx, py, mx, yy, xx, yy) }
+                px = xx; py = yy
             }
-            if (fill) {
-                val f = Path().apply { addPath(p); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
-                drawPath(f, Brush.verticalGradient(listOf(c.copy(alpha = 0.35f), Color.Transparent)))
+            if (px < size.width) p.lineTo(size.width, py)
+            clipRect {
+                if (fill) {
+                    val f = Path().apply { addPath(p); lineTo(size.width, size.height); lineTo(x(pts.first().t), size.height); close() }
+                    drawPath(f, Brush.verticalGradient(listOf(c.copy(alpha = 0.35f), Color.Transparent)))
+                }
+                drawPath(p, c, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
             }
-            drawPath(p, c, style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
         }
-        line({ it.second }, Hz.violet, false)
-        line({ it.first }, Hz.teal, true)
+        line({ it.up }, Hz.violet, false)
+        line({ it.down }, Hz.teal, true)
     }
 }
 
 @Composable
 fun NetworkCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
     val p = house.network
+    val liveLast = HouseMonitor.rates.collectAsState().value.lastOrNull()
     GlassCard(modifier, focused) {
         CardHeader(Icons.Outlined.Wifi, "Netzwerk")
         val n = p.data
@@ -85,9 +106,9 @@ fun NetworkCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
                     TrafficGraph(house.traffic, Modifier.fillMaxWidth().height(30.dp).align(Alignment.BottomCenter))
                 }
                 Row {
-                    Text("↓ ${Fmt.mbit(n.downRate)}", fontSize = 10.sp, color = Hz.teal, maxLines = 1)
+                    Text("↓ ${Fmt.mbit((liveLast?.down ?: n.downRate))}", fontSize = 10.sp, color = Hz.teal, maxLines = 1)
                     Spacer(Modifier.width(8.dp))
-                    Text("↑ ${Fmt.mbit(n.upRate)} Mbit/s", fontSize = 10.sp, color = Hz.violet, maxLines = 1, modifier = Modifier.weight(1f))
+                    Text("↑ ${Fmt.mbit((liveLast?.up ?: n.upRate))} Mbit/s", fontSize = 10.sp, color = Hz.violet, maxLines = 1, modifier = Modifier.weight(1f))
                     Text("${n.hosts.count { it.active }} Geräte", fontSize = 10.sp, color = Hz.muted, maxLines = 1)
                 }
             }
@@ -97,6 +118,7 @@ fun NetworkCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
 
 @Composable
 fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
+    val liveLast = HouseMonitor.rates.collectAsState().value.lastOrNull()
     val p = house.network
     val n = p.data
     var confirm by remember { mutableStateOf<Boolean?>(null) }
@@ -118,8 +140,8 @@ fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                         Text("Durchsatz (letzte 10 Minuten)", fontSize = 11.sp, color = Hz.muted)
                         TrafficGraph(house.traffic, Modifier.fillMaxWidth().height(56.dp))
                         Row {
-                            Text("↓ ${Fmt.rate(n.downRate)}", fontSize = 12.sp, color = Hz.teal, modifier = Modifier.weight(1f))
-                            Text("↑ ${Fmt.rate(n.upRate)}", fontSize = 12.sp, color = Hz.violet)
+                            Text("↓ ${Fmt.rate((liveLast?.down ?: n.downRate))}", fontSize = 12.sp, color = Hz.teal, modifier = Modifier.weight(1f))
+                            Text("↑ ${Fmt.rate((liveLast?.up ?: n.upRate))}", fontSize = 12.sp, color = Hz.violet)
                         }
                         Text("Seit Neustart: ↓ ${Fmt.bytes(n.totalDown)} · ↑ ${Fmt.bytes(n.totalUp)}", fontSize = 10.sp, color = Hz.muted)
                     }

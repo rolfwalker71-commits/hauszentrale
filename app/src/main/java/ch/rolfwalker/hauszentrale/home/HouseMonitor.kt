@@ -76,6 +76,7 @@ object HouseMonitor {
 
     private suspend fun loop() = kotlinx.coroutines.coroutineScope {
         launch { while (isActive) { pollNetwork(); delay(10_000) } }
+        launch { while (isActive) { pollRates(); delay(1_000) } }
         launch { while (isActive) { pollRobot(); delay(if (_state.value.robot.data?.state in activeStates) 15_000 else 45_000) } }
         while (isActive) {
             poll()
@@ -95,6 +96,22 @@ object HouseMonitor {
         )
         val traffic = part.data?.takeIf { part.error == null }?.let { (_state.value.traffic + (it.downRate to it.upRate)).takeLast(60) } ?: _state.value.traffic
         publish(_state.value.copy(network = part, traffic = traffic))
+    }
+
+    /** WAN rate samples (epoch ms, down, up) of the last minutes, for the live traffic curve. Separate from [state] so it can tick every second cheaply. */
+    data class RateSample(val t: Long, val down: Long, val up: Long)
+    private val _rates = kotlinx.coroutines.flow.MutableStateFlow<List<RateSample>>(emptyList())
+    val rates: kotlinx.coroutines.flow.StateFlow<List<RateSample>> = _rates
+
+    private suspend fun pollRates() {
+        if (!Fritz.configured) return
+        val (d, u) = runCatching { Fritz.rates() }.getOrNull() ?: return
+        val now = System.currentTimeMillis()
+        val list = _rates.value
+        val last = list.lastOrNull()
+        // the Fritzbox refreshes its rates every few seconds: keep a sample only when they changed (or as a heartbeat)
+        if (last != null && last.down == d && last.up == u && now - last.t < 8_000) return
+        _rates.value = (list + RateSample(now, d, u)).filter { now - it.t < 200_000 }
     }
 
     @Synchronized private fun publish(next: House) {
@@ -117,6 +134,8 @@ object HouseMonitor {
             { robotFailures++; Part(_state.value.robot.data, it.message ?: "Eufy nicht erreichbar", true, _state.value.robot.at) },
         )
         publish(_state.value.copy(robot = part))
+        // while the robot works, listen to its map stream (live map; the last one stays for later)
+        if (part.data?.state in activeStates) RobotMaps.listen(3)
     }
 
     fun refreshRobot() { scope.launch { pollRobot() } }

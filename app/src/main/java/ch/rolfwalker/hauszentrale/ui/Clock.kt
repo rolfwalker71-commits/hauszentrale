@@ -2,6 +2,8 @@ package ch.rolfwalker.hauszentrale.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,16 +42,22 @@ private val Second = Color(0xFFE8922A)
 @Composable
 fun AnalogClock(size: Dp) {
     val ctx = LocalContext.current
-    var now by remember { mutableStateOf(LocalTime.now()) }
+    // `now` is read only inside the hands' draw lambda: ticking redraws the hands layer, nothing recomposes.
+    val nowState = remember { mutableStateOf(LocalTime.now()) }
+    var label by remember { mutableStateOf("") }
     val sweep = Settings.stationClock
     LaunchedEffect(sweep) {
         val calm = Device.reduceMotion(ctx)
         while (true) {
-            now = LocalTime.now()
+            val t = LocalTime.now()
+            nowState.value = t
+            "Uhr ${t.hour}:${"%02d".format(t.minute)}".let { if (it != label) label = it }
             delay(if (sweep && !calm) 50 else 1000L - (System.currentTimeMillis() % 1000))
         }
     }
-    Canvas(Modifier.size(size).semantics { contentDescription = "Uhr ${now.hour}:${"%02d".format(now.minute)}" }) {
+    Box(Modifier.size(size).semantics { contentDescription = label }) {
+    // static dial: drawn once into its own layer
+    Canvas(Modifier.matchParentSize().graphicsLayer()) {
         val r = min(this.size.width, this.size.height) / 2
         val c = center
         drawCircle(Rim, r, c)
@@ -64,6 +72,11 @@ fun AnalogClock(size: Dp) {
                 strokeWidth = if (big) r * 0.055f else r * 0.018f,
             )
         }
+    }
+    Canvas(Modifier.matchParentSize().graphicsLayer()) {
+        val now = nowState.value
+        val r = min(this.size.width, this.size.height) / 2
+        val c = center
         val sec = now.second + now.nano / 1e9
         val secAngle: Float
         val minAngle: Float
@@ -83,6 +96,7 @@ fun AnalogClock(size: Dp) {
         }
         drawCircle(Second, r * 0.034f, c)
         drawCircle(Face, r * 0.014f, c)
+    }
     }
 }
 

@@ -116,6 +116,12 @@ object Fritz {
         )
     }
 
+    /** Current WAN rates in bytes/s (down, up): one cheap call, the Fritzbox refreshes them every few seconds. */
+    suspend fun rates(): Pair<Long, Long> {
+        val a = soap("/igdupnp/control/WANCommonIFC1", IGD_COMMON, "GetAddonInfos")
+        return (a["NewByteReceiveRate"]?.toLongOrNull() ?: 0) to (a["NewByteSendRate"]?.toLongOrNull() ?: 0)
+    }
+
     fun invalidateHosts() { hostCacheAt = 0 }
 
     private suspend fun model(): String? = withContext(Dispatchers.IO) {

@@ -150,7 +150,10 @@ private fun RobotBody(house: House, r: RobotStatus, at: java.time.LocalDateTime?
             }
             ActionButton("Aktualisieren", { HouseMonitor.refreshRobot() })
         }
-        if (r.rooms.isNotEmpty() && !working) RoomsBox(r, tv) { ids -> askRooms(ids) }
+        var sel by remember { mutableStateOf(listOf<Int>()) }
+        val toggle: (Int) -> Unit = { id -> sel = if (id in sel) sel - id else sel + id }
+        RobotMapBox(r, tv, sel, if (working) null else toggle)
+        if (r.rooms.isNotEmpty() && !working) RoomsBox(r, tv, sel, toggle, { sel = emptyList() }) { ids -> askRooms(ids) }
         Spacer(Modifier.height(10.dp))
         val infoBox = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp)
         val boxes: List<@Composable (Modifier) -> Unit> = listOf(
@@ -216,8 +219,7 @@ private fun StationBox(r: RobotStatus, modifier: Modifier) = Column(modifier, ve
 }
 
 @Composable
-private fun RoomsBox(r: RobotStatus, tv: Boolean, start: (List<Int>) -> Unit) {
-    var sel by remember { mutableStateOf(listOf<Int>()) }
+private fun RoomsBox(r: RobotStatus, tv: Boolean, sel: List<Int>, toggle: (Int) -> Unit, clear: () -> Unit, start: (List<Int>) -> Unit) {
     Column(
         Modifier.padding(top = 10.dp).fillMaxWidth().background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -229,12 +231,12 @@ private fun RoomsBox(r: RobotStatus, tv: Boolean, start: (List<Int>) -> Unit) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             r.rooms.forEach { room ->
                 val i = sel.indexOf(room.id)
-                ActionButton(if (i >= 0) "${i + 1}. ${room.name}" else room.name, { sel = if (i >= 0) sel - room.id else sel + room.id }, primary = i >= 0)
+                ActionButton(if (i >= 0) "${i + 1}. ${room.name}" else room.name, { toggle(room.id) }, primary = i >= 0)
             }
         }
         if (sel.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton(if (sel.size == 1) "Diesen Raum putzen" else "${sel.size} Räume putzen", { start(sel) }, primary = true)
-            ActionButton("Auswahl leeren", { sel = emptyList() })
+            ActionButton("Auswahl leeren", clear)
         }
     }
 }

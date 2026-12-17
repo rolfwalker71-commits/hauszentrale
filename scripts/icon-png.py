@@ -4,7 +4,7 @@ import os
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FONT = os.path.join(ROOT, "app/src/main/res/font/rajdhani_bold.ttf")
+FONT = os.path.join(ROOT, "app/src/main/res/font/barlow_bold.ttf")
 GROUND = (7, 9, 13)
 ACCENT = (242, 165, 65)
 

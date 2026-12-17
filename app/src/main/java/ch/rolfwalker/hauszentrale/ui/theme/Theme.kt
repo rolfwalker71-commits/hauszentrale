@@ -33,14 +33,14 @@ object Hz {
     val deepBlue = Color(0xFF1A3F73)
 }
 
-// Rajdhani: technical, tall letters, five weights (static files, OFL).
-private val Rajdhani = FontFamily(
-    Font(R.font.rajdhani_light, FontWeight.Light), Font(R.font.rajdhani_regular, FontWeight.Normal),
-    Font(R.font.rajdhani_medium, FontWeight.Medium), Font(R.font.rajdhani_semibold, FontWeight.SemiBold),
-    Font(R.font.rajdhani_bold, FontWeight.Bold),
+// Barlow: Barlow Semi Condensed: technical, tall letters, five weights (static files, OFL).
+private val Barlow = FontFamily(
+    Font(R.font.barlow_light, FontWeight.Light), Font(R.font.barlow_regular, FontWeight.Normal),
+    Font(R.font.barlow_medium, FontWeight.Medium), Font(R.font.barlow_semibold, FontWeight.SemiBold),
+    Font(R.font.barlow_bold, FontWeight.Bold),
 )
-val Grotesk = Rajdhani
-val Inter = Rajdhani
+val Grotesk = Barlow
+val Inter = Barlow
 
 @Composable
 fun HauszentraleTheme(content: @Composable () -> Unit) {
@@ -63,9 +63,9 @@ fun HauszentraleTheme(content: @Composable () -> Unit) {
             labelLarge = base.labelLarge.i(), labelMedium = base.labelMedium.i(), labelSmall = base.labelSmall.i(),
         ),
         content = {
-            // Rajdhani is smaller than Inter at the same size: scale all text up a little.
+            // Barlow Semi Condensed is narrower than Inter at the same size: scale all text up a little.
             val d = androidx.compose.ui.platform.LocalDensity.current
-            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * 1.12f)) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * 1.06f)) {
                 ProvideTextStyle(TextStyle(fontFamily = Inter, lineHeight = 1.25.em, color = Hz.text), content)
             }
         },

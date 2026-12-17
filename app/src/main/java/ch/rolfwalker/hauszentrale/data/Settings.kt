@@ -38,6 +38,7 @@ object Settings {
         monitorInBackground = p.getBoolean("monitorInBackground", false)
         homeOverride = p.getBoolean("homeOverride", true)
         stationClock = p.getBoolean("stationClock", false)
+        flipClock = p.getBoolean("flipClock", true)
         expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
     }
 
@@ -69,6 +70,8 @@ object Settings {
     var homeOverride by prefB("homeOverride", true)
     /** Second hand sweeps in 58.5 s and waits at twelve, the minute hand jumps. */
     var stationClock by prefB("stationClock", false)
+    /** Flip clock (split-flap) instead of the analogue one. */
+    var flipClock by prefB("flipClock", true)
 
     /** Guests (`node/vmid`) seen running; a stopped one in this set raises a warning until acknowledged. */
     var expectedRunning by prefSet("expectedRunning")

@@ -112,7 +112,8 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             }
 
             Group("Uhr") {
-                Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }
+                Toggle("Klappzahlen-Uhr", "Digitale Uhr mit Fallblatt-Karten statt der Zeigeruhr (braucht am wenigsten Leistung)", Settings.flipClock) { Settings.flipClock = it }
+                if (!Settings.flipClock) Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }
             }
 
             if (tv) LauncherSettings()
