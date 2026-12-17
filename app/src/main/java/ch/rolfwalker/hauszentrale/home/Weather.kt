@@ -11,7 +11,40 @@ import java.time.LocalDateTime
 
 enum class Sky { CLEAR, PARTLY, CLOUDY, FOG, DRIZZLE, RAIN, SNOW, STORM }
 
-data class DayForecast(val date: LocalDate, val sky: Sky, val max: Double, val min: Double, val rainChance: Int?)
+data class DayForecast(
+    val date: LocalDate, val sky: Sky, val max: Double, val min: Double, val rainChance: Int?,
+    val rainSum: Double? = null, val gustMax: Double? = null, val uvMax: Double? = null, val text: String = "",
+)
+
+data class HourForecast(
+    val time: LocalDateTime, val sky: Sky, val temp: Double, val rainChance: Int?, val rain: Double?,
+    val wind: Double?, val gust: Double?, val windDir: String?, val freezing: Double?, val day: Boolean,
+) {
+    /** Snow line: roughly 300 m below the freezing level. */
+    val snowLine get() = freezing?.let { (it - 300).coerceAtLeast(0.0) }
+}
+
+/** South foehn index: pressure Lugano minus Zürich (hPa, sea level). */
+data class Foehn(val now: Double, val hours: List<Pair<LocalDateTime, Double>>) {
+    val level get() = level(now)
+    val peak get() = hours.maxByOrNull { it.second }
+    companion object {
+        fun level(d: Double) = when {
+            d >= 10 -> 3
+            d >= 6 -> 2
+            d >= 4 -> 1
+            d <= -6 -> -1
+            else -> 0
+        }
+        fun text(level: Int) = when (level) {
+            3 -> "Starker Föhn"
+            2 -> "Föhn"
+            1 -> "Föhn möglich"
+            -1 -> "Nordstau (Nordföhn im Süden)"
+            else -> "Kein Föhn"
+        }
+    }
+}
 
 data class Weather(
     val place: String,
@@ -26,6 +59,10 @@ data class Weather(
     val sunrise: LocalDateTime?,
     val sunset: LocalDateTime?,
     val days: List<DayForecast>,
+    val hours: List<HourForecast> = emptyList(),
+    val gust: Double? = null,
+    val pressure: Double? = null,
+    val foehn: Foehn? = null,
 )
 
 data class Place(val name: String, val detail: String, val lat: Double, val lon: Double)
@@ -36,10 +73,11 @@ object WeatherApi {
         val url = "https://api.open-meteo.com/v1/forecast".toHttpUrl().newBuilder()
             .addQueryParameter("latitude", Settings.weatherLat.toString())
             .addQueryParameter("longitude", Settings.weatherLon.toString())
-            .addQueryParameter("current", "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day")
-            .addQueryParameter("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max")
+            .addQueryParameter("current", "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,is_day")
+            .addQueryParameter("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,precipitation_sum,wind_gusts_10m_max,uv_index_max")
+            .addQueryParameter("hourly", "temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m,freezing_level_height,is_day")
             .addQueryParameter("timezone", "Europe/Zurich")
-            .addQueryParameter("forecast_days", "5")
+            .addQueryParameter("forecast_days", "7")
             .build()
         val o = Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build()).execute().use { r ->
             if (!r.isSuccessful) throw ApiException("Wetter: HTTP ${r.code}")
@@ -55,8 +93,25 @@ object WeatherApi {
                 col("temperature_2m_max")[i].toString().toDoubleOrNull() ?: 0.0,
                 col("temperature_2m_min")[i].toString().toDoubleOrNull() ?: 0.0,
                 col("precipitation_probability_max").getOrNull(i)?.toString()?.toDoubleOrNull()?.toInt(),
+                col("precipitation_sum").getOrNull(i)?.toString()?.toDoubleOrNull(),
+                col("wind_gusts_10m_max").getOrNull(i)?.toString()?.toDoubleOrNull(),
+                col("uv_index_max").getOrNull(i)?.toString()?.toDoubleOrNull(),
+                text(col("weather_code")[i].toString().toDoubleOrNull()?.toInt() ?: 0),
             )
         }
+        val hourly = o.o("hourly")
+        fun hcol(name: String) = hourly.a(name).orEmpty()
+        fun hnum(name: String, i: Int) = hcol(name).getOrNull(i)?.toString()?.toDoubleOrNull()
+        val nowHour = LocalDateTime.now().withMinute(0).withSecond(0).withNano(0)
+        val hours = hcol("time").mapIndexedNotNull { i, e ->
+            val time = runCatching { LocalDateTime.parse(e.toString().trim('"')) }.getOrNull() ?: return@mapIndexedNotNull null
+            if (time.isBefore(nowHour)) return@mapIndexedNotNull null
+            HourForecast(
+                time, sky(hnum("weather_code", i)?.toInt() ?: 0), hnum("temperature_2m", i) ?: 0.0, hnum("precipitation_probability", i)?.toInt(),
+                hnum("precipitation", i), hnum("wind_speed_10m", i), hnum("wind_gusts_10m", i), hnum("wind_direction_10m", i)?.let { compass(it) },
+                hnum("freezing_level_height", i), hnum("is_day", i) != 0.0,
+            )
+        }.take(48)
         val code = cur.d("weather_code")?.toInt() ?: 0
         fun time(name: String) = col(name).firstOrNull()?.toString()?.trim('"')?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
         Weather(
@@ -72,7 +127,36 @@ object WeatherApi {
             sunrise = time("sunrise"),
             sunset = time("sunset"),
             days = days,
+            hours = hours,
+            gust = cur.d("wind_gusts_10m"),
+            pressure = cur.d("pressure_msl"),
+            foehn = runCatching { foehn() }.getOrNull(),
         )
+    }
+
+    /** Pressure difference Lugano − Zürich over the next 48 hours (both at sea level). */
+    private fun foehn(): Foehn {
+        val url = "https://api.open-meteo.com/v1/forecast".toHttpUrl().newBuilder()
+            .addQueryParameter("latitude", "46.00,47.38").addQueryParameter("longitude", "8.96,8.54")
+            .addQueryParameter("hourly", "pressure_msl").addQueryParameter("current", "pressure_msl")
+            .addQueryParameter("timezone", "Europe/Zurich").addQueryParameter("forecast_days", "3").build()
+        val arr = Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException("Föhn: HTTP ${r.code}")
+            json.parseToJsonElement(r.body.string()).arr() ?: throw ApiException("Föhn: unerwartete Antwort")
+        }
+        val lu = arr[0].obj(); val zh = arr[1].obj()
+        val now = (lu.o("current").d("pressure_msl") ?: 0.0) - (zh.o("current").d("pressure_msl") ?: 0.0)
+        val times = lu.o("hourly").a("time").orEmpty()
+        val pl = lu.o("hourly").a("pressure_msl").orEmpty(); val pz = zh.o("hourly").a("pressure_msl").orEmpty()
+        val nowHour = LocalDateTime.now().withMinute(0).withSecond(0).withNano(0)
+        val hours = times.indices.mapNotNull { i ->
+            val t = runCatching { LocalDateTime.parse(times[i].toString().trim('"')) }.getOrNull() ?: return@mapNotNull null
+            if (t.isBefore(nowHour)) return@mapNotNull null
+            val a = pl.getOrNull(i)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null
+            val b = pz.getOrNull(i)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null
+            t to (a - b)
+        }.take(48)
+        return Foehn(now, hours)
     }
 
     suspend fun search(q: String): List<Place> = withContext(Dispatchers.IO) {

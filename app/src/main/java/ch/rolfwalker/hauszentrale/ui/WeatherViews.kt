@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ch.rolfwalker.hauszentrale.home.Sky
 import ch.rolfwalker.hauszentrale.home.Weather
+import ch.rolfwalker.hauszentrale.home.Foehn
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import java.time.LocalDate
@@ -95,7 +96,9 @@ fun WeatherCard(w: Weather?, modifier: Modifier = Modifier, compact: Boolean = f
                 Detail("Niederschlag ${w.rainChance ?: 0} %", Modifier.weight(1f))
             }
             Row {
-                Detail("Feuchte ${w.humidity ?: "–"} %", Modifier.weight(1f))
+                val fo = w.foehn
+                if (fo != null && fo.level >= 1) Text(Foehn.text(fo.level), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = foehnColor(fo.level), maxLines = 1, modifier = Modifier.weight(1f))
+                else Detail("Feuchte ${w.humidity ?: "–"} %", Modifier.weight(1f))
                 Detail("Sonne ${Fmt.time(w.sunrise)} – ${Fmt.time(w.sunset)}", Modifier.weight(1f))
             }
         }

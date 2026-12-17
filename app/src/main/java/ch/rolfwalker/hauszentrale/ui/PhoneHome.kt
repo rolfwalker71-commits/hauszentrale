@@ -63,7 +63,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 AnalogClock(if (wide) 200.dp else 130.dp)
-                WeatherCard(house.weather, Modifier.weight(1f))
+                Focusable({ nav(Screen.Weather) }, Modifier.weight(1f)) { WeatherCard(house.weather, Modifier.fillMaxWidth()) }
             }
             val cards: List<@Composable (Modifier) -> Unit> = listOf(
                 { m -> Focusable({ nav(if (house.proxmox.configured) Screen.Proxmox else Screen.Settings) }, m) { f -> ProxmoxCard(house, f, Modifier.fillMaxWidth()) } },

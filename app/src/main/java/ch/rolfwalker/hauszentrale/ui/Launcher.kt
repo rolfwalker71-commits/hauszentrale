@@ -116,7 +116,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Spacer(Modifier.width(20.dp))
                 AnalogClock(168.dp)
                 Spacer(Modifier.width(14.dp))
-                WeatherCard(house.weather, Modifier.width(250.dp), compact = true)
+                Focusable({ nav(Screen.Weather) }, Modifier.width(250.dp), focusScale = 1.03f) { WeatherCard(house.weather, Modifier.fillMaxWidth(), compact = true) }
             }
 
             // favourite apps

@@ -1,0 +1,163 @@
+package ch.rolfwalker.hauszentrale.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.home.Foehn
+import ch.rolfwalker.hauszentrale.home.House
+import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.home.Weather
+import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
+import ch.rolfwalker.hauszentrale.ui.theme.Hz
+import java.text.NumberFormat
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val ch = Locale.forLanguageTag("de-CH")
+private fun n(v: Double, digits: Int = 0) = NumberFormat.getNumberInstance(ch).apply { maximumFractionDigits = digits; minimumFractionDigits = digits }.format(v)
+private fun hpa(v: Double) = (if (v > 0) "+" else if (v < 0) "−" else "") + n(kotlin.math.abs(v), 1) + " hPa"
+fun foehnColor(level: Int) = when (level) { 3 -> Hz.warn; 2 -> Hz.accent; 1 -> Color(0xFFE8C16A); else -> Hz.muted }
+
+@Composable
+fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
+    val w = house.weather
+    LaunchedEffect(Unit) { HouseMonitor.refreshNow(weatherToo = true) }
+    Page("Wetter " + Settings.weatherName, onBack, tv) {
+        if (w == null) { Text("Wird geladen …", fontSize = 13.sp, color = Hz.muted); return@Page }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
+            if (tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.weight(1f)); FoehnBox(w.foehn, box.weight(1f)) }
+            else { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
+            HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8)
+            Text("Nächste Tage", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
+            w.days.forEach { d ->
+                InfoRow(tv) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(Fmt.dayShort(d.date) + " " + d.date.format(DateTimeFormatter.ofPattern("dd.MM.")), fontSize = 12.sp, color = Hz.text, modifier = Modifier.width(78.dp))
+                        Icon(skyIcon(d.sky), null, tint = skyTint(d.sky), modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(d.text, fontSize = 12.sp, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1)
+                        Text("${Fmt.deg(d.max)} / ${Fmt.deg(d.min)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.width(70.dp))
+                        Text(
+                            listOfNotNull(
+                                d.rainChance?.let { "Regen $it %" + (d.rainSum?.takeIf { s -> s >= 0.1 }?.let { s -> " · ${n(s, 1)} mm" } ?: "") },
+                                d.gustMax?.let { "Böen ${Math.round(it)} km/h" },
+                                d.uvMax?.let { "UV ${n(it)}" },
+                            ).joinToString(" · "),
+                            fontSize = 11.sp, color = Hz.muted,
+                        )
+                    }
+                }
+            }
+            Text("Daten: Open-Meteo. Föhn aus dem Druckunterschied Lugano–Zürich (ab 4 hPa möglich, ab 6 hPa Föhn, ab 10 hPa stark).", fontSize = 10.sp, color = Hz.faint)
+        }
+    }
+}
+
+@Composable
+private fun NowBox(w: Weather, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(skyIcon(w.sky), null, tint = skyTint(w.sky), modifier = Modifier.size(40.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(Fmt.deg(w.temp), fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 40.sp, color = Hz.text)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(w.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+            Text("gefühlt ${Fmt.deg(w.feels)}", fontSize = 11.sp, color = Hz.muted)
+        }
+    }
+    val today = w.days.firstOrNull()
+    Text(
+        listOfNotNull(
+            "Wind ${Math.round(w.wind)} km/h ${w.windDir}" + (w.gust?.let { " · Böen ${Math.round(it)} km/h" } ?: ""),
+            w.humidity?.let { "Feuchte $it %" },
+        ).joinToString(" · "), fontSize = 12.sp, color = Hz.text,
+    )
+    Text(
+        listOfNotNull(
+            w.pressure?.let { "Luftdruck ${n(it)} hPa" },
+            w.hours.firstOrNull()?.snowLine?.let { "Schneefallgrenze ca. ${n(Math.round(it / 100.0) * 100.0)} m" },
+        ).joinToString(" · "), fontSize = 12.sp, color = Hz.text,
+    )
+    Text(
+        listOfNotNull("Sonne ${Fmt.time(w.sunrise)} – ${Fmt.time(w.sunset)}", today?.uvMax?.let { "UV-Index ${n(it)}" }).joinToString(" · "),
+        fontSize = 12.sp, color = Hz.muted,
+    )
+}
+
+@Composable
+private fun FoehnBox(f: Foehn?, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text("Föhn", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
+    if (f == null) { Text("Keine Daten.", fontSize = 12.sp, color = Hz.faint); return@Column }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Dot(foehnColor(f.level), 9.dp); Spacer(Modifier.width(8.dp))
+        Text(Foehn.text(f.level), fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 20.sp, color = Hz.text)
+        Spacer(Modifier.weight(1f))
+        Text(hpa(f.now), fontSize = 13.sp, color = foehnColor(f.level))
+    }
+    val peak = f.peak
+    val next = f.hours.firstOrNull { Foehn.level(it.second) >= 1 }
+    Text(
+        when {
+            f.level >= 1 && peak != null -> "Höhepunkt ${Fmt.dayShort(peak.first.toLocalDate())} ${Fmt.time(peak.first)} mit ${hpa(peak.second)}"
+            next != null -> "Föhn ab ${Fmt.dayShort(next.first.toLocalDate())} ${Fmt.time(next.first)} erwartet"
+            else -> "In den nächsten 48 Stunden kein Föhn erwartet"
+        }, fontSize = 11.sp, color = Hz.muted,
+    )
+    // pressure difference over 48 h, dashed line at 4 hPa
+    val vals = f.hours.map { it.second }
+    if (vals.size > 2) Canvas(Modifier.fillMaxWidth().height(54.dp).padding(top = 4.dp)) {
+        val lo = minOf(vals.min(), -2.0); val hi = maxOf(vals.max(), 8.0)
+        fun y(v: Double) = (size.height * (1 - (v - lo) / (hi - lo))).toFloat()
+        val stepX = size.width / (vals.size - 1)
+        drawLine(Color(0x33FFFFFF), Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1f)
+        drawLine(Color(0x88E8C16A), Offset(0f, y(4.0)), Offset(size.width, y(4.0)), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        for (i in 1 until vals.size) {
+            drawLine(foehnColor(Foehn.level(vals[i])).takeIf { Foehn.level(vals[i]) > 0 } ?: Color(0xFF7FA7D9), Offset((i - 1) * stepX, y(vals[i - 1])), Offset(i * stepX, y(vals[i])), 3f)
+        }
+    }
+    if (vals.size > 2) Row { Text("jetzt", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.weight(1f)); Text("+24 h", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.weight(1f)); Text("+48 h", fontSize = 9.sp, color = Hz.faint) }
+}
+
+@Composable
+private fun HoursBox(w: Weather, modifier: Modifier, count: Int) = Column(modifier) {
+    Text("Nächste 24 Stunden", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted, modifier = Modifier.padding(bottom = 6.dp))
+    val hrs = w.hours.take(24).filterIndexed { i, _ -> i % (24 / count) == 0 }.take(count)
+    Row {
+        hrs.forEach { h ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(Fmt.time(h.time), fontSize = 10.sp, color = Hz.muted)
+                Icon(skyIcon(h.sky), null, tint = skyTint(h.sky), modifier = Modifier.size(18.dp))
+                Text(Fmt.deg(h.temp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+                Text("${h.rainChance ?: 0} %", fontSize = 10.sp, color = if ((h.rainChance ?: 0) >= 50) Hz.blue else Hz.muted)
+                Text("${Math.round(h.gust ?: h.wind ?: 0.0)} ${h.windDir ?: ""}", fontSize = 9.5.sp, color = if ((h.gust ?: 0.0) >= 60) Hz.warnText else Hz.faint)
+            }
+        }
+    }
+    Text("Zeile 4: Regenrisiko · Zeile 5: Böen in km/h und Richtung", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
+}

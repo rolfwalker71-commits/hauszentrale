@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Alerts -> AlertsScreen(house, tv, back)
                     Screen.Network -> NetworkScreen(house, tv, back)
                     Screen.Robot -> RobotScreen(house, tv, back)
+                    Screen.Weather -> ch.rolfwalker.hauszentrale.ui.WeatherScreen(house, tv, back)
                 }
                 LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
             }
