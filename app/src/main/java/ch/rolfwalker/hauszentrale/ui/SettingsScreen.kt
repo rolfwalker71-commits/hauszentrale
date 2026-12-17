@@ -44,6 +44,7 @@ import ch.rolfwalker.hauszentrale.BuildConfig
 import ch.rolfwalker.hauszentrale.data.Secrets
 import ch.rolfwalker.hauszentrale.data.Settings
 import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.home.Fritz
 import ch.rolfwalker.hauszentrale.home.Place
 import ch.rolfwalker.hauszentrale.home.Proxmox
 import ch.rolfwalker.hauszentrale.home.Synology
@@ -64,6 +65,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ProxmoxSettings()
             SynologySettings()
+            FritzSettings()
             WeatherSettings()
 
             Group("Warnungen") {
@@ -277,5 +279,35 @@ private fun LauncherSettings() {
             }.onFailure { HomeButtonService.googleOnPurpose = false }
         })
         Spacer(Modifier.width(1.dp))
+    }
+}
+
+@Composable
+private fun FritzSettings() {
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(Settings.fritzUrl) }
+    var user by remember { mutableStateOf(Settings.fritzUser) }
+    var pw by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+
+    Group("Fritzbox") {
+        Toggle("Netzwerk anzeigen", "Externe IP, Durchsatz und Geräte, ohne Anmeldung", Settings.netEnabled) { Settings.netEnabled = it; HouseMonitor.refreshNetwork() }
+        Field("Adresse", url, { url = it }, placeholder = "http://192.168.5.1:49000")
+        Text("Nur für das Gäste-WLAN nötig: ein Fritzbox-Benutzer (System → FRITZ!Box-Benutzer) mit dem Recht «FRITZ!Box Einstellungen».", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Benutzer (freiwillig)", user, { user = it })
+        Field("Passwort (freiwillig)", pw, { pw = it }, secret = true, placeholder = if (Secrets.has(Secrets.FRITZ_PASSWORD)) "gespeichert (leer lassen = behalten)" else null)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Speichern und testen", {
+                Settings.fritzUrl = url.trim().trimEnd('/'); Settings.fritzUser = user.trim()
+                if (pw.isNotBlank()) { Secrets.set(Secrets.FRITZ_PASSWORD, pw); pw = "" }
+                scope.launch {
+                    test = Test.Running
+                    test = runCatching { Fritz.test() }.fold({ Test.Ok(it) }, { Test.Fail(it.message ?: "Fehler") })
+                    HouseMonitor.refreshNetwork()
+                }
+            }, primary = true)
+            if (Secrets.has(Secrets.FRITZ_PASSWORD)) ActionButton("Anmeldung löschen", { Secrets.set(Secrets.FRITZ_PASSWORD, ""); test = null; HouseMonitor.refreshNetwork() })
+        }
+        TestResult(test) {}
     }
 }

@@ -80,9 +80,9 @@ fun Focusable(
                 drawContent()
                 if (focused) {
                     // ring outside the element with a small gap: clearly visible on light and dark tiles
-                    val gap = 4.dp.toPx(); val w = 3.dp.toPx()
+                    val gap = 3.dp.toPx(); val w = 2.dp.toPx()
                     val o = shape.createOutline(Size(size.width + 2 * gap, size.height + 2 * gap), layoutDirection, this)
-                    translate(-gap, -gap) { drawOutline(o, ring, style = Stroke(w)) }
+                    translate(-gap, -gap) { drawOutline(o, ring.copy(alpha = ring.alpha * 0.75f), style = Stroke(w)) }
                 }
             }
             .clip(shape)

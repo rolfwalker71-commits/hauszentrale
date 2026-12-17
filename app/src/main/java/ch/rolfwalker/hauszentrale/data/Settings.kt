@@ -22,6 +22,9 @@ object Settings {
         synologyUser = p.getString("synologyUser", "hauszentrale")!!
         synologyFingerprint = p.getString("synologyFingerprint", null)
         weatherName = p.getString("weatherName", "Altdorf UR")!!
+        fritzUrl = p.getString("fritzUrl", "http://192.168.5.1:49000")!!
+        fritzUser = p.getString("fritzUser", "")!!
+        netEnabled = p.getBoolean("netEnabled", true)
         weatherLat = p.getFloat("weatherLat", 46.8805f).toDouble()
         weatherLon = p.getFloat("weatherLon", 8.6444f).toDouble()
         favorites = p.getString("favorites", "")!!.split(',').filter { it.isNotBlank() }
@@ -44,6 +47,9 @@ object Settings {
     var synologyUser by pref("synologyUser", "")
     var synologyFingerprint by prefN("synologyFingerprint")
     var weatherName by pref("weatherName", "")
+    var fritzUrl by pref("fritzUrl", "")
+    var fritzUser by pref("fritzUser", "")
+    var netEnabled by prefB("netEnabled", true)
     var weatherLat by prefD("weatherLat", 0.0)
     var weatherLon by prefD("weatherLon", 0.0)
 

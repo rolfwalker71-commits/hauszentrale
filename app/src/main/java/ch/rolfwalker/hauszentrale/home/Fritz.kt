@@ -1,0 +1,189 @@
+package ch.rolfwalker.hauszentrale.home
+
+import ch.rolfwalker.hauszentrale.data.Secrets
+import ch.rolfwalker.hauszentrale.data.Settings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import okhttp3.Authenticator
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.Route
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
+
+data class NetHost(val name: String, val ip: String, val mac: String, val wifi: Boolean, val active: Boolean)
+
+data class NetStatus(
+    val connected: Boolean,
+    val status: String,
+    val uptime: Long,
+    val ipv4: String?,
+    val ipv6: String?,
+    /** Bytes per second, as the box reports them. */
+    val downRate: Long,
+    val upRate: Long,
+    val totalDown: Long,
+    val totalUp: Long,
+    val hosts: List<NetHost>,
+    val hostsAt: Long,
+    val guestWifi: Boolean?,
+    val guestSsid: String?,
+    val model: String?,
+)
+
+/**
+ * Fritzbox over UPnP-IGD and TR-064 (port 49000). Status, external IP, throughput and the device list need no login;
+ * the guest WLAN (status and switch) needs a Fritzbox user, sent with HTTP digest.
+ */
+object Fritz {
+    private val client = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build()
+    private val authClient by lazy { client.newBuilder().authenticator(DigestAuth()).build() }
+
+    val configured get() = Settings.netEnabled && Settings.fritzUrl.isNotBlank()
+    val hasLogin get() = Secrets.has(Secrets.FRITZ_PASSWORD)
+
+    private const val IGD_IP = "urn:schemas-upnp-org:service:WANIPConnection:1"
+    private const val IGD_COMMON = "urn:schemas-upnp-org:service:WANCommonInterfaceConfig:1"
+    private const val HOSTS = "urn:dslforum-org:service:Hosts:1"
+    private const val WLAN3 = "urn:dslforum-org:service:WLANConfiguration:3"
+
+    private var hostCache: List<NetHost> = emptyList()
+    private var hostCacheAt = 0L
+    private var modelName: String? = null
+
+    class SoapException(msg: String) : Exception(msg)
+
+    private suspend fun soap(path: String, service: String, action: String, args: Map<String, String> = emptyMap(), auth: Boolean = false): Map<String, String> =
+        withContext(Dispatchers.IO) {
+            val body = buildString {
+                append("""<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:$action xmlns:u="$service">""")
+                args.forEach { (k, v) -> append("<$k>").append(xmlEscape(v)).append("</$k>") }
+                append("</u:$action></s:Body></s:Envelope>")
+            }
+            val req = Request.Builder().url(Settings.fritzUrl.trimEnd('/') + path)
+                .header("SoapAction", "$service#$action")
+                .post(body.toRequestBody("text/xml; charset=utf-8".toMediaType()))
+                .build()
+            (if (auth) authClient else client).newCall(req).execute().use { r ->
+                val text = r.body.string()
+                if (r.code == 401) throw SoapException("Fritzbox: Anmeldung abgelehnt (Benutzer oder Passwort prüfen)")
+                if (!r.isSuccessful) {
+                    val desc = Regex("<errorDescription>([^<]*)").find(text)?.groupValues?.get(1)
+                    throw SoapException("Fritzbox: ${desc ?: "Fehler ${r.code}"}")
+                }
+                Regex("<(New[A-Za-z0-9_\\-]+)>([^<]*)</").findAll(text).associate { it.groupValues[1] to xmlUnescape(it.groupValues[2]) }
+            }
+        }
+
+    suspend fun status(): NetStatus = coroutineScope {
+        val st = async { soap("/igdupnp/control/WANIPConn1", IGD_IP, "GetStatusInfo") }
+        val ip = async { runCatching { soap("/igdupnp/control/WANIPConn1", IGD_IP, "GetExternalIPAddress")["NewExternalIPAddress"] }.getOrNull() }
+        val ip6 = async { runCatching { soap("/igdupnp/control/WANIPConn1", IGD_IP, "X_AVM_DE_GetExternalIPv6Address")["NewExternalIPv6Address"] }.getOrNull() }
+        val add = async { soap("/igdupnp/control/WANCommonIFC1", IGD_COMMON, "GetAddonInfos") }
+        val guest = async {
+            if (!hasLogin) null else runCatching { soap("/upnp/control/wlanconfig3", WLAN3, "GetInfo", auth = true) }.getOrNull()
+        }
+        val s = st.await(); val a = add.await()
+        if (System.currentTimeMillis() - hostCacheAt > 5 * 60_000 || hostCache.isEmpty()) {
+            runCatching { hostCache = hosts(); hostCacheAt = System.currentTimeMillis() }
+        }
+        if (modelName == null) modelName = runCatching { model() }.getOrNull()
+        val g = guest.await()
+        NetStatus(
+            connected = s["NewConnectionStatus"] == "Connected",
+            status = s["NewConnectionStatus"] ?: "Unbekannt",
+            uptime = s["NewUptime"]?.toLongOrNull() ?: 0,
+            ipv4 = ip.await()?.takeIf { it.isNotBlank() && it != "0.0.0.0" },
+            ipv6 = ip6.await()?.takeIf { it.isNotBlank() },
+            downRate = a["NewByteReceiveRate"]?.toLongOrNull() ?: 0,
+            upRate = a["NewByteSendRate"]?.toLongOrNull() ?: 0,
+            totalDown = a["NewX_AVM_DE_TotalBytesReceived64"]?.toLongOrNull() ?: a["NewTotalBytesReceived"]?.toLongOrNull() ?: 0,
+            totalUp = a["NewX_AVM_DE_TotalBytesSent64"]?.toLongOrNull() ?: a["NewTotalBytesSent"]?.toLongOrNull() ?: 0,
+            hosts = hostCache,
+            hostsAt = hostCacheAt,
+            guestWifi = g?.get("NewEnable")?.let { it == "1" },
+            guestSsid = g?.get("NewSSID"),
+            model = modelName,
+        )
+    }
+
+    fun invalidateHosts() { hostCacheAt = 0 }
+
+    private suspend fun model(): String? = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(Settings.fritzUrl.trimEnd('/') + "/igddesc.xml").build()
+        client.newCall(req).execute().use { r -> Regex("<modelName>([^<]*)").find(r.body.string())?.groupValues?.get(1) }
+    }
+
+    /** All known devices; entry by entry (works without login), eight at a time. */
+    private suspend fun hosts(): List<NetHost> = coroutineScope {
+        val n = soap("/upnp/control/hosts", HOSTS, "GetHostNumberOfEntries")["NewHostNumberOfEntries"]?.toIntOrNull() ?: 0
+        val gate = Semaphore(8)
+        (0 until n).map { i ->
+            async {
+                gate.withPermit {
+                    runCatching { soap("/upnp/control/hosts", HOSTS, "GetGenericHostEntry", mapOf("NewIndex" to "$i")) }.getOrNull()
+                }
+            }
+        }.awaitAll().filterNotNull().map {
+            NetHost(
+                name = it["NewHostName"].orEmpty().ifBlank { it["NewMACAddress"].orEmpty() },
+                ip = it["NewIPAddress"].orEmpty(),
+                mac = it["NewMACAddress"].orEmpty(),
+                wifi = it["NewInterfaceType"].equals("802.11", true),
+                active = it["NewActive"] == "1",
+            )
+        }.sortedWith(compareByDescending<NetHost> { it.active }.thenBy { it.name.lowercase() })
+    }
+
+    suspend fun setGuestWifi(on: Boolean) {
+        soap("/upnp/control/wlanconfig3", WLAN3, "SetEnable", mapOf("NewEnable" to if (on) "1" else "0"), auth = true)
+    }
+
+    /** Connection test for the settings: status without login, guest WLAN with login when a password is stored. */
+    suspend fun test(): String {
+        val s = status()
+        val parts = mutableListOf("Verbunden", modelName ?: "Fritzbox", if (s.connected) "Internet online" else "Internet: ${s.status}", "${s.hosts.count { it.active }} Geräte aktiv")
+        if (hasLogin) parts += if (s.guestWifi != null) "Anmeldung ok" else "Anmeldung fehlgeschlagen"
+        return parts.joinToString(" · ")
+    }
+
+    private fun xmlEscape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    private fun xmlUnescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
+
+    /** HTTP digest (RFC 2617, qop=auth, MD5) as the Fritzbox's TR-064 wants it. */
+    private class DigestAuth : Authenticator {
+        private val rnd = SecureRandom()
+        override fun authenticate(route: Route?, response: Response): Request? {
+            if (response.request.header("Authorization") != null) return null // credentials rejected
+            val h = response.headers("WWW-Authenticate").firstOrNull { it.startsWith("Digest", true) } ?: return null
+            val p = Regex("(\\w+)=\"?([^\",]*)\"?").findAll(h.substringAfter(' ')).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+            val user = Settings.fritzUser
+            val pw = Secrets.get(Secrets.FRITZ_PASSWORD) ?: return null
+            val realm = p["realm"].orEmpty(); val nonce = p["nonce"].orEmpty()
+            val uri = response.request.url.encodedPath
+            val cnonce = ByteArray(8).also { rnd.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            val nc = "00000001"
+            val ha1 = md5("$user:$realm:$pw")
+            val ha2 = md5("${response.request.method}:$uri")
+            val qop = p["qop"]?.split(',')?.map { it.trim() }?.firstOrNull { it == "auth" }
+            val resp = if (qop != null) md5("$ha1:$nonce:$nc:$cnonce:$qop:$ha2") else md5("$ha1:$nonce:$ha2")
+            val value = buildString {
+                append("Digest username=\"$user\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$uri\", response=\"$resp\"")
+                if (qop != null) append(", qop=$qop, nc=$nc, cnonce=\"$cnonce\"")
+                p["opaque"]?.let { append(", opaque=\"$it\"") }
+                append(", algorithm=MD5")
+            }
+            return response.request.newBuilder().header("Authorization", value).build()
+        }
+        private fun md5(s: String) = MessageDigest.getInstance("MD5").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+}

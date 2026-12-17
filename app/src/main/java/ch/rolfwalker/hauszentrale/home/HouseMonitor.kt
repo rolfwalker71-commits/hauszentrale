@@ -14,7 +14,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
-enum class Source { PROXMOX, SYNOLOGY }
+enum class Source { PROXMOX, SYNOLOGY, NETWORK }
 
 data class Alert(val key: String, val source: Source, val title: String, val detail: String, val since: LocalDateTime, val guestKey: String? = null)
 
@@ -24,6 +24,9 @@ data class Part<T>(val data: T? = null, val error: String? = null, val configure
 data class House(
     val proxmox: Part<ProxmoxStatus> = Part(),
     val synology: Part<SynologyStatus> = Part(),
+    val network: Part<NetStatus> = Part(),
+    /** Throughput samples (down, up in bytes/s), oldest first, one every 10 s. */
+    val traffic: List<Pair<Long, Long>> = emptyList(),
     val weather: Weather? = null,
     val alerts: List<Alert> = emptyList(),
     val updatedAt: LocalDateTime? = null,
@@ -65,10 +68,41 @@ object HouseMonitor {
         scope.launch { poll() }
     }
 
-    private suspend fun loop() {
-        while (scope.isActive) {
+    private suspend fun loop() = kotlinx.coroutines.coroutineScope {
+        launch { while (isActive) { pollNetwork(); delay(10_000) } }
+        while (isActive) {
             poll()
             delay(60_000)
+        }
+    }
+
+    private var netFailures = 0
+    private val netLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Fritzbox every 10 s (cheap; the device list is refreshed only every 5 minutes). */
+    suspend fun pollNetwork() = netLock.withLockSafe {
+        val now = LocalDateTime.now()
+        val part = if (!Fritz.configured) Part() else runCatching { Fritz.status() }.fold(
+            { netFailures = if (it.connected) 0 else netFailures + 1; Part(it, null, true, now) },
+            { netFailures++; Part(_state.value.network.data, it.message ?: "Fritzbox nicht erreichbar", true, _state.value.network.at) },
+        )
+        val traffic = part.data?.takeIf { part.error == null }?.let { (_state.value.traffic + (it.downRate to it.upRate)).takeLast(60) } ?: _state.value.traffic
+        publish(_state.value.copy(network = part, traffic = traffic))
+    }
+
+    @Synchronized private fun publish(next: House) {
+        val alerts = evaluate(next)
+        _state.value = next.copy(alerts = alerts)
+        announce(alerts)
+    }
+
+    fun refreshNetwork() { scope.launch { pollNetwork() } }
+
+    fun setGuestWifi(on: Boolean, onError: (String) -> Unit) {
+        scope.launch {
+            runCatching { Fritz.setGuestWifi(on) }.onFailure { onError(it.message ?: "Fehlgeschlagen") }
+            delay(1500)
+            pollNetwork()
         }
     }
 
@@ -96,10 +130,8 @@ object HouseMonitor {
         // clear progress of power actions once Proxmox reports the new state
         s.proxmox.data?.let { px -> s = s.copy(busy = s.busy.filterKeys { id -> px.guests.none { g -> g.id == id && g.status != busyFrom[id] } }) }
 
-        val alerts = evaluate(s)
-        s = s.copy(alerts = alerts)
-        _state.value = s
-        announce(alerts)
+        // the network part is owned by pollNetwork(); keep the newest one
+        publish(s.copy(network = _state.value.network, traffic = _state.value.traffic))
     }
 
     private suspend fun <T> kotlinx.coroutines.sync.Mutex.withLockSafe(block: suspend () -> T): T? =
@@ -136,6 +168,10 @@ object HouseMonitor {
                 syn.disks.filter { !it.healthy }.forEach { add("syn-disk-${it.name}", Source.SYNOLOGY, "${it.name}: ${statusText(it.status)}", "Synology · Disk") }
                 syn.backups.filter { it.failed }.forEach { add("syn-bkp-${it.name}", Source.SYNOLOGY, "Backup «${it.name}» fehlgeschlagen", "Hyper Backup") }
             }
+        }
+        s.network.takeIf { it.configured }?.let { p ->
+            if (p.error != null && netFailures >= 2) add("net-fritz", Source.NETWORK, "Fritzbox nicht erreichbar", p.error)
+            else if (p.data != null && !p.data.connected && netFailures >= 2) add("net-down", Source.NETWORK, "Internet unterbrochen", "Fritzbox · ${p.data.status}")
         }
         alertSince.keys.retainAll(out.map { it.key }.toSet())
         announced.retainAll(out.map { it.key }.toSet())

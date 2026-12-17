@@ -36,6 +36,17 @@ object Fmt {
         }
     }
 
+    /** Bytes per second → "12,4 Mbit/s". */
+    fun rate(bytesPerSecond: Long): String {
+        val mbit = bytesPerSecond * 8 / 1_000_000.0
+        val nf = NumberFormat.getNumberInstance(ch).apply { maximumFractionDigits = if (mbit < 10) 1 else 0 }
+        return if (mbit < 0.1) "${NumberFormat.getNumberInstance(ch).apply { maximumFractionDigits = 0 }.format(bytesPerSecond * 8 / 1000.0)} kbit/s" else "${nf.format(mbit)} Mbit/s"
+    }
+
+    /** Bytes per second → Mbit/s as a bare number. */
+    fun mbit(bytesPerSecond: Long): String =
+        NumberFormat.getNumberInstance(ch).apply { maximumFractionDigits = 1; minimumFractionDigits = 1 }.format(bytesPerSecond * 8 / 1_000_000.0)
+
     fun uptime(s: Long): String = when {
         s <= 0 -> "–"
         s < 3600 -> "${s / 60} min"

@@ -86,7 +86,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Text("Hauszentrale", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text.copy(alpha = 0.85f))
                 Spacer(Modifier.weight(1f))
                 val n = house.alerts.size
-                val anyConfigured = house.proxmox.configured || house.synology.configured
+                val anyConfigured = house.proxmox.configured || house.synology.configured || house.network.configured
                 if (anyConfigured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50), focusScale = 1.06f) {
                     Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
                 }
@@ -155,8 +155,10 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, Modifier.weight(1f).fillMaxSize()) { f ->
                     SynologyCard(house, f, Modifier.fillMaxSize())
                 }
-                ComingCard("Wischroboter", "v0.2", "X10 Pro Omni: Status, Start und Meldungen", true, Modifier.weight(1f).fillMaxSize())
-                ComingCard("Netzwerk", "v0.3", "Fritzbox: Geräte im Netz, Gäste-WLAN", false, Modifier.weight(1f).fillMaxSize())
+                ComingCard("Wischroboter", "v0.3", "X10 Pro Omni: Status, Start und Meldungen", true, Modifier.weight(1f).fillMaxSize())
+                Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, Modifier.weight(1f).fillMaxSize()) { f ->
+                    NetworkCard(house, f, Modifier.fillMaxSize())
+                }
             }
         }
     }

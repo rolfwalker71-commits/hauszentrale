@@ -21,6 +21,7 @@ import ch.rolfwalker.hauszentrale.system.Device
 import ch.rolfwalker.hauszentrale.ui.AlertsScreen
 import ch.rolfwalker.hauszentrale.ui.AllAppsScreen
 import ch.rolfwalker.hauszentrale.ui.Launcher
+import ch.rolfwalker.hauszentrale.ui.NetworkScreen
 import ch.rolfwalker.hauszentrale.ui.PhoneHome
 import ch.rolfwalker.hauszentrale.ui.ProxmoxScreen
 import ch.rolfwalker.hauszentrale.ui.Screen
@@ -59,6 +60,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Proxmox -> ProxmoxScreen(house, tv, back)
                     Screen.Synology -> SynologyScreen(house, tv, back)
                     Screen.Alerts -> AlertsScreen(house, tv, back)
+                    Screen.Network -> NetworkScreen(house, tv, back)
                 }
                 LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
             }

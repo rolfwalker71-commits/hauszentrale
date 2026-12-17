@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Fritzbox speaks plain HTTP on port 49000 (UPnP/TR-064) and its address is configurable, so HTTP is allowed.
+     Everything on the internet (weather, GitHub) uses HTTPS anyway; Proxmox and Synology use HTTPS with pinning. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
