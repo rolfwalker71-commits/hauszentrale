@@ -165,7 +165,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
 }
 
 @Composable
-fun AppTile(app: TvApp, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit, onLongClick: () -> Unit, showLabel: Boolean = true) {
+fun AppTile(app: TvApp, modifier: Modifier, onFocus: () -> Unit, onClick: () -> Unit, onLongClick: () -> Unit, showLabel: Boolean = false) {
     var focused by remember { mutableStateOf(false) }
     Box(modifier) {
         Focusable(
