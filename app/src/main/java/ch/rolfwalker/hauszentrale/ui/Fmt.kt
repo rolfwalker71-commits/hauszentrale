@@ -14,6 +14,7 @@ object Fmt {
     fun date(d: LocalDate) = "${days[d.dayOfWeek.value - 1]}, ${d.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}"
     fun dayShort(d: LocalDate) = if (d == LocalDate.now()) "Heute" else short[d.dayOfWeek.value - 1]
     fun time(t: LocalDateTime?) = t?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "–"
+    fun dateTime(t: LocalDateTime) = t.format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
     fun deg(v: Double) = "${Math.round(v)}°".replace("-", "−")
     fun pct(v: Double) = "${Math.round(v)} %"
 

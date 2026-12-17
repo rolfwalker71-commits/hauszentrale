@@ -81,12 +81,18 @@ fun SynologyCard(house: House, focused: Boolean, modifier: Modifier = Modifier) 
                     val bk = syn.backups
                     when {
                         bk.isEmpty() -> StatusLine(null, if ("Hyper Backup" in syn.missing) "Backup: kein Zugriff" else "Keine Backups")
+                        bk.any { it.stale } -> StatusLine(false, "Backup vor ${bk.mapNotNull { it.ageDays }.min()} Tagen")
                         bk.any { it.failed } -> StatusLine(false, "Backup fehlgeschlagen")
                         else -> StatusLine(true, "Backup " + (bk.mapNotNull { it.time }.maxOrNull()?.let { shortTime(it) } ?: "ok"))
                     }
                     if (syn.disks.isEmpty()) StatusLine(null, "Disks: kein Zugriff")
                     else StatusLine(syn.disks.all { it.healthy }, "${syn.disks.size} Disks " + if (syn.disks.all { it.healthy }) "gesund" else "prüfen")
-                    StatusLine(p.error == null, syn.dsm?.substringBefore("-")?.ifBlank { null } ?: syn.model ?: "DSM")
+                    val cs = syn.containers
+                    when {
+                        syn.dsmUpdate != null -> StatusLine(null, "DSM-Update da")
+                        cs != null && cs.isNotEmpty() -> StatusLine(true, "${cs.count { it.running }}/${cs.size} Container")
+                        else -> StatusLine(p.error == null, syn.dsm?.substringBefore("-")?.ifBlank { null } ?: syn.model ?: "DSM")
+                    }
                 }
             }
         }

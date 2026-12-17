@@ -19,7 +19,14 @@ data class SynDisk(val name: String, val status: String, val temp: Int?) {
     val healthy get() = status.equals("normal", true) || status.isBlank()
 }
 
-data class SynBackup(val name: String, val result: String, val time: String?) {
+data class SynContainer(val name: String, val running: Boolean, val status: String)
+
+data class SynBackup(val name: String, val result: String, val time: String?, val next: String? = null, val error: String? = null) {
+    /** "2025/10/12 04:23:04" → date and time. */
+    val at: java.time.LocalDateTime? get() = parseSyn(time)
+    val nextAt: java.time.LocalDateTime? get() = parseSyn(next)
+    val ageDays: Long? get() = at?.let { java.time.Duration.between(it, java.time.LocalDateTime.now()).toDays() }
+    val stale get() = (ageDays ?: 0) >= 7
     /** done/success are fine; failed/partial/error are a warning; running and unknown are neutral. */
     val failed get() = result.contains("fail", true) || result.contains("error", true) || result.contains("partial", true)
     val ok get() = result.equals("done", true) || result.contains("success", true)
@@ -33,6 +40,18 @@ data class SynologyStatus(
     val backups: List<SynBackup>,
     /** Some parts need admin rights; what could not be read is listed here. */
     val missing: List<String>,
+    val cpu: Int? = null,
+    val mem: Int? = null,
+    val memTotal: Long? = null,
+    /** Bytes per second over all interfaces. */
+    val rx: Long? = null,
+    val tx: Long? = null,
+    val sysTemp: Int? = null,
+    val tempWarn: Boolean = false,
+    val uptime: String? = null,
+    /** New DSM version, if one is offered. */
+    val dsmUpdate: String? = null,
+    val containers: List<SynContainer>? = null,
 )
 
 /** Synology DSM Web API (entry.cgi) with a session id. */
@@ -111,17 +130,35 @@ object Synology {
             SynDisk(d.s("longName") ?: d.s("name") ?: d.s("id").orEmpty(), d.s("overview_status") ?: d.s("status").orEmpty(), d.d("temp")?.toInt())
         }
         val backups = runCatching { backups() }.getOrElse { missing += "Hyper Backup"; emptyList() }
-        return SynologyStatus(sys.s("model"), sys.s("firmware_ver"), volumes, disks, backups, missing)
+        val util = runCatching { api("SYNO.Core.System.Utilization", 1, "get") }.getOrNull()
+        val cpu = util.o("cpu")?.let { c -> listOf("user_load", "system_load", "other_load").sumOf { c.d(it) ?: 0.0 }.toInt() }
+        val mem = util.o("memory")
+        val net = util.a("network").orEmpty().mapNotNull { it.obj() }.firstOrNull { it.s("device") == "total" }
+        val upgrade = runCatching { api("SYNO.Core.Upgrade.Server", 1, "check") }.getOrNull()
+        val dsmUpdate = upgrade.o("update")?.takeIf { it.b("available") == true }?.let { u -> u.s("version") ?: "neue Version" }
+        val containers = runCatching {
+            api("SYNO.Docker.Container", 1, "list", mapOf("limit" to "-1", "offset" to "0", "type" to "all"))
+        }.getOrNull()?.a("containers")?.mapNotNull { it.obj() }?.map { c ->
+            val st = c.s("status").orEmpty()
+            SynContainer(c.s("name").orEmpty().trimStart('/'), st.equals("running", true), st)
+        }?.sortedWith(compareBy({ it.running }, { it.name }))
+        return SynologyStatus(
+            sys.s("model"), sys.s("firmware_ver"), volumes, disks, backups, missing,
+            cpu = cpu, mem = mem.d("real_usage")?.toInt(), memTotal = mem.l("memory_size")?.let { it * 1024 },
+            rx = net.l("rx"), tx = net.l("tx"),
+            sysTemp = sys.d("sys_temp")?.toInt(), tempWarn = sys.b("temperature_warn") == true || sys.b("sys_tempwarn") == true,
+            uptime = sys.s("up_time"), dsmUpdate = dsmUpdate, containers = containers,
+        )
     }
 
     private suspend fun backups(): List<SynBackup> {
         val list = api("SYNO.Backup.Task", 1, "list") ?: throw ApiException("no access")
         return list.a("task_list").orEmpty().mapNotNull { it.obj() }.map { t ->
             val id = t.d("task_id")?.toInt()
-            val st = id?.let { runCatching { api("SYNO.Backup.Task", 1, "status", mapOf("task_id" to it.toString())) }.getOrNull() }
+            val st = id?.let { runCatching { api("SYNO.Backup.Task", 1, "status", mapOf("task_id" to it.toString(), "blOnline" to "false", "additional" to "[\"last_bkp_time\",\"next_bkp_time\",\"last_bkp_result\",\"is_modified\",\"last_bkp_progress\"]")) }.getOrNull() }
             val result = st.s("last_bkp_result") ?: st.s("state") ?: st.s("status") ?: t.s("state").orEmpty()
             val time = st.s("last_bkp_end_time") ?: st.s("last_bkp_time")
-            SynBackup(t.s("name") ?: "Aufgabe $id", result, time)
+            SynBackup(t.s("name") ?: "Aufgabe $id", result, time, st.s("next_bkp_time"), st.s("last_bkp_error")?.takeIf { it.isNotBlank() && it != "none" }?.let(::backupErrorDe))
         }
     }
 
@@ -133,4 +170,16 @@ object Synology {
         runCatching { client.newCall(req).execute().use { r -> Proxmox.Probe(trust.observed, r.code, null, null) } }
             .getOrElse { Proxmox.Probe(trust.observed, 0, null, it.message ?: it.javaClass.simpleName) }
     }
+}
+
+internal fun parseSyn(s: String?): java.time.LocalDateTime? = s?.let {
+    runCatching { java.time.LocalDateTime.parse(it.trim(), java.time.format.DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm[:ss]")) }.getOrNull()
+}
+
+private fun backupErrorDe(e: String): String = when {
+    "source_not_available" in e -> "Ein gesicherter Ordner oder eine gesicherte App ist nicht mehr vorhanden ($e)"
+    "target" in e && ("offline" in e || "not_available" in e || "unavailable" in e) -> "Sicherungsziel nicht erreichbar ($e)"
+    "space" in e || "quota" in e -> "Kein Platz auf dem Sicherungsziel ($e)"
+    "auth" in e || "permission" in e -> "Anmeldung oder Rechte am Ziel fehlen ($e)"
+    else -> e
 }

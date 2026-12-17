@@ -218,7 +218,13 @@ object HouseMonitor {
                 syn.volumes.filter { !it.healthy }.forEach { add("syn-vol-${it.name}", Source.SYNOLOGY, "${it.name}: ${statusText(it.status)}", "Synology") }
                 syn.volumes.filter { it.percent >= warnAt }.forEach { add("syn-full-${it.name}", Source.SYNOLOGY, "${it.name} ${it.percent.toInt()} % voll", "Synology") }
                 syn.disks.filter { !it.healthy }.forEach { add("syn-disk-${it.name}", Source.SYNOLOGY, "${it.name}: ${statusText(it.status)}", "Synology · Disk") }
-                syn.backups.filter { it.failed }.forEach { add("syn-bkp-${it.name}", Source.SYNOLOGY, "Backup «${it.name}» fehlgeschlagen", "Hyper Backup") }
+                if (syn.tempWarn) add("syn-temp", Source.SYNOLOGY, "Synology zu warm" + (syn.sysTemp?.let { " ($it °C)" } ?: ""), "Synology")
+                syn.disks.filter { (it.temp ?: 0) >= 60 }.forEach { add("syn-dtemp-${it.name}", Source.SYNOLOGY, "${it.name} ${it.temp} °C", "Synology · Disk") }
+                syn.backups.forEach { b ->
+                    val partial = b.result.contains("partial", true)
+                    if (b.failed) add("syn-bkp-${b.name}", Source.SYNOLOGY, "Backup «${b.name}» " + if (partial) "nur teilweise" else "fehlgeschlagen", "Hyper Backup" + (b.error?.let { " · $it" } ?: ""))
+                    if (b.stale) add("syn-bkp-old-${b.name}", Source.SYNOLOGY, "Backup «${b.name}» ist ${b.ageDays} Tage alt", "Hyper Backup")
+                }
             }
         }
         s.network.takeIf { it.configured }?.let { p ->

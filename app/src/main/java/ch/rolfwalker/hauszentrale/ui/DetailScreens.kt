@@ -160,10 +160,29 @@ fun Choice(title: String, options: List<String>, onPick: (Int) -> Unit, onDismis
 @Composable
 fun SynologyScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     val syn = house.synology.data
+    LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
     Page("Synology", onBack, tv) {
         if (syn == null) { Text(house.synology.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text(listOfNotNull(syn.model, syn.dsm).joinToString(" · "), fontSize = 12.sp, color = Hz.muted) }
+            item { Text(listOfNotNull(syn.model, syn.dsm, syn.uptime?.let { "läuft seit " + upDe(it) }).joinToString(" · "), fontSize = 12.sp, color = Hz.muted) }
+            item {
+                InfoRow(tv) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        syn.cpu?.let { Ring(it.toDouble(), Hz.blue, "$it %", size = 44.dp, stroke = 4.dp, caption = "CPU", labelSize = 11) }
+                        syn.mem?.let { Ring(it.toDouble(), Hz.violet, "$it %", size = 44.dp, stroke = 4.dp, caption = "RAM" + (syn.memTotal?.let { m -> " · " + Fmt.bytes(m) } ?: ""), labelSize = 11) }
+                        if (syn.rx != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("↓ ${Fmt.rate(syn.rx)}", fontSize = 13.sp, color = Hz.teal); Text("↑ ${Fmt.rate(syn.tx ?: 0)}", fontSize = 13.sp, color = Hz.violet)
+                            Text("Netzwerk", fontSize = 10.sp, color = Hz.muted)
+                        }
+                        syn.sysTemp?.let { Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            BigNumber("$it °C", if (syn.tempWarn) Hz.warnText else Hz.text, 18); Text("System", fontSize = 10.sp, color = Hz.muted)
+                        } }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            StatusLine(syn.dsmUpdate == null, syn.dsmUpdate?.let { "DSM-Update: $it" } ?: "DSM aktuell")
+                        }
+                    }
+                }
+            }
             if (syn.missing.isNotEmpty()) item { Text("Nicht lesbar: " + syn.missing.joinToString(", ") + ". Dem Benutzer in DSM Administratorrechte geben, um das zu sehen.", fontSize = 11.sp, color = Hz.warnText) }
             if (syn.volumes.isNotEmpty()) item { Section("Volumes") }
             items(syn.volumes, key = { "v" + it.name }) { v ->
@@ -175,15 +194,27 @@ fun SynologyScreen(house: House, tv: Boolean, onBack: () -> Unit) {
             }
             if (syn.disks.isNotEmpty()) item { Section("Disks") }
             items(syn.disks, key = { "d" + it.name }) { d ->
-                RowCard(null) { Row { StatusLine(d.healthy, d.name); Spacer(Modifier.weight(1f)); Text((d.temp?.let { "$it °C · " } ?: "") + d.status, fontSize = 11.sp, color = Hz.muted) } }
+                InfoRow(tv) { Row { StatusLine(d.healthy, d.name); Spacer(Modifier.weight(1f)); Text((d.temp?.let { "$it °C · " } ?: "") + d.status, fontSize = 11.sp, color = Hz.muted) } }
             }
             if (syn.backups.isNotEmpty()) item { Section("Hyper Backup") }
             items(syn.backups, key = { "b" + it.name }) { b ->
-                RowCard(null) { Row { StatusLine(if (b.failed) false else if (b.ok) true else null, b.name); Spacer(Modifier.weight(1f)); Text(listOfNotNull(b.result, b.time).joinToString(" · "), fontSize = 11.sp, color = Hz.muted) } }
+                InfoRow(tv) { Row { StatusLine(if (b.failed || b.stale) false else if (b.ok) true else null, b.name); Spacer(Modifier.weight(1f)); Text(listOfNotNull(resultDe(b.result), b.at?.let { "zuletzt " + Fmt.dateTime(it) + (b.ageDays?.takeIf { d -> d >= 2 }?.let { d -> " ($d Tage)" } ?: "") } ?: b.time, b.nextAt?.let { "nächstes " + Fmt.dateTime(it) }).joinToString(" · "), fontSize = 11.sp, color = if (b.failed || b.stale) Hz.warnText else Hz.muted) }
+                    b.error?.let { Text(it, fontSize = 10.5.sp, color = Hz.warnText) } }
+            }
+            syn.containers?.let { cs ->
+                item { Section("Container (${cs.count { it.running }} von ${cs.size} laufen)") }
+                if (cs.isEmpty()) item { Text("Keine Container.", fontSize = 11.sp, color = Hz.muted) }
+                items(cs, key = { "c" + it.name }) { c ->
+                    InfoRow(tv) { Row { StatusLine(if (c.running) true else null, c.name); Spacer(Modifier.weight(1f)); Text(if (c.running) "läuft" else containerDe(c.status), fontSize = 11.sp, color = Hz.muted) } }
+                }
             }
         }
     }
 }
+
+private fun upDe(s: String) = Regex("^(\\d+):(\\d+):(\\d+)$").find(s)?.destructured?.let { (h, _, _) -> h.toLong().let { if (it >= 48) "${it / 24} Tagen" else "$it h" } } ?: s
+private fun resultDe(s: String) = when (s.lowercase()) { "done", "success" -> "erfolgreich"; "backingup", "running" -> "läuft"; "fail", "failed", "error" -> "fehlgeschlagen"; "partial" -> "nur teilweise"; "none", "" -> null; else -> s }
+private fun containerDe(s: String) = when (s.lowercase()) { "stopped", "exited" -> "gestoppt"; "paused" -> "pausiert"; "restarting" -> "startet neu"; else -> s }
 
 @Composable
 fun AlertsScreen(house: House, tv: Boolean, onBack: () -> Unit) {
