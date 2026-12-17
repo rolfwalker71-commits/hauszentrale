@@ -292,6 +292,9 @@ private fun LauncherSettings() {
         StatusLine(overlay, if (overlay) "Einblendung über anderen Apps erlaubt" else "Einblendung über anderen Apps noch nicht erlaubt")
         if (!overlay) ActionButton("Erlauben", { open(AndroidSettings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg = true) })
         StatusLine(usage, if (usage) "Zuletzt benutzte Apps bekannt" else "Zuletzt benutzte Apps unbekannt (Favoriten alphabetisch)")
+        ActionButton("Systemeinstellungen der Box", {
+            runCatching { ctx.startActivity(Intent(AndroidSettings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }, primary = true)
         ActionButton("Google-TV-Startbildschirm öffnen", {
             HomeButtonService.googleOnPurpose = true
             runCatching {
