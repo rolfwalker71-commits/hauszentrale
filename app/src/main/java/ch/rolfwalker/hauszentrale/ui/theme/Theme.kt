@@ -33,11 +33,14 @@ object Hz {
     val deepBlue = Color(0xFF1A3F73)
 }
 
-private fun grotesk(w: Int) = Font(R.font.space_grotesk, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
-private fun inter(w: Int) = Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
-
-val Grotesk = FontFamily(grotesk(500), grotesk(600), grotesk(700))
-val Inter = FontFamily(inter(400), inter(500), inter(600), inter(700))
+// Rajdhani: technical, tall letters, five weights (static files, OFL).
+private val Rajdhani = FontFamily(
+    Font(R.font.rajdhani_light, FontWeight.Light), Font(R.font.rajdhani_regular, FontWeight.Normal),
+    Font(R.font.rajdhani_medium, FontWeight.Medium), Font(R.font.rajdhani_semibold, FontWeight.SemiBold),
+    Font(R.font.rajdhani_bold, FontWeight.Bold),
+)
+val Grotesk = Rajdhani
+val Inter = Rajdhani
 
 @Composable
 fun HauszentraleTheme(content: @Composable () -> Unit) {
@@ -59,6 +62,12 @@ fun HauszentraleTheme(content: @Composable () -> Unit) {
             bodyLarge = base.bodyLarge.i(), bodyMedium = base.bodyMedium.i(), bodySmall = base.bodySmall.i(),
             labelLarge = base.labelLarge.i(), labelMedium = base.labelMedium.i(), labelSmall = base.labelSmall.i(),
         ),
-        content = { ProvideTextStyle(TextStyle(fontFamily = Inter, lineHeight = 1.3.em, color = Hz.text), content) },
+        content = {
+            // Rajdhani is smaller than Inter at the same size: scale all text up a little.
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * 1.12f)) {
+                ProvideTextStyle(TextStyle(fontFamily = Inter, lineHeight = 1.25.em, color = Hz.text), content)
+            }
+        },
     )
 }

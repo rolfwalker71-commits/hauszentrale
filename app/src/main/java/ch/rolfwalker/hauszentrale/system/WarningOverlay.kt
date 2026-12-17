@@ -54,8 +54,8 @@ object WarningOverlay {
 
     private fun build(ctx: Context, alerts: List<Alert>): View {
         val a = alerts.first()
-        val grotesk = ResourcesCompat.getFont(ctx, R.font.space_grotesk) ?: Typeface.DEFAULT_BOLD
-        val inter = ResourcesCompat.getFont(ctx, R.font.inter) ?: Typeface.DEFAULT
+        val grotesk = ResourcesCompat.getFont(ctx, R.font.rajdhani_bold) ?: Typeface.DEFAULT_BOLD
+        val inter = ResourcesCompat.getFont(ctx, R.font.rajdhani_medium) ?: Typeface.DEFAULT
         val warn = Color.rgb(255, 138, 61); val warnText = Color.rgb(255, 190, 140)
         val text = Color.rgb(238, 241, 245); val muted = Color.rgb(169, 178, 190); val faint = Color.rgb(125, 135, 150)
         val card = LinearLayout(ctx).apply {
@@ -70,23 +70,23 @@ object WarningOverlay {
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(View(ctx).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(warn) } }, LinearLayout.LayoutParams(dp(ctx, 7), dp(ctx, 7)).apply { marginEnd = dp(ctx, 8) })
         head.addView(TextView(ctx).apply {
-            this.text = sourceName(a); setTextColor(warnText); typeface = inter; fontVariationSettings = "'wght' 650"; letterSpacing = 0.12f
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            this.text = sourceName(a); setTextColor(warnText); typeface = ResourcesCompat.getFont(ctx, R.font.rajdhani_bold) ?: inter; letterSpacing = 0.12f
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(TextView(ctx).apply {
-            this.text = a.since.format(DateTimeFormatter.ofPattern("HH:mm")); setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            this.text = a.since.format(DateTimeFormatter.ofPattern("HH:mm")); setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         })
         card.addView(head)
         card.addView(TextView(ctx).apply {
-            this.text = a.title; setTextColor(text); typeface = grotesk; fontVariationSettings = "'wght' 700"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            this.text = a.title; setTextColor(text); typeface = grotesk; setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             maxLines = 2; setPadding(0, dp(ctx, 7), 0, dp(ctx, 2))
         })
         val more = if (alerts.size > 1) " · ${alerts.size - 1} weitere Warnung" + (if (alerts.size > 2) "en" else "") else ""
         card.addView(TextView(ctx).apply {
-            this.text = a.detail + more; setTextColor(muted); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f); maxLines = 2
+            this.text = a.detail + more; setTextColor(muted); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 2
         })
         card.addView(TextView(ctx).apply {
-            this.text = "Details: Home-Taste → Hauszentrale"; setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            this.text = "Details: Home-Taste → Hauszentrale"; setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(0, dp(ctx, 10), 0, dp(ctx, 8))
         })
         val track = FrameLayout(ctx).apply { background = GradientDrawable().apply { cornerRadius = dp(ctx, 2).toFloat(); setColor(Color.argb(40, 255, 255, 255)) } }

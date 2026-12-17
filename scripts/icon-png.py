@@ -4,7 +4,7 @@ import os
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FONT = os.path.join(ROOT, "app/src/main/res/font/space_grotesk.ttf")
+FONT = os.path.join(ROOT, "app/src/main/res/font/rajdhani_bold.ttf")
 GROUND = (7, 9, 13)
 ACCENT = (242, 165, 65)
 
@@ -31,12 +31,7 @@ def house(d, cx, cy, s, width):
 
 
 def font(size, weight=700):
-    f = ImageFont.truetype(FONT, size)
-    try:
-        f.set_variation_by_axes([weight])
-    except Exception:
-        pass
-    return f
+    return ImageFont.truetype(FONT, size)
 
 
 def banner(scale=2):
