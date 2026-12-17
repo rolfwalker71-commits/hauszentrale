@@ -1,18 +1,19 @@
 # Hauszentrale
 
-Eigener Startbildschirm (Launcher) für Google TV, mit dem Zustand des eigenen Zuhauses: Proxmox, Synology, Wetter, Uhr.
+Eigener Startbildschirm (Launcher) für Google TV, mit dem Zustand des eigenen Zuhauses: Proxmox, Synology, Fritzbox, Wischroboter, Wetter, Uhr.
 Läuft auch auf Android-Handys und -Tablets (dort ohne App-Leiste).
 
-## Funktionen (v0.1)
+## Funktionen (v0.5)
 
 - Startbildschirm mit Lieblings-Apps, analoger Uhr im Stil einer Bahnhofsuhr und ausführlichem Wetter (Open-Meteo)
 - Proxmox: CPU, RAM, VMs und Container, Speicher; VMs starten, herunterfahren, neu starten, hart stoppen (mit Rückfrage)
 - Synology: Volumes, Disks, Hyper Backup
-- Warnungen (VM gestoppt, Speicher voll, Backup fehlgeschlagen …) als Einblendung über laufenden Apps auf dem TV oder als Mitteilung auf dem Handy
+- Netzwerk (Fritzbox): externe IPv4/IPv6, Durchsatz mit Verlauf, Geräte im Netz, Gäste-WLAN schalten (mit Fritzbox-Benutzer)
+- Wischroboter (Eufy X10 Pro Omni, inoffizielle Eufy-Cloud): Akku, Zustand, Meldungen; Putzen, Pause, Fortsetzen, Stoppen, Zur Station, Absaugen
+- Warnungen (VM gestoppt, Speicher voll, Backup fehlgeschlagen, Internet weg, Roboter steckt fest …) als Einblendung über laufenden Apps auf dem TV oder als Mitteilung auf dem Handy; Test-Einblendung in den Einstellungen
+- Zugangsdaten vom Handy auf den TV übertragen: verschlüsselt im WLAN (ECDH, AES-GCM), mit 6-stelligem Prüfcode auf beiden Geräten
 - Home-Taste der Fernbedienung öffnet die Hauszentrale (Bedienungshilfe)
 - Aktualisierung über GitHub-Releases direkt in der App
-
-Geplant: Wischroboter Eufy X10 Pro Omni (v0.2), Fritzbox mit externer IP (v0.3).
 
 ## Installation auf Google TV
 
@@ -26,7 +27,7 @@ adb shell settings put secure enabled_accessibility_services $P/$P.system.HomeBu
 adb shell settings put secure accessibility_enabled 1
 ```
 
-Zugangsdaten (Proxmox-Token, Synology-Passwort) werden nur in der App eingetragen und dort verschlüsselt im Android Keystore abgelegt.
+Zugangsdaten (Proxmox-Token, Synology-, Fritzbox- und Eufy-Passwort) werden nur in der App eingetragen (am bequemsten auf dem Handy und dann «An Fernseher senden») und dort verschlüsselt im Android Keystore abgelegt.
 
 ## Bauen
 
