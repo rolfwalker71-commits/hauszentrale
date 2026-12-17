@@ -81,7 +81,7 @@ fun SynologyCard(house: House, focused: Boolean, modifier: Modifier = Modifier) 
                     val bk = syn.backups
                     when {
                         bk.isEmpty() -> StatusLine(null, if ("Hyper Backup" in syn.missing) "Backup: kein Zugriff" else "Keine Backups")
-                        bk.any { it.stale } -> StatusLine(false, "Backup vor ${bk.mapNotNull { it.ageDays }.min()} Tagen")
+                        bk.any { it.stale } -> StatusLine(false, bk.mapNotNull { it.ageDays }.min().let { d -> if (d >= 100) "Backup veraltet" else "Backup vor $d Tagen" })
                         bk.any { it.failed } -> StatusLine(false, "Backup fehlgeschlagen")
                         else -> StatusLine(true, "Backup " + (bk.mapNotNull { it.time }.maxOrNull()?.let { shortTime(it) } ?: "ok"))
                     }

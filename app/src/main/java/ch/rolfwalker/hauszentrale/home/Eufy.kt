@@ -56,6 +56,8 @@ data class RobotStatus(
     val cleanLevel: Int? = null,
     val dirtyLevel: Int? = null,
     val speed: Int? = null,
+    val rooms: List<RobotRoom> = emptyList(),
+    val mapId: Int? = null,
     /** DPS keys in the snapshot, for diagnosis. */
     val keys: List<String> = emptyList(),
 )
@@ -66,9 +68,11 @@ data class RobotPart(val name: String, val used: Int, val life: Int) {
     val remainingHours get() = (life - used).coerceAtLeast(0)
 }
 
+data class RobotRoom(val id: Int, val name: String)
+
 val ROBOT_SPEEDS = listOf("Leise", "Standard", "Turbo", "Max")
 
-enum class RobotCommand(val label: String) { START("Putzen"), PAUSE("Pause"), RESUME("Fortsetzen"), STOP("Stoppen"), HOME("Zur Station"), DUST("Absaugen"), SPEED("Saugstärke") }
+enum class RobotCommand(val label: String) { START("Putzen"), PAUSE("Pause"), RESUME("Fortsetzen"), STOP("Stoppen"), HOME("Zur Station"), DUST("Absaugen"), SPEED("Saugstärke"), ROOMS("Räume putzen") }
 
 /**
  * Eufy Clean cloud (unofficial, as the Eufy app uses it). Status comes from the AIOT device list (HTTP, its "dps" snapshot);
@@ -215,7 +219,15 @@ object Eufy {
         val total = stats?.msg(3) ?: stats?.msg(2)
         // 173: clean_level (3), dirty_level (4), clean_water (5) = Numerical { value = 1 }
         val stf = dpsStr("173")?.let { ProtoReader.fromDps(it) }?.fields()
+        // 165: UniversalDataResponse → cur_map_room (1): map_id (1), data (2) { id (1), name (2) }
+        val roomTable = dpsStr("165")?.let { ProtoReader.fromDps(it) }?.fields()?.msg(1)
+        val rooms = roomTable?.get(2).orEmpty().mapNotNull { (it as? ProtoReader)?.fields() }.mapNotNull { r ->
+            val id = r.int(1)?.toInt() ?: return@mapNotNull null
+            val name = (r[2]?.firstOrNull() as? ProtoReader)?.bytes()?.toString(Charsets.UTF_8)?.trim().orEmpty()
+            RobotRoom(id, name.ifBlank { "Raum $id" })
+        }
         return RobotStatus(
+            rooms = rooms, mapId = roomTable?.int(1)?.toInt(),
             parts = parts,
             lastDuration = single?.int(1)?.toInt(), lastArea = single?.int(2)?.toInt()?.takeIf { it > 0 },
             totalArea = total?.int(2)?.toInt(), totalHours = total?.int(1)?.let { (it / 3600).toInt() }, totalCount = total?.int(3)?.toInt(),
@@ -230,7 +242,7 @@ object Eufy {
         )
     }
 
-    suspend fun send(cmd: RobotCommand, arg: Int = 0) = withContext(Dispatchers.IO) {
+    suspend fun send(cmd: RobotCommand, arg: Int = 0, rooms: List<Int> = emptyList(), mapId: Int = 0) = withContext(Dispatchers.IO) {
         val s = login()
         val d = device ?: robot(s)
         val m = mqtt ?: mqttInfo(s)
@@ -243,6 +255,13 @@ object Eufy {
             RobotCommand.HOME -> "152" to s(ProtoWriter().varint(1, 6).dps())
             RobotCommand.DUST -> "173" to s(ProtoWriter().msg(2, ProtoWriter().bool(3, true)).dps())
             RobotCommand.SPEED -> "158" to JsonPrimitive(arg.coerceIn(0, ROBOT_SPEEDS.lastIndex))
+            RobotCommand.ROOMS -> {
+                require(rooms.isNotEmpty()) { "Keine Räume gewählt" }
+                val sel = ProtoWriter()
+                rooms.forEachIndexed { i, id -> sel.msg(1, ProtoWriter().varint(1, id.toLong()).varint(2, (i + 1).toLong())) }
+                sel.varint(2, 1).varint(3, mapId.toLong())
+                "152" to s(ProtoWriter().varint(1, 1).msg(4, sel).dps())
+            }
         }
         publish(m, d.s("device_model").orEmpty(), d.s("device_sn").orEmpty(), payload)
     }

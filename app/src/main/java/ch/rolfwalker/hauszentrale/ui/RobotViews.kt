@@ -87,9 +87,17 @@ fun RobotScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     val p = house.robot
     val r = p.data
     var confirm by remember { mutableStateOf<RobotCommand?>(null) }
+    var roomsAsk by remember { mutableStateOf<List<Int>?>(null) }
     Page(r?.name ?: "Wischroboter", onBack, tv) {
         if (r == null) { Text(p.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
-        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { RobotBody(house, r, p.at, tv) { confirm = it } }
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { RobotBody(house, r, p.at, tv, { confirm = it }, { roomsAsk = it }) }
+    }
+    roomsAsk?.let { ids ->
+        val names = r?.rooms?.filter { it.id in ids }?.joinToString(", ") { it.name }.orEmpty()
+        Choice("$names putzen?", listOf("Starten", "Abbrechen"), onPick = { i ->
+            if (i == 0) HouseMonitor.robotCommand(RobotCommand.ROOMS, rooms = ids)
+            roomsAsk = null
+        }, onDismiss = { roomsAsk = null })
     }
     confirm?.let { c ->
         Choice("Ganze Wohnung putzen?", listOf("Starten", "Abbrechen"), onPick = { i ->
@@ -100,7 +108,7 @@ fun RobotScreen(house: House, tv: Boolean, onBack: () -> Unit) {
 }
 
 @Composable
-private fun RobotBody(house: House, r: RobotStatus, at: java.time.LocalDateTime?, tv: Boolean, ask: (RobotCommand) -> Unit) {
+private fun RobotBody(house: House, r: RobotStatus, at: java.time.LocalDateTime?, tv: Boolean, ask: (RobotCommand) -> Unit, askRooms: (List<Int>) -> Unit) {
     val p = house.robot
     run {
         val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
@@ -142,6 +150,7 @@ private fun RobotBody(house: House, r: RobotStatus, at: java.time.LocalDateTime?
             }
             ActionButton("Aktualisieren", { HouseMonitor.refreshRobot() })
         }
+        if (r.rooms.isNotEmpty() && !working) RoomsBox(r, tv) { ids -> askRooms(ids) }
         Spacer(Modifier.height(10.dp))
         val infoBox = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp)
         val boxes: List<@Composable (Modifier) -> Unit> = listOf(
@@ -202,6 +211,30 @@ private fun StationBox(r: RobotStatus, modifier: Modifier) = Column(modifier, ve
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         ch.rolfwalker.hauszentrale.home.ROBOT_SPEEDS.forEachIndexed { i, s ->
             ActionButton(s, { HouseMonitor.robotCommand(RobotCommand.SPEED, i) }, primary = r.speed == i)
+        }
+    }
+}
+
+@Composable
+private fun RoomsBox(r: RobotStatus, tv: Boolean, start: (List<Int>) -> Unit) {
+    var sel by remember { mutableStateOf(listOf<Int>()) }
+    Column(
+        Modifier.padding(top = 10.dp).fillMaxWidth().background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Räume", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted, modifier = Modifier.weight(1f))
+            Text(if (sel.isEmpty()) "Räume antippen, dann starten. Die Reihenfolge der Auswahl gilt." else "${sel.size} gewählt", fontSize = 10.5.sp, color = Hz.faint)
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            r.rooms.forEach { room ->
+                val i = sel.indexOf(room.id)
+                ActionButton(if (i >= 0) "${i + 1}. ${room.name}" else room.name, { sel = if (i >= 0) sel - room.id else sel + room.id }, primary = i >= 0)
+            }
+        }
+        if (sel.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton(if (sel.size == 1) "Diesen Raum putzen" else "${sel.size} Räume putzen", { start(sel) }, primary = true)
+            ActionButton("Auswahl leeren", { sel = emptyList() })
         }
     }
 }

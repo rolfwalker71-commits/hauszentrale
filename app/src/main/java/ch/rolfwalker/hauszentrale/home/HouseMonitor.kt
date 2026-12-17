@@ -121,10 +121,10 @@ object HouseMonitor {
 
     fun refreshRobot() { scope.launch { pollRobot() } }
 
-    fun robotCommand(cmd: RobotCommand, arg: Int = 0) {
+    fun robotCommand(cmd: RobotCommand, arg: Int = 0, rooms: List<Int> = emptyList()) {
         scope.launch {
             publish(_state.value.copy(robotBusy = "${cmd.label} …"))
-            val err = runCatching { Eufy.send(cmd, arg) }.exceptionOrNull()
+            val err = runCatching { Eufy.send(cmd, arg, rooms, _state.value.robot.data?.mapId ?: 0) }.exceptionOrNull()
             publish(_state.value.copy(robotBusy = err?.let { it.message ?: "Fehlgeschlagen" }))
             delay(4000)
             pollRobot()
