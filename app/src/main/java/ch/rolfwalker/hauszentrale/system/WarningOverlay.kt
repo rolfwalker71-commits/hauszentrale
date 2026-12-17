@@ -18,6 +18,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import ch.rolfwalker.hauszentrale.R
+import ch.rolfwalker.hauszentrale.data.Settings
 import ch.rolfwalker.hauszentrale.home.Alert
 import ch.rolfwalker.hauszentrale.home.Source
 import java.time.format.DateTimeFormatter
@@ -30,10 +31,23 @@ object WarningOverlay {
     private val main = Handler(Looper.getMainLooper())
     private var current: View? = null
 
-    fun show(ctx: Context, alerts: List<Alert>) = main.post {
+    fun show(ctx: Context, alerts: List<Alert>) {
+        val a = alerts.first()
+        val more = if (alerts.size > 1) " · ${alerts.size - 1} weitere Warnung" + (if (alerts.size > 2) "en" else "") else ""
+        place(ctx, 12_000) { build(ctx, sourceName(a), a.since.format(DateTimeFormatter.ofPattern("HH:mm")), a.title, a.detail + more, "Details: Home-Taste → Hauszentrale", Color.rgb(255, 138, 61), Color.rgb(255, 190, 140), 12_000) }
+    }
+
+    /** A notification from a paired phone: blue card, 9 seconds. */
+    fun message(ctx: Context, app: String, title: String, text: String, from: String) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        place(ctx, 9_000) { build(ctx, app.uppercase(), now, title.ifBlank { app }, text, "vom $from", Color.rgb(90, 160, 255), Color.rgb(160, 200, 255), 9_000) }
+    }
+
+    private fun place(ctx: Context, ms: Long, make: () -> View) = main.post {
         val wm = ctx.getSystemService(WindowManager::class.java)
         current?.let { runCatching { wm.removeView(it) } }
-        val view = build(ctx, alerts)
+        val view = make()
         val lp = WindowManager.LayoutParams(
             dp(ctx, 330), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -45,24 +59,22 @@ object WarningOverlay {
             x = dp(ctx, 48); y = dp(ctx, 36)
         }
         runCatching { wm.addView(view, lp); current = view }
-        main.postDelayed({ if (current === view) { runCatching { wm.removeView(view) }; current = null } }, 12_000)
+        main.postDelayed({ if (current === view) { runCatching { wm.removeView(view) }; current = null } }, ms)
     }
 
     private fun sourceName(a: Alert) = when (a.source) {
         Source.PROXMOX -> "PROXMOX"; Source.SYNOLOGY -> "SYNOLOGY"; Source.NETWORK -> "NETZWERK"; Source.ROBOT -> "WISCHROBOTER"
     }
 
-    private fun build(ctx: Context, alerts: List<Alert>): View {
-        val a = alerts.first()
+    private fun build(ctx: Context, label: String, time: String, title: String, detail: String, footer: String, warn: Int, warnText: Int, ms: Long): View {
         val grotesk = ResourcesCompat.getFont(ctx, R.font.barlow_bold) ?: Typeface.DEFAULT_BOLD
         val inter = ResourcesCompat.getFont(ctx, R.font.barlow_medium) ?: Typeface.DEFAULT
-        val warn = Color.rgb(255, 138, 61); val warnText = Color.rgb(255, 190, 140)
         val text = Color.rgb(238, 241, 245); val muted = Color.rgb(169, 178, 190); val faint = Color.rgb(125, 135, 150)
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.rgb(30, 26, 24), Color.rgb(14, 18, 25))).apply {
-                cornerRadius = dp(ctx, 14).toFloat(); setStroke(dp(ctx, 1), Color.argb(90, 255, 138, 61))
+                cornerRadius = dp(ctx, 14).toFloat(); setStroke(dp(ctx, 1), Color.argb(90, Color.red(warn), Color.green(warn), Color.blue(warn)))
             }
             elevation = dp(ctx, 16).toFloat()
         }
@@ -70,23 +82,22 @@ object WarningOverlay {
         val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         head.addView(View(ctx).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(warn) } }, LinearLayout.LayoutParams(dp(ctx, 7), dp(ctx, 7)).apply { marginEnd = dp(ctx, 8) })
         head.addView(TextView(ctx).apply {
-            this.text = sourceName(a); setTextColor(warnText); typeface = ResourcesCompat.getFont(ctx, R.font.barlow_bold) ?: inter; letterSpacing = 0.12f
+            this.text = label; setTextColor(warnText); typeface = ResourcesCompat.getFont(ctx, R.font.barlow_bold) ?: inter; letterSpacing = 0.12f
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         head.addView(TextView(ctx).apply {
-            this.text = a.since.format(DateTimeFormatter.ofPattern("HH:mm")); setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            this.text = time; setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         })
         card.addView(head)
         card.addView(TextView(ctx).apply {
-            this.text = a.title; setTextColor(text); typeface = grotesk; setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
+            this.text = title; setTextColor(text); typeface = grotesk; setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
             maxLines = 2; setPadding(0, dp(ctx, 7), 0, dp(ctx, 2))
         })
-        val more = if (alerts.size > 1) " · ${alerts.size - 1} weitere Warnung" + (if (alerts.size > 2) "en" else "") else ""
-        card.addView(TextView(ctx).apply {
-            this.text = a.detail + more; setTextColor(muted); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 2
+        if (detail.isNotBlank()) card.addView(TextView(ctx).apply {
+            this.text = detail; setTextColor(muted); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 3
         })
         card.addView(TextView(ctx).apply {
-            this.text = "Details: Home-Taste → Hauszentrale"; setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            this.text = footer; setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             setPadding(0, dp(ctx, 10), 0, dp(ctx, 8))
         })
         val track = FrameLayout(ctx).apply { background = GradientDrawable().apply { cornerRadius = dp(ctx, 2).toFloat(); setColor(Color.argb(40, 255, 255, 255)) } }
@@ -95,7 +106,7 @@ object WarningOverlay {
         card.addView(track, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 3)))
         bar.pivotX = 0f
         ValueAnimator.ofFloat(1f, 0f).apply {
-            duration = 12_000; interpolator = android.view.animation.LinearInterpolator()
+            duration = ms; interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { bar.scaleX = it.animatedValue as Float }
             start()
         }

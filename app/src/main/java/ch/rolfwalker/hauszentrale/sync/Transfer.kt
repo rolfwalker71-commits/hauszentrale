@@ -65,13 +65,15 @@ object Transfer {
             if (str("fritzUrl").isNotBlank()) add("Fritzbox: ${str("fritzUrl")}" + if (Secrets.FRITZ_PASSWORD in k) " mit Anmeldung" else "")
             if (str("eufyEmail").isNotBlank()) add("Eufy: ${str("eufyEmail")}" + if (Secrets.EUFY_PASSWORD in k) " mit Passwort" else "")
             if (str("weatherName").isNotBlank()) add("Wetter: ${str("weatherName")}")
+            p["notify"]?.jsonObject?.let { n -> add("Benachrichtigungen von ${(n["name"] as? JsonPrimitive)?.contentOrNull ?: "diesem Handy"} anzeigen (koppeln)") }
         }
     }
 
     /** What this device would send. */
-    fun preview(): List<String> = describe(payload())
+    fun preview(pairNotify: Boolean = false): List<String> = describe(payload(pairNotify))
 
-    private fun payload(): JsonObject = buildJsonObject {
+    private fun payload(pairNotify: Boolean = false): JsonObject = buildJsonObject {
+        if (pairNotify) put("notify", Notify.pairingBlock(Build.MODEL))
         put("settings", buildJsonObject {
             put("proxmoxUrl", Settings.proxmoxUrl); put("proxmoxTokenId", Settings.proxmoxTokenId); Settings.proxmoxFingerprint?.let { put("proxmoxFingerprint", it) }
             put("synologyUrl", Settings.synologyUrl); put("synologyUser", Settings.synologyUser); Settings.synologyFingerprint?.let { put("synologyFingerprint", it) }
@@ -97,6 +99,7 @@ object Transfer {
         str("eufyEmail")?.takeIf { it.isNotBlank() }?.let { Settings.eufyEmail = it }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }
+        p["notify"]?.jsonObject?.let { Notify.pair(it) }
         p["secrets"]?.jsonObject?.forEach { (id, v) -> if (id in secretIds) (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { Secrets.set(id, it) } }
         Synology.logout(); Eufy.forget()
         HouseMonitor.refreshNow(weatherToo = true); HouseMonitor.refreshNetwork(); HouseMonitor.refreshRobot()
@@ -205,12 +208,14 @@ object Transfer {
     class Sender private constructor(private val sock: Socket, private val r: BufferedReader, private val w: PrintWriter, private val ch: Channel, val peer: String) {
         val code get() = ch.code
 
-        suspend fun send(go: Boolean): Boolean = withContext(Dispatchers.IO) {
+        suspend fun send(go: Boolean, pairNotify: Boolean = false): Boolean = withContext(Dispatchers.IO) {
             sock.use {
                 if (!go) { w.println("CANCEL"); return@withContext false }
-                w.println("DATA " + seal(ch, payload().toString().toByteArray(Charsets.UTF_8)))
+                w.println("DATA " + seal(ch, payload(pairNotify).toString().toByteArray(Charsets.UTF_8)))
                 sock.soTimeout = 180_000
-                r.readLine() == "OK"
+                (r.readLine() == "OK").also { ok ->
+                    if (ok && pairNotify) { Settings.notifyHost = sock.inetAddress.hostAddress ?: ""; Settings.notifyTvName = peer }
+                }
             }
         }
 

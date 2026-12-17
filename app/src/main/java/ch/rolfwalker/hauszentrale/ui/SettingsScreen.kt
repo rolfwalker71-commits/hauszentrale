@@ -111,6 +111,8 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 }
             }
 
+            if (tv) NotifyTvSettings() else NotifyPhoneSettings()
+
             Group("Hintergrund") {
                 Toggle("Berglandschaft", "Echter Horizont von Altdorf mit dem Bristen; Stimmung nach Tageszeit, Wetter und Föhn", Settings.landscape) { Settings.landscape = it }
             }
@@ -364,5 +366,56 @@ private fun EufySettings() {
             if (Secrets.has(Secrets.EUFY_PASSWORD)) ActionButton("Anmeldung löschen", { Secrets.set(Secrets.EUFY_PASSWORD, ""); Eufy.forget(); test = null; HouseMonitor.refreshRobot() })
         }
         TestResult(test) {}
+    }
+}
+
+@Composable
+private fun NotifyTvSettings() {
+    var devices by remember { mutableStateOf(ch.rolfwalker.hauszentrale.sync.Notify.devices()) }
+    Group("Benachrichtigungen vom Handy") {
+        Toggle("Anzeigen", "Mitteilungen gekoppelter Handys erscheinen unten rechts, auch über Filmen", Settings.notifyShow) { Settings.notifyShow = it }
+        if (devices.isEmpty()) Text("Noch kein Handy gekoppelt. Auf dem Handy: Einstellungen → «An Fernseher senden», hier «Vom Handy übernehmen». Danach auf dem Handy die Apps wählen.", fontSize = 10.5.sp, color = Hz.muted)
+        devices.forEach { d ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(d.name, fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f))
+                ActionButton("Entkoppeln", { ch.rolfwalker.hauszentrale.sync.Notify.unpair(d.id); devices = ch.rolfwalker.hauszentrale.sync.Notify.devices() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotifyPhoneSettings() {
+    val ctx = LocalContext.current
+    var granted by remember { mutableStateOf(ch.rolfwalker.hauszentrale.system.NotificationForwarder.granted(ctx)) }
+    LifecycleResumeEffect(Unit) { granted = ch.rolfwalker.hauszentrale.system.NotificationForwarder.granted(ctx); onPauseOrDispose {} }
+    var pick by remember { mutableStateOf(false) }
+    Group("Benachrichtigungen an Fernseher") {
+        val paired = Settings.notifyHost.isNotBlank()
+        Text(
+            if (paired) "Gekoppelt mit ${Settings.notifyTvName.ifBlank { Settings.notifyHost }}. Gesendet wird nur im Heimnetz, verschlüsselt."
+            else "Noch nicht gekoppelt: oben «An Fernseher senden» ausführen, das koppelt dieses Handy mit dem Fernseher.",
+            fontSize = 10.5.sp, color = Hz.muted,
+        )
+        if (!granted) {
+            Text("Dafür braucht die App den Zugriff auf Benachrichtigungen. Sie liest nur die Apps, die du unten wählst.", fontSize = 10.5.sp, color = Hz.muted)
+            ActionButton("Zugriff erlauben", { runCatching { ctx.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } }, primary = true)
+        }
+        Toggle("Weiterleiten", null, Settings.forwardEnabled) { Settings.forwardEnabled = it }
+        Toggle("Ohne Nachrichtentext", "Der Fernseher zeigt nur App und Absender, nicht den Inhalt", Settings.forwardPrivate) { Settings.forwardPrivate = it }
+        val n = Settings.forwardApps.size
+        ActionButton(if (pick) "Liste schliessen" else "Apps wählen ($n gewählt)", { pick = !pick })
+        if (pick) {
+            val apps = remember {
+                val pm = ctx.packageManager
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                    .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                    .filter { it.first != ctx.packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+            }
+            apps.forEach { (pkg, label) ->
+                Toggle(label, null, pkg in Settings.forwardApps) { on -> Settings.forwardApps = if (on) Settings.forwardApps + pkg else Settings.forwardApps - pkg }
+            }
+        }
+        if (paired) ActionButton("Testmeldung senden", { ch.rolfwalker.hauszentrale.sync.Notify.send(ctx, "Hauszentrale", "Testmeldung", "So erscheint eine Benachrichtigung vom Handy auf dem Fernseher.") })
     }
 }

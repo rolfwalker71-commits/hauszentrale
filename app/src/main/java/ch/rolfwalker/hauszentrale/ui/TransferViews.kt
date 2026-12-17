@@ -139,7 +139,7 @@ fun SendScreen(tv: Boolean, onBack: () -> Unit) {
             if (s == null) {
                 Column(box, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Gesendet wird", fontSize = 13.sp, color = Hz.muted)
-                    Transfer.preview().ifEmpty { listOf("Noch nichts eingerichtet") }.forEach { Text("• $it", fontSize = 13.sp, color = Hz.text) }
+                    Transfer.preview(pairNotify = !tv).ifEmpty { listOf("Noch nichts eingerichtet") }.forEach { Text("• $it", fontSize = 13.sp, color = Hz.text) }
                 }
                 Text("Am Fernseher: Hauszentrale → Einstellungen → «Vom Handy übernehmen» öffnen. Danach erscheint er hier.", fontSize = 12.sp, color = Hz.muted)
                 if (found.isEmpty()) Text("Suche im Netzwerk …", fontSize = 13.sp, color = Hz.faint)
@@ -158,7 +158,7 @@ fun SendScreen(tv: Boolean, onBack: () -> Unit) {
                         ActionButton("Ja, senden", {
                             busy = true; status = "Gesendet. Bitte am Fernseher «Übernehmen» wählen …"
                             scope.launch {
-                                status = runCatching { s.send(true) }.fold({ if (it) "Übernommen. Der Fernseher ist eingerichtet." else "Am Fernseher verworfen." }, { "Fehlgeschlagen: ${it.message ?: "Fehler"}" })
+                                status = runCatching { s.send(true, pairNotify = !tv) }.fold({ if (it) "Übernommen. Der Fernseher ist eingerichtet." else "Am Fernseher verworfen." }, { "Fehlgeschlagen: ${it.message ?: "Fehler"}" })
                                 busy = false
                             }
                         }, primary = true)

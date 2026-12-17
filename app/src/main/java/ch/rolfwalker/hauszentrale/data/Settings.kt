@@ -40,6 +40,13 @@ object Settings {
         stationClock = p.getBoolean("stationClock", false)
         flipClock = p.getBoolean("flipClock", true)
         landscape = p.getBoolean("landscape", true)
+        notifyShow = p.getBoolean("notifyShow", true)
+        notifyHost = p.getString("notifyHost", "")!!
+        notifyTvName = p.getString("notifyTvName", "")!!
+        notifyDeviceId = p.getString("notifyDeviceId", "")!!
+        forwardEnabled = p.getBoolean("forwardEnabled", false)
+        forwardPrivate = p.getBoolean("forwardPrivate", false)
+        forwardApps = p.getStringSet("forwardApps", emptySet())!!.toSet()
         expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
     }
 
@@ -75,6 +82,15 @@ object Settings {
     var flipClock by prefB("flipClock", true)
     /** Mountain landscape (horizon from Altdorf) as background, chosen by time of day and weather. */
     var landscape by prefB("landscape", true)
+    /** TV: show notifications from paired phones. */
+    var notifyShow by prefB("notifyShow", true)
+    /** Phone: address of the paired TV, its own id, forwarding switches and chosen apps. */
+    var notifyHost by pref("notifyHost", "")
+    var notifyTvName by pref("notifyTvName", "")
+    var notifyDeviceId by pref("notifyDeviceId", "")
+    var forwardEnabled by prefB("forwardEnabled", false)
+    var forwardPrivate by prefB("forwardPrivate", false)
+    var forwardApps by prefSet("forwardApps")
 
     /** Guests (`node/vmid`) seen running; a stopped one in this set raises a warning until acknowledged. */
     var expectedRunning by prefSet("expectedRunning")

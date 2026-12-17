@@ -28,6 +28,7 @@ class MonitorService : Service() {
             .build()
         ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         HouseMonitor.acquire()
+        if (Device.isTv(this)) ch.rolfwalker.hauszentrale.sync.Notify.listen(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY

@@ -1,0 +1,149 @@
+package ch.rolfwalker.hauszentrale.sync
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import ch.rolfwalker.hauszentrale.data.Secrets
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.system.WarningOverlay
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.security.SecureRandom
+import java.util.Base64
+import java.util.UUID
+import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Phone notifications on the TV, only inside the home network.
+ *
+ * Pairing rides on [Transfer]: the phone adds its device id and a random 256-bit key to the (already end-to-end
+ * encrypted) transfer, the TV stores it in the Keystore-backed [Secrets]. Afterwards the phone sends each chosen
+ * notification as one UDP packet "HZN1 <device id> <AES-GCM sealed JSON>" to the TV (and as broadcast, in case the
+ * TV's address changed). The TV only shows packets it can open with the key of a paired device, newer than two
+ * minutes and not seen before.
+ */
+object Notify {
+    const val PORT = 47231
+    private const val KEY = "notifyKey"          // phone: own key
+    private const val DEVICES = "notifyDevices"  // TV: paired phones {id: {name, key}}
+    private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    private val io = Executors.newSingleThreadExecutor()
+
+    // --- phone ---------------------------------------------------------------------------------------------------
+
+    private fun ownKey(): ByteArray {
+        Secrets.get(KEY)?.let { return Base64.getDecoder().decode(it) }
+        val k = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        Secrets.set(KEY, Base64.getEncoder().encodeToString(k)); return k
+    }
+
+    private fun deviceId(): String = Settings.notifyDeviceId.ifBlank { UUID.randomUUID().toString().also { Settings.notifyDeviceId = it } }
+
+    /** Block for the transfer payload. */
+    fun pairingBlock(name: String): JsonObject = buildJsonObject {
+        put("id", deviceId()); put("name", name.take(40)); put("key", Base64.getEncoder().encodeToString(ownKey()))
+    }
+
+    /** Sends one notification; returns at once (network on a background thread). */
+    fun send(ctx: Context, app: String, title: String, text: String) {
+        val host = Settings.notifyHost
+        io.execute {
+            runCatching {
+                val body = buildJsonObject {
+                    put("n", UUID.randomUUID().toString()); put("t", System.currentTimeMillis())
+                    put("app", app.take(40)); put("title", title.take(120)); put("text", text.take(300))
+                }.toString().toByteArray(Charsets.UTF_8)
+                val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+                val sealed = Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.ENCRYPT_MODE, SecretKeySpec(ownKey(), "AES"), GCMParameterSpec(128, iv)); doFinal(body) }
+                val data = "HZN1 ${deviceId()} ${Base64.getEncoder().encodeToString(iv + sealed)}".toByteArray(Charsets.UTF_8)
+                DatagramSocket().use { s ->
+                    s.broadcast = true
+                    if (host.isNotBlank()) runCatching { s.send(DatagramPacket(data, data.size, InetAddress.getByName(host), PORT)) }
+                    runCatching { s.send(DatagramPacket(data, data.size, broadcast(ctx), PORT)) }
+                }
+            }
+        }
+    }
+
+    private fun broadcast(ctx: Context): InetAddress = runCatching {
+        @Suppress("DEPRECATION")
+        val dhcp = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).dhcpInfo
+        val b = (dhcp.ipAddress and dhcp.netmask) or dhcp.netmask.inv()
+        InetAddress.getByAddress(ByteArray(4) { ((b shr (it * 8)) and 0xFF).toByte() })
+    }.getOrNull()?.takeIf { it.hostAddress != "0.0.0.0" } ?: InetAddress.getByName("255.255.255.255")
+
+    // --- TV ------------------------------------------------------------------------------------------------------
+
+    data class Device(val id: String, val name: String, val key: ByteArray)
+
+    fun devices(): List<Device> = runCatching {
+        json.parseToJsonElement(Secrets.get(DEVICES) ?: "{}").jsonObject.map { (id, v) ->
+            val o = v.jsonObject
+            Device(id, (o["name"] as? JsonPrimitive)?.contentOrNull ?: "Handy", Base64.getDecoder().decode((o["key"] as JsonPrimitive).content))
+        }
+    }.getOrDefault(emptyList())
+
+    private fun save(list: List<Device>) = Secrets.set(DEVICES, buildJsonObject {
+        list.forEach { d -> put(d.id, buildJsonObject { put("name", d.name); put("key", Base64.getEncoder().encodeToString(d.key)) }) }
+    }.toString())
+
+    fun pair(block: JsonObject) {
+        val id = (block["id"] as? JsonPrimitive)?.contentOrNull ?: return
+        val key = (block["key"] as? JsonPrimitive)?.contentOrNull?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }?.takeIf { it.size == 32 } ?: return
+        val name = (block["name"] as? JsonPrimitive)?.contentOrNull ?: "Handy"
+        save(devices().filter { it.id != id } + Device(id, name, key))
+        Settings.notifyShow = true
+    }
+
+    fun unpair(id: String) = save(devices().filter { it.id != id })
+
+    @Volatile private var listening = false
+    private val seen = object : LinkedHashMap<String, Unit>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Unit>?) = size > 200 }
+
+    /** TV: listens for packets for as long as the process lives. */
+    fun listen(ctx: Context) {
+        if (listening) return
+        listening = true
+        Thread({
+            while (true) {
+                runCatching {
+                    DatagramSocket(null).use { s ->
+                        s.reuseAddress = true; s.broadcast = true; s.bind(java.net.InetSocketAddress(PORT))
+                        val buf = ByteArray(4096)
+                        while (true) {
+                            val p = DatagramPacket(buf, buf.size); s.receive(p)
+                            runCatching { handle(ctx, String(p.data, 0, p.length, Charsets.UTF_8)) }
+                        }
+                    }
+                }
+                Thread.sleep(10_000)
+            }
+        }, "notify-listener").apply { isDaemon = true }.start()
+    }
+
+    private fun handle(ctx: Context, line: String) {
+        if (!Settings.notifyShow) return
+        val parts = line.split(' ', limit = 3)
+        if (parts.size != 3 || parts[0] != "HZN1") return
+        val dev = devices().firstOrNull { it.id == parts[1] } ?: return
+        val raw = Base64.getDecoder().decode(parts[2])
+        if (raw.size < 28) return
+        val plain = Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, SecretKeySpec(dev.key, "AES"), GCMParameterSpec(128, raw, 0, 12)); doFinal(raw, 12, raw.size - 12) }
+        val o = json.parseToJsonElement(String(plain, Charsets.UTF_8)).jsonObject
+        fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        val t = (o["t"] as? JsonPrimitive)?.longOrNull ?: return
+        if (kotlin.math.abs(System.currentTimeMillis() - t) > 120_000) return
+        synchronized(seen) { if (seen.containsKey(s("n"))) return; seen[s("n")] = Unit }
+        WarningOverlay.message(ctx, s("app").ifBlank { dev.name }, s("title"), s("text"), dev.name)
+    }
+}
