@@ -113,11 +113,18 @@ fun GlassCard(modifier: Modifier = Modifier, focused: Boolean = false, content: 
 }
 
 @Composable
-fun CardHeader(icon: ImageVector, title: String, tag: String? = null) {
+fun CardHeader(icon: ImageVector, title: String, tag: String? = null, warnings: Int = 0) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Color(0xFFC9D1DC), modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(7.dp))
         Text(title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.weight(1f))
+        if (warnings > 0) Row(
+            Modifier.background(Hz.warn.copy(alpha = 0.16f), RoundedCornerShape(50)).border(1.dp, Hz.warn.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Dot(Hz.warn, 6.dp); Spacer(Modifier.width(4.dp))
+            Text(if (warnings == 1) "1 Warnung" else "$warnings Warnungen", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Hz.warnText)
+        }
         if (tag != null) Text(
             tag, fontSize = 8.5.sp, color = Hz.muted,
             modifier = Modifier.border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp),
@@ -151,7 +158,7 @@ fun StatusLine(ok: Boolean?, text: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Dot(when (ok) { true -> Hz.ok; false -> Hz.warn; null -> Hz.faint })
         Spacer(Modifier.width(6.dp))
-        Text(text, fontSize = 10.sp, color = Hz.text.copy(alpha = 0.85f), maxLines = 1)
+        Text(text, fontSize = 10.sp, color = if (ok == false) Hz.warnText else Hz.text.copy(alpha = 0.85f), maxLines = 1)
     }
 }
 

@@ -111,6 +111,10 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 }
             }
 
+            Group("Hintergrund") {
+                Toggle("Berglandschaft", "Echter Horizont von Altdorf mit dem Bristen; Stimmung nach Tageszeit, Wetter und Föhn", Settings.landscape) { Settings.landscape = it }
+            }
+
             Group("Uhr") {
                 Toggle("Klappzahlen-Uhr", "Digitale Uhr mit Fallblatt-Karten statt der Zeigeruhr (braucht am wenigsten Leistung)", Settings.flipClock) { Settings.flipClock = it }
                 if (!Settings.flipClock) Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }

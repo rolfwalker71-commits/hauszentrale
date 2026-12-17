@@ -39,6 +39,7 @@ object Settings {
         homeOverride = p.getBoolean("homeOverride", true)
         stationClock = p.getBoolean("stationClock", false)
         flipClock = p.getBoolean("flipClock", true)
+        landscape = p.getBoolean("landscape", true)
         expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
     }
 
@@ -72,6 +73,8 @@ object Settings {
     var stationClock by prefB("stationClock", false)
     /** Flip clock (split-flap) instead of the analogue one. */
     var flipClock by prefB("flipClock", true)
+    /** Mountain landscape (horizon from Altdorf) as background, chosen by time of day and weather. */
+    var landscape by prefB("landscape", true)
 
     /** Guests (`node/vmid`) seen running; a stopped one in this set raises a warning until acknowledged. */
     var expectedRunning by prefSet("expectedRunning")

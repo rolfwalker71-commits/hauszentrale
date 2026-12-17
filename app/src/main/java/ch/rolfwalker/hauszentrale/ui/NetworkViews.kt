@@ -91,7 +91,7 @@ fun NetworkCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
     val p = house.network
     val liveLast = HouseMonitor.rates.collectAsState().value.lastOrNull()
     GlassCard(modifier, focused) {
-        CardHeader(Icons.Outlined.Wifi, "Netzwerk")
+        CardHeader(Icons.Outlined.Wifi, "Netzwerk", warnings = house.alerts.count { it.source == ch.rolfwalker.hauszentrale.home.Source.NETWORK })
         val n = p.data
         when {
             !p.configured -> Text("Ausgeschaltet", fontSize = 12.sp, color = Hz.muted)

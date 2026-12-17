@@ -27,7 +27,7 @@ import ch.rolfwalker.hauszentrale.ui.theme.Hz
 fun ProxmoxCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
     val p = house.proxmox
     GlassCard(modifier, focused) {
-        CardHeader(Icons.Outlined.Dns, "Proxmox")
+        CardHeader(Icons.Outlined.Dns, "Proxmox", warnings = house.alerts.count { it.source == ch.rolfwalker.hauszentrale.home.Source.PROXMOX })
         val px = p.data
         when {
             !p.configured -> NotSetUp()
@@ -66,7 +66,7 @@ fun ProxmoxCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
 fun SynologyCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
     val p = house.synology
     GlassCard(modifier, focused) {
-        CardHeader(Icons.Outlined.Storage, "Synology")
+        CardHeader(Icons.Outlined.Storage, "Synology", warnings = house.alerts.count { it.source == ch.rolfwalker.hauszentrale.home.Source.SYNOLOGY })
         val syn = p.data
         when {
             !p.configured -> NotSetUp()

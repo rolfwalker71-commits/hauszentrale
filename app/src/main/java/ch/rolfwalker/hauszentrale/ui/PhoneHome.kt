@@ -40,8 +40,12 @@ import ch.rolfwalker.hauszentrale.ui.theme.Hz
 /** Phone and tablet: the same house overview without the app row. */
 @Composable
 fun PhoneHome(house: House, nav: (Screen) -> Unit) {
+    val landscape = ch.rolfwalker.hauszentrale.data.Settings.landscape
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+    if (landscape) LandscapeBackground(house.weather)
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(Hz.ground).drawBehind {
+        Modifier.fillMaxSize().then(if (landscape) Modifier.background(Hz.ground.copy(alpha = 0.35f)) else Modifier.background(Hz.ground)).drawBehind {
+            if (landscape) return@drawBehind
             drawRect(Brush.radialGradient(listOf(Hz.accent.copy(alpha = 0.28f), Color.Transparent), Offset(size.width * 0.1f, 0f), size.width * 0.9f))
             drawRect(Brush.radialGradient(listOf(Hz.deepBlue.copy(alpha = 0.45f), Color.Transparent), Offset(size.width, size.height * 0.5f), size.width * 0.8f))
         },
@@ -76,5 +80,6 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
             Text("aktualisiert ${Fmt.time(house.updatedAt)}", fontSize = 11.sp, color = Hz.faint)
             Spacer(Modifier.height(8.dp))
         }
+    }
     }
 }

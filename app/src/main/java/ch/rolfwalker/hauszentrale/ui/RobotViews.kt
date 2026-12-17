@@ -56,7 +56,7 @@ fun robotLine(r: RobotStatus): String = when {
 fun RobotCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
     val p = house.robot
     GlassCard(modifier, focused) {
-        CardHeader(Icons.Outlined.CleaningServices, p.data?.name ?: "Wischroboter")
+        CardHeader(Icons.Outlined.CleaningServices, p.data?.name ?: "Wischroboter", warnings = house.alerts.count { it.source == ch.rolfwalker.hauszentrale.home.Source.ROBOT })
         val r = p.data
         when {
             !p.configured -> {

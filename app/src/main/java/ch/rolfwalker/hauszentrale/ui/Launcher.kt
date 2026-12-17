@@ -1,5 +1,6 @@
 package ch.rolfwalker.hauszentrale.ui
 
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -70,14 +71,22 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
     val firstTile = remember { FocusRequester() }
     LaunchedEffect(favorites.isNotEmpty()) { if (favorites.isNotEmpty()) runCatching { firstTile.requestFocus() } }
 
+    val landscape = ch.rolfwalker.hauszentrale.data.Settings.landscape
     Box(
         Modifier.fillMaxSize().background(Hz.ground).drawBehind {
             val w = size.width; val h = size.height
+            if (landscape) return@drawBehind
             drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.55f), glow.copy(alpha = 0.18f), Color.Transparent), Offset(w * 0.16f, h * 0.02f), w * 0.5f))
             drawRect(Brush.radialGradient(listOf(Hz.deepBlue.copy(alpha = 0.5f), Color.Transparent), Offset(w * 0.92f, h * 0.45f), w * 0.4f))
             drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to Hz.ground.copy(alpha = 0.25f), 0.8f to Hz.ground.copy(alpha = 0.9f), 1f to Hz.ground))
         },
     ) {
+        if (landscape) {
+            LandscapeBackground(house.weather)
+            Box(Modifier.fillMaxSize().drawBehind {
+                drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.30f), Color.Transparent), Offset(size.width * 0.16f, size.height * 0.02f), size.width * 0.4f))
+            })
+        }
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 20.dp)) {
             // header
             Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
