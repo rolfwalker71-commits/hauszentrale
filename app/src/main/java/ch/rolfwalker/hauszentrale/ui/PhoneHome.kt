@@ -58,7 +58,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                 }
             }
             val n = house.alerts.size
-            if (house.proxmox.configured || house.synology.configured || house.network.configured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
+            if (house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
                 Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -68,6 +68,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
             val cards: List<@Composable (Modifier) -> Unit> = listOf(
                 { m -> Focusable({ nav(if (house.proxmox.configured) Screen.Proxmox else Screen.Settings) }, m) { f -> ProxmoxCard(house, f, Modifier.fillMaxWidth()) } },
                 { m -> Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, m) { f -> SynologyCard(house, f, Modifier.fillMaxWidth()) } },
+                { m -> Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f -> RobotCard(house, f, Modifier.fillMaxWidth()) } },
                 { m -> Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, m) { f -> NetworkCard(house, f, Modifier.fillMaxWidth().height(150.dp)) } },
             )
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { cards.forEach { it(Modifier.weight(1f)) } }

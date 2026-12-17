@@ -44,6 +44,7 @@ import ch.rolfwalker.hauszentrale.BuildConfig
 import ch.rolfwalker.hauszentrale.data.Secrets
 import ch.rolfwalker.hauszentrale.data.Settings
 import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.home.Eufy
 import ch.rolfwalker.hauszentrale.home.Fritz
 import ch.rolfwalker.hauszentrale.home.Place
 import ch.rolfwalker.hauszentrale.home.Proxmox
@@ -66,6 +67,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             ProxmoxSettings()
             SynologySettings()
             FritzSettings()
+            EufySettings()
             WeatherSettings()
 
             Group("Warnungen") {
@@ -307,6 +309,33 @@ private fun FritzSettings() {
                 }
             }, primary = true)
             if (Secrets.has(Secrets.FRITZ_PASSWORD)) ActionButton("Anmeldung löschen", { Secrets.set(Secrets.FRITZ_PASSWORD, ""); test = null; HouseMonitor.refreshNetwork() })
+        }
+        TestResult(test) {}
+    }
+}
+
+@Composable
+private fun EufySettings() {
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf(Settings.eufyEmail) }
+    var pw by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+
+    Group("Wischroboter (Eufy)") {
+        Text("Anmeldung wie in der Eufy-App. Die Hauszentrale nutzt die inoffizielle Eufy-Cloud; das Passwort bleibt verschlüsselt auf diesem Gerät.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("E-Mail", email, { email = it })
+        Field("Passwort", pw, { pw = it }, secret = true, placeholder = if (Secrets.has(Secrets.EUFY_PASSWORD)) "gespeichert (leer lassen = behalten)" else null)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Speichern und testen", {
+                Settings.eufyEmail = email.trim()
+                if (pw.isNotBlank()) { Secrets.set(Secrets.EUFY_PASSWORD, pw); pw = "" }
+                scope.launch {
+                    test = Test.Running
+                    test = runCatching { Eufy.test() }.fold({ Test.Ok(it) }, { Test.Fail(it.message ?: "Fehler") })
+                    HouseMonitor.refreshRobot()
+                }
+            }, primary = true)
+            if (Secrets.has(Secrets.EUFY_PASSWORD)) ActionButton("Anmeldung löschen", { Secrets.set(Secrets.EUFY_PASSWORD, ""); Eufy.forget(); test = null; HouseMonitor.refreshRobot() })
         }
         TestResult(test) {}
     }

@@ -14,7 +14,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
 
-enum class Source { PROXMOX, SYNOLOGY, NETWORK }
+enum class Source { PROXMOX, SYNOLOGY, NETWORK, ROBOT }
 
 data class Alert(val key: String, val source: Source, val title: String, val detail: String, val since: LocalDateTime, val guestKey: String? = null)
 
@@ -25,6 +25,9 @@ data class House(
     val proxmox: Part<ProxmoxStatus> = Part(),
     val synology: Part<SynologyStatus> = Part(),
     val network: Part<NetStatus> = Part(),
+    val robot: Part<RobotStatus> = Part(),
+    /** Text of a robot command being sent, or its error. */
+    val robotBusy: String? = null,
     /** Throughput samples (down, up in bytes/s), oldest first, one every 10 s. */
     val traffic: List<Pair<Long, Long>> = emptyList(),
     val weather: Weather? = null,
@@ -70,6 +73,7 @@ object HouseMonitor {
 
     private suspend fun loop() = kotlinx.coroutines.coroutineScope {
         launch { while (isActive) { pollNetwork(); delay(10_000) } }
+        launch { while (isActive) { pollRobot(); delay(if (_state.value.robot.data?.state in activeStates) 15_000 else 45_000) } }
         while (isActive) {
             poll()
             delay(60_000)
@@ -97,6 +101,34 @@ object HouseMonitor {
     }
 
     fun refreshNetwork() { scope.launch { pollNetwork() } }
+
+    private val activeStates = setOf(RobotState.CLEANING, RobotState.RETURNING, RobotState.WASHING, RobotState.MAPPING, RobotState.REMOTE)
+    private var robotFailures = 0
+    private val robotLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Eufy cloud: every 45 s, every 15 s while the robot is working. */
+    suspend fun pollRobot() = robotLock.withLockSafe {
+        val now = LocalDateTime.now()
+        val part = if (!Eufy.configured) Part() else runCatching { Eufy.status() }.fold(
+            { robotFailures = 0; Part(it, null, true, now) },
+            { robotFailures++; Part(_state.value.robot.data, it.message ?: "Eufy nicht erreichbar", true, _state.value.robot.at) },
+        )
+        publish(_state.value.copy(robot = part))
+    }
+
+    fun refreshRobot() { scope.launch { pollRobot() } }
+
+    fun robotCommand(cmd: RobotCommand) {
+        scope.launch {
+            publish(_state.value.copy(robotBusy = "${cmd.label} …"))
+            val err = runCatching { Eufy.send(cmd) }.exceptionOrNull()
+            publish(_state.value.copy(robotBusy = err?.let { it.message ?: "Fehlgeschlagen" }))
+            delay(4000)
+            pollRobot()
+            if (err == null) publish(_state.value.copy(robotBusy = null))
+            else { delay(8000); publish(_state.value.copy(robotBusy = null)) }
+        }
+    }
 
     fun setGuestWifi(on: Boolean, onError: (String) -> Unit) {
         scope.launch {
@@ -131,7 +163,7 @@ object HouseMonitor {
         s.proxmox.data?.let { px -> s = s.copy(busy = s.busy.filterKeys { id -> px.guests.none { g -> g.id == id && g.status != busyFrom[id] } }) }
 
         // the network part is owned by pollNetwork(); keep the newest one
-        publish(s.copy(network = _state.value.network, traffic = _state.value.traffic))
+        publish(s.copy(network = _state.value.network, traffic = _state.value.traffic, robot = _state.value.robot, robotBusy = _state.value.robotBusy))
     }
 
     private suspend fun <T> kotlinx.coroutines.sync.Mutex.withLockSafe(block: suspend () -> T): T? =
@@ -172,6 +204,13 @@ object HouseMonitor {
         s.network.takeIf { it.configured }?.let { p ->
             if (p.error != null && netFailures >= 2) add("net-fritz", Source.NETWORK, "Fritzbox nicht erreichbar", p.error)
             else if (p.data != null && !p.data.connected && netFailures >= 2) add("net-down", Source.NETWORK, "Internet unterbrochen", "Fritzbox · ${p.data.status}")
+        }
+        s.robot.takeIf { it.configured }?.let { p ->
+            if (p.error != null && robotFailures >= 3) add("robot-cloud", Source.ROBOT, "Wischroboter nicht erreichbar", p.error)
+            p.data?.let { r ->
+                r.errors.firstOrNull()?.let { add("robot-err-$it", Source.ROBOT, "${r.name}: ${Eufy.errorText(it)}", "Wischroboter · Fehler $it") }
+                    ?: if (r.state == RobotState.FAULT) add("robot-fault", Source.ROBOT, "${r.name}: Störung", "Wischroboter") else Unit
+            }
         }
         alertSince.keys.retainAll(out.map { it.key }.toSet())
         announced.retainAll(out.map { it.key }.toSet())

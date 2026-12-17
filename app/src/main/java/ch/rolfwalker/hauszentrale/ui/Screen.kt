@@ -1,3 +1,3 @@
 package ch.rolfwalker.hauszentrale.ui
 
-enum class Screen { Home, AllApps, Settings, Proxmox, Synology, Alerts, Network }
+enum class Screen { Home, AllApps, Settings, Proxmox, Synology, Alerts, Network, Robot }

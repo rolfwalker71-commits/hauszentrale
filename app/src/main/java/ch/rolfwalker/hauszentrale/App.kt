@@ -15,6 +15,7 @@ class App : Application() {
         Secrets.init(this)
         Alerts.init(this)
         HouseMonitor.init(this)
+        ch.rolfwalker.hauszentrale.home.Eufy.init(this)
         // On the TV the monitor runs all the time (warning card over films); on phones only if switched on.
         if (Device.isTv(this) || Settings.monitorInBackground) MonitorService.start(this)
     }

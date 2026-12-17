@@ -16,6 +16,7 @@ object Secrets {
     const val PROXMOX_TOKEN = "proxmoxToken"
     const val SYNOLOGY_PASSWORD = "synologyPassword"
     const val FRITZ_PASSWORD = "fritzPassword"
+    const val EUFY_PASSWORD = "eufyPassword"
 
     private const val ALIAS = "ch.rolfwalker.hauszentrale.secrets"
     private lateinit var prefs: SharedPreferences
