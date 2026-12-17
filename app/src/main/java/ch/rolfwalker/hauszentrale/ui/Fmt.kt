@@ -47,6 +47,28 @@ object Fmt {
     fun mbit(bytesPerSecond: Long): String =
         NumberFormat.getNumberInstance(ch).apply { maximumFractionDigits = 1; minimumFractionDigits = 1 }.format(bytesPerSecond * 8 / 1_000_000.0)
 
+    fun duration(s: Long): String = when {
+        s < 60 -> "$s s"
+        s < 3600 -> "${s / 60} min"
+        else -> "${s / 3600} h ${s % 3600 / 60} min"
+    }
+
+    /** Proxmox calendar event ("02:00", "sun 01:30", "mon..fri 21:00", "*-*-1 03:00") → German text. */
+    fun schedule(s: String): String {
+        if (s.isBlank()) return "–"
+        val day = mapOf("mon" to "Mo", "tue" to "Di", "wed" to "Mi", "thu" to "Do", "fri" to "Fr", "sat" to "Sa", "sun" to "So")
+        val parts = s.trim().split(Regex("\\s+"))
+        val time = parts.lastOrNull { Regex("^\\d{1,2}:\\d{2}$").matches(it) }
+        val rest = parts.filter { it != time }
+        val days = rest.joinToString(" ") { p -> day.entries.fold(p.replace("..", "–")) { acc, (k, v) -> acc.replace(k, v) } }
+        val t = time?.let { val (h, m) = it.split(':'); "%02d:%s".format(h.toInt(), m) }
+        return when {
+            rest.isEmpty() && t != null -> "täglich $t"
+            t != null -> "$days $t"
+            else -> s
+        }
+    }
+
     fun uptime(s: Long): String = when {
         s <= 0 -> "–"
         s < 3600 -> "${s / 60} min"

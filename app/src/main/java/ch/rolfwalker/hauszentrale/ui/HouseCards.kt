@@ -43,7 +43,19 @@ fun ProxmoxCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
                 when {
                     p.error != null -> Text("Letzter Stand ${Fmt.time(p.at)} · ${p.error}", fontSize = 10.sp, color = Hz.warnText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     warns.isNotEmpty() -> Text(warns.first().title + if (warns.size > 1) " · +${warns.size - 1}" else "", fontSize = 10.5.sp, color = Hz.warnText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    else -> Text("Alle Dienste laufen", fontSize = 10.5.sp, color = Hz.okText)
+                    else -> {
+                        val x = px.extra
+                        val days = x?.oldestBackupDays(px.guests.map { it.vmid })
+                        val stale = days != null && days >= 7
+                        val bk = when {
+                            stale -> "Backup vor $days Tagen"
+                            x?.lastBackupTask != null -> "Backup " + Fmt.ago(x.lastBackupTask!!.start * 1000).orEmpty()
+                            days != null -> if (days == 0L) "Backup heute" else "Backup vor $days Tagen"
+                            else -> null
+                        }
+                        val up = x?.updateCount?.takeIf { it > 0 && !stale }?.let { "$it Updates" }
+                        Text(listOfNotNull(bk, up).joinToString(" · ").ifBlank { "Alle Dienste laufen" }, fontSize = 10.5.sp, color = if (stale) Hz.warnText else Hz.okText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

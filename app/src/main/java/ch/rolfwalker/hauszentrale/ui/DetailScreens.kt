@@ -48,6 +48,13 @@ private fun Bar(percent: Double, color: Color) {
     }
 }
 
+/** Info row; on TV focusable so the list scrolls to it with the remote. */
+@Composable
+internal fun InfoRow(tv: Boolean, content: @Composable () -> Unit) = RowCard(if (tv) ({}) else null, content)
+
+@Composable
+internal fun SectionTitle(title: String) = Section(title)
+
 @Composable
 private fun RowCard(onClick: (() -> Unit)?, content: @Composable () -> Unit) {
     val inner: @Composable (Boolean) -> Unit = { f ->
@@ -110,8 +117,10 @@ fun ProxmoxScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                     }
                 }
             }
+            proxmoxExtra(px, tv)
         }
     }
+    LaunchedEffect(Unit) { HouseMonitor.refreshNow(all = true) }
     LaunchedEffect(px != null) { if (tv && px != null && px.guests.isNotEmpty()) runCatching { first.requestFocus() } }
 
     actionsFor?.let { g ->

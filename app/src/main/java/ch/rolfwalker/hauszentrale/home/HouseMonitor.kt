@@ -66,8 +66,11 @@ object HouseMonitor {
         if (users == 0) { job?.cancel(); job = null }
     }
 
-    fun refreshNow(weatherToo: Boolean = false) {
+    @Volatile private var extraNow = false
+
+    fun refreshNow(weatherToo: Boolean = false, all: Boolean = false) {
         if (weatherToo) weatherAt = 0
+        if (all) extraNow = true
         scope.launch { poll() }
     }
 
@@ -148,8 +151,12 @@ object HouseMonitor {
             runCatching { WeatherApi.load() }.onSuccess { s = s.copy(weather = it); weatherAt = System.currentTimeMillis() }
         }
 
+        val oldExtra = s.proxmox.data?.extra
         s = s.copy(
-            proxmox = if (!Proxmox.configured) Part() else runCatching { Proxmox.status() }.fold(
+            proxmox = if (!Proxmox.configured) Part() else runCatching { Proxmox.status().let { st ->
+                val extra = if (oldExtra == null || System.currentTimeMillis() - oldExtra.at > 10 * 60_000 || extraNow) { extraNow = false; runCatching { Proxmox.extra(st) }.getOrNull() ?: oldExtra } else oldExtra
+                st.copy(extra = extra)
+            } }.fold(
                 { proxmoxFailures = 0; Part(it, null, true, now) },
                 { proxmoxFailures++; Part(s.proxmox.data, it.message ?: "Nicht erreichbar", true, s.proxmox.at) },
             ),
@@ -189,6 +196,19 @@ object HouseMonitor {
                 }
                 px.storages.filter { it.percent >= warnAt }.forEach {
                     add("pve-store-${it.node}-${it.name}", Source.PROXMOX, "Speicher ${it.name} ${it.percent.toInt()} % voll", "Proxmox · ${it.node}")
+                }
+                px.extra?.let { x ->
+                    x.lastBackupTask?.takeIf { it.failed }?.let {
+                        add("pve-bkp-${it.node}-${it.start}", Source.PROXMOX, "Backup fehlgeschlagen", "Proxmox · ${it.node} · ${it.status}")
+                    }
+                    // a guest in a backup job whose newest backup is older than 3 days
+                    val old = System.currentTimeMillis() / 1000 - 3 * 86_400
+                    px.guests.filter { x.inJob(it.vmid) && (x.lastBackup[it.vmid] ?: 0) in 1 until old }.forEach {
+                        val days = (System.currentTimeMillis() / 1000 - x.lastBackup.getValue(it.vmid)) / 86_400
+                        add("pve-bkp-old-${it.vmid}", Source.PROXMOX, "Backup von ${it.name} ist $days Tage alt", "Proxmox · Backup")
+                    }
+                    x.disks.filter { !it.healthy }.forEach { add("pve-disk-${it.node}-${it.dev}", Source.PROXMOX, "Disk ${it.dev}: SMART ${it.health}", "Proxmox · ${it.node}") }
+                    x.pools.filter { !it.healthy }.forEach { add("pve-zfs-${it.node}-${it.name}", Source.PROXMOX, "ZFS ${it.name}: ${it.health}", "Proxmox · ${it.node}") }
                 }
             }
         }
