@@ -121,10 +121,10 @@ object HouseMonitor {
 
     fun refreshRobot() { scope.launch { pollRobot() } }
 
-    fun robotCommand(cmd: RobotCommand) {
+    fun robotCommand(cmd: RobotCommand, arg: Int = 0) {
         scope.launch {
             publish(_state.value.copy(robotBusy = "${cmd.label} …"))
-            val err = runCatching { Eufy.send(cmd) }.exceptionOrNull()
+            val err = runCatching { Eufy.send(cmd, arg) }.exceptionOrNull()
             publish(_state.value.copy(robotBusy = err?.let { it.message ?: "Fehlgeschlagen" }))
             delay(4000)
             pollRobot()
@@ -228,6 +228,9 @@ object HouseMonitor {
         s.robot.takeIf { it.configured }?.let { p ->
             if (p.error != null && robotFailures >= 3) add("robot-cloud", Source.ROBOT, "Wischroboter nicht erreichbar", p.error)
             p.data?.let { r ->
+                r.parts.filter { it.remainingPercent <= 0.0 && it.life >= 180 }.forEach {
+                    add("robot-part-${it.name}", Source.ROBOT, "${it.name} ersetzen", "Wischroboter · Verschleissteil")
+                }
                 r.errors.firstOrNull()?.let { add("robot-err-$it", Source.ROBOT, "${r.name}: ${Eufy.errorText(it)}", "Wischroboter · Fehler $it") }
                     ?: if (r.state == RobotState.FAULT) add("robot-fault", Source.ROBOT, "${r.name}: Störung", "Wischroboter") else Unit
             }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CleaningServices
@@ -88,6 +89,20 @@ fun RobotScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     var confirm by remember { mutableStateOf<RobotCommand?>(null) }
     Page(r?.name ?: "Wischroboter", onBack, tv) {
         if (r == null) { Text(p.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { RobotBody(house, r, p.at, tv) { confirm = it } }
+    }
+    confirm?.let { c ->
+        Choice("Ganze Wohnung putzen?", listOf("Starten", "Abbrechen"), onPick = { i ->
+            if (i == 0) HouseMonitor.robotCommand(c)
+            confirm = null
+        }, onDismiss = { confirm = null })
+    }
+}
+
+@Composable
+private fun RobotBody(house: House, r: RobotStatus, at: java.time.LocalDateTime?, tv: Boolean, ask: (RobotCommand) -> Unit) {
+    val p = house.robot
+    run {
         val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(box.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -99,7 +114,7 @@ fun RobotScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                         Spacer(Modifier.width(8.dp))
                         Text(r.state.label, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = if (tv) 30.sp else 24.sp, color = Hz.text)
                     }
-                    Text(robotLine(r), fontSize = 12.sp, color = Hz.muted)
+                    robotLine(r).takeIf { it != r.state.label }?.let { Text(it, fontSize = 12.sp, color = Hz.muted) }
                     Text(listOf("Eufy ${r.model}", p.at?.let { "Stand " + Fmt.time(it) }).filterNotNull().joinToString(" · "), fontSize = 10.5.sp, color = Hz.faint)
                 }
             }
@@ -123,16 +138,70 @@ fun RobotScreen(house: House, tv: Boolean, onBack: () -> Unit) {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             cmds.forEachIndexed { i, c ->
-                ActionButton(c.label, { if (c == RobotCommand.START) confirm = c else HouseMonitor.robotCommand(c) }, primary = i == 0)
+                ActionButton(c.label, { if (c == RobotCommand.START) ask(c) else HouseMonitor.robotCommand(c) }, primary = i == 0)
             }
             ActionButton("Aktualisieren", { HouseMonitor.refreshRobot() })
         }
-        Text("Steuerung über die Eufy-Cloud (inoffiziell). Räume, Karte und Saugstärke stellst du weiter in der Eufy-App ein.", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
+        Spacer(Modifier.height(10.dp))
+        val infoBox = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp)
+        val boxes: List<@Composable (Modifier) -> Unit> = listOf(
+            { m -> WearBox(r, m.then(infoBox)) },
+            { m -> RunBox(r, m.then(infoBox)) },
+            { m -> StationBox(r, m.then(infoBox)) },
+        )
+        if (tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { boxes.forEach { it(Modifier.weight(1f)) } }
+        else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { boxes.forEach { it(Modifier.fillMaxWidth()) } }
+        Text("Steuerung über die Eufy-Cloud (inoffiziell).", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
     }
-    confirm?.let { c ->
-        Choice("Ganze Wohnung putzen?", listOf("Starten", "Abbrechen"), onPick = { i ->
-            if (i == 0) HouseMonitor.robotCommand(c)
-            confirm = null
-        }, onDismiss = { confirm = null })
+}
+
+@Composable
+private fun BoxTitle(text: String) = Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted, modifier = Modifier.padding(bottom = 6.dp))
+
+@Composable
+private fun WearBox(r: RobotStatus, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    BoxTitle("Verschleissteile")
+    if (r.parts.isEmpty()) Text("Keine Angaben vom Roboter.", fontSize = 11.sp, color = Hz.faint)
+    r.parts.forEach { part ->
+        val pc = part.remainingPercent
+        val col = when { pc <= 0 -> Hz.warn; pc <= 15 -> Hz.accent; else -> Hz.ok }
+        Column {
+            Row { Text(part.name, fontSize = 12.sp, color = Hz.text, modifier = Modifier.weight(1f)); Text(if (pc <= 0) "fällig" else "${pc.toInt()} % · ${part.remainingHours} h", fontSize = 11.sp, color = if (pc <= 15) Hz.warnText else Hz.muted) }
+            Spacer(Modifier.height(3.dp))
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(4.dp).background(Hz.track, RoundedCornerShape(2.dp))) {
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth((pc / 100).toFloat().coerceIn(0f, 1f)).height(4.dp).background(col, RoundedCornerShape(2.dp)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun RunBox(r: RobotStatus, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    BoxTitle(if (r.state == RobotState.CLEANING || r.state == RobotState.PAUSED) "Aktuelle Reinigung" else "Reinigungen")
+    r.lastArea?.let { BigNumber("$it m²", size = 22) }
+    r.lastDuration?.takeIf { it > 0 }?.let { Text("Dauer " + Fmt.duration(it.toLong()), fontSize = 12.sp, color = Hz.text) }
+    if (r.totalCount != null || r.totalArea != null) {
+        if (r.lastArea != null) Spacer(Modifier.height(6.dp))
+        r.totalCount?.let { BigNumber("$it", size = 22) }
+        Text("Reinigungen insgesamt", fontSize = 11.sp, color = Hz.muted)
+        Text(listOfNotNull(r.totalArea?.let { java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("de-CH")).format(it) + " m²" }, r.totalHours?.let { "$it Stunden" }).joinToString(" · "), fontSize = 12.sp, color = Hz.text)
+        r.totalCount?.takeIf { it > 0 }?.let { n -> r.totalArea?.let { Text("Im Schnitt ${it / n} m² pro Reinigung", fontSize = 11.sp, color = Hz.muted) } }
+    } else if (r.lastArea == null) Text("Keine Angaben.", fontSize = 11.sp, color = Hz.faint)
+}
+
+private fun levelText(l: Int?) = when (l) { 0 -> "leer"; 1 -> "unter 25 %"; 2 -> "25–50 %"; 3 -> "50–75 %"; 4 -> "über 75 %"; else -> "–" }
+
+@Composable
+private fun StationBox(r: RobotStatus, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    BoxTitle("Station")
+    val clean = r.cleanWater?.let { "$it %" } ?: r.cleanLevel?.let { levelText(it) }
+    Row { Text("Frischwasser", fontSize = 12.sp, color = Hz.text, modifier = Modifier.weight(1f)); Text(clean ?: "–", fontSize = 12.sp, color = if ((r.cleanWater ?: 100) <= 10 || r.cleanLevel == 0) Hz.warnText else Hz.muted) }
+    if (r.dirtyLevel != null) Row { Text("Schmutzwasser", fontSize = 12.sp, color = Hz.text, modifier = Modifier.weight(1f)); Text(levelText(r.dirtyLevel), fontSize = 12.sp, color = if ((r.dirtyLevel ?: 0) >= 4) Hz.warnText else Hz.muted) }
+    Spacer(Modifier.height(8.dp))
+    BoxTitle("Saugstärke")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        ch.rolfwalker.hauszentrale.home.ROBOT_SPEEDS.forEachIndexed { i, s ->
+            ActionButton(s, { HouseMonitor.robotCommand(RobotCommand.SPEED, i) }, primary = r.speed == i)
+        }
     }
 }

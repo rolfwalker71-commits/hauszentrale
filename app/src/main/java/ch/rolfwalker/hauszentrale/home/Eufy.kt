@@ -43,9 +43,32 @@ data class RobotStatus(
     val errors: List<Int>,
     val station: String?,
     val dustCollecting: Boolean,
+    /** Wear parts, in the order the Eufy app lists them. */
+    val parts: List<RobotPart> = emptyList(),
+    /** Last (or current) run: seconds and m². */
+    val lastDuration: Int? = null,
+    val lastArea: Int? = null,
+    val totalArea: Int? = null,
+    val totalHours: Int? = null,
+    val totalCount: Int? = null,
+    /** Station tanks: 0 empty … 4 high; clean water also as percent. */
+    val cleanWater: Int? = null,
+    val cleanLevel: Int? = null,
+    val dirtyLevel: Int? = null,
+    val speed: Int? = null,
+    /** DPS keys in the snapshot, for diagnosis. */
+    val keys: List<String> = emptyList(),
 )
 
-enum class RobotCommand(val label: String) { START("Putzen"), PAUSE("Pause"), RESUME("Fortsetzen"), STOP("Stoppen"), HOME("Zur Station"), DUST("Absaugen") }
+/** A wear part: hours used out of its life (from the Eufy app's table for the X series). */
+data class RobotPart(val name: String, val used: Int, val life: Int) {
+    val remainingPercent get() = ((1 - used.toDouble() / life) * 100).coerceIn(0.0, 100.0)
+    val remainingHours get() = (life - used).coerceAtLeast(0)
+}
+
+val ROBOT_SPEEDS = listOf("Leise", "Standard", "Turbo", "Max")
+
+enum class RobotCommand(val label: String) { START("Putzen"), PAUSE("Pause"), RESUME("Fortsetzen"), STOP("Stoppen"), HOME("Zur Station"), DUST("Absaugen"), SPEED("Saugstärke") }
 
 /**
  * Eufy Clean cloud (unofficial, as the Eufy app uses it). Status comes from the AIOT device list (HTTP, its "dps" snapshot);
@@ -142,7 +165,11 @@ object Eufy {
         parse(d)
     }
 
-    private fun parse(d: JsonObject): RobotStatus {
+    private fun parse(d: JsonObject): RobotStatus = parseDps(d).also {
+        android.util.Log.d("Eufy", "dps=${it.keys} parts=${it.parts} last=${it.lastDuration}s/${it.lastArea}m² tanks=${it.cleanWater}/${it.cleanLevel}/${it.dirtyLevel} speed=${it.speed}")
+    }
+
+    private fun parseDps(d: JsonObject): RobotStatus {
         val dps = d.o("dps")
         fun dpsStr(k: String) = (dps?.get(k) as? JsonPrimitive)?.content
         // 153: WorkStatus
@@ -175,7 +202,27 @@ object Eufy {
         val station = st?.let {
             when (it.int(2)) { 1L -> "Wäscht Mopp"; 2L -> "Trocknet Mopp"; 3L -> "Entkalkt"; else -> null }
         }
+        // 168: ConsumableResponse → runtime (1): hours per part
+        val parts = dpsStr("168")?.let { ProtoReader.fromDps(it) }?.fields()?.msg(1)?.let { r ->
+            listOf(
+                Triple(2, "Hauptbürste", 360), Triple(1, "Seitenbürste", 180), Triple(3, "Filter", 360),
+                Triple(6, "Mopp", 180), Triple(5, "Sensoren reinigen", 60), Triple(4, "Reinigungswanne", 30),
+            ).mapNotNull { (f, name, life) -> r.msg(f)?.let { RobotPart(name, (it.int(1) ?: 0).toInt(), life) } }
+        }.orEmpty()
+        // 167: CleanStatistics → single (1), user_total (3) or total (2)
+        val stats = dpsStr("167")?.let { ProtoReader.fromDps(it) }?.fields()
+        val single = stats?.msg(1)
+        val total = stats?.msg(3) ?: stats?.msg(2)
+        // 173: clean_level (3), dirty_level (4), clean_water (5) = Numerical { value = 1 }
+        val stf = dpsStr("173")?.let { ProtoReader.fromDps(it) }?.fields()
         return RobotStatus(
+            parts = parts,
+            lastDuration = single?.int(1)?.toInt(), lastArea = single?.int(2)?.toInt()?.takeIf { it > 0 },
+            totalArea = total?.int(2)?.toInt(), totalHours = total?.int(1)?.let { (it / 3600).toInt() }, totalCount = total?.int(3)?.toInt(),
+            cleanWater = stf?.msg(5)?.int(1)?.toInt(), cleanLevel = stf?.int(3)?.toInt()?.takeIf { stf.containsKey(3) },
+            dirtyLevel = stf?.int(4)?.toInt()?.takeIf { stf.containsKey(4) },
+            speed = dpsStr("158")?.toIntOrNull(),
+            keys = dps?.keys?.sorted().orEmpty(),
             name = d.s("alias_name") ?: d.s("device_name") ?: "Wischroboter",
             model = d.s("device_model").orEmpty(),
             state = state, battery = battery, errors = errors, station = station,
@@ -183,17 +230,19 @@ object Eufy {
         )
     }
 
-    suspend fun send(cmd: RobotCommand) = withContext(Dispatchers.IO) {
+    suspend fun send(cmd: RobotCommand, arg: Int = 0) = withContext(Dispatchers.IO) {
         val s = login()
         val d = device ?: robot(s)
         val m = mqtt ?: mqttInfo(s)
-        val payload: Pair<String, String> = when (cmd) {
-            RobotCommand.START -> "152" to ProtoWriter().varint(1, 0).msg(3, ProtoWriter().varint(1, 1)).dps()
-            RobotCommand.PAUSE -> "152" to ProtoWriter().varint(1, 13).dps()
-            RobotCommand.RESUME -> "152" to ProtoWriter().varint(1, 14).dps()
-            RobotCommand.STOP -> "152" to ProtoWriter().varint(1, 12).dps()
-            RobotCommand.HOME -> "152" to ProtoWriter().varint(1, 6).dps()
-            RobotCommand.DUST -> "173" to ProtoWriter().msg(2, ProtoWriter().bool(3, true)).dps()
+        fun s(v: String) = JsonPrimitive(v)
+        val payload: Pair<String, JsonPrimitive> = when (cmd) {
+            RobotCommand.START -> "152" to s(ProtoWriter().varint(1, 0).msg(3, ProtoWriter().varint(1, 1)).dps())
+            RobotCommand.PAUSE -> "152" to s(ProtoWriter().varint(1, 13).dps())
+            RobotCommand.RESUME -> "152" to s(ProtoWriter().varint(1, 14).dps())
+            RobotCommand.STOP -> "152" to s(ProtoWriter().varint(1, 12).dps())
+            RobotCommand.HOME -> "152" to s(ProtoWriter().varint(1, 6).dps())
+            RobotCommand.DUST -> "173" to s(ProtoWriter().msg(2, ProtoWriter().bool(3, true)).dps())
+            RobotCommand.SPEED -> "158" to JsonPrimitive(arg.coerceIn(0, ROBOT_SPEEDS.lastIndex))
         }
         publish(m, d.s("device_model").orEmpty(), d.s("device_sn").orEmpty(), payload)
     }
@@ -207,7 +256,7 @@ object Eufy {
         ).also { mqtt = it }
     }
 
-    private fun publish(m: Mqtt, model: String, sn: String, dps: Pair<String, String>) {
+    private fun publish(m: Mqtt, model: String, sn: String, dps: Pair<String, JsonPrimitive>) {
         val now = System.currentTimeMillis()
         val clientId = "android-${m.appName}-eufy_android_${udid}_${m.userId}-$now"
         val inner = buildJsonObject {
