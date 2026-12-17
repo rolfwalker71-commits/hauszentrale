@@ -62,8 +62,21 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
     val ctx = LocalContext.current
+    var transfer by remember { mutableStateOf<Boolean?>(null) }
+    when (transfer) {
+        true -> { ReceiveScreen(tv) { transfer = null }; return }
+        false -> { SendScreen(tv) { transfer = null }; return }
+        null -> {}
+    }
     Page("Einstellungen", onBack, tv) {
         Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Group("Zugangsdaten übertragen") {
+                Text(if (tv) "Am Handy eintippen statt mit der Fernbedienung: Die Verbindungen vom Handy übernehmen, verschlüsselt im WLAN, mit Prüfcode." else "Die hier eingetragenen Verbindungen verschlüsselt an die Hauszentrale auf dem Fernseher senden.", fontSize = 10.5.sp, color = Hz.muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (tv) { ActionButton("Vom Handy übernehmen", { transfer = true }, primary = true); ActionButton("An anderes Gerät senden", { transfer = false }) }
+                    else { ActionButton("An Fernseher senden", { transfer = false }, primary = true); ActionButton("Empfangen", { transfer = true }) }
+                }
+            }
             ProxmoxSettings()
             SynologySettings()
             FritzSettings()

@@ -1,0 +1,259 @@
+package ch.rolfwalker.hauszentrale.sync
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.os.Build
+import ch.rolfwalker.hauszentrale.data.Secrets
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.home.Eufy
+import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.home.Synology
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.PrintWriter
+import java.math.BigInteger
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.KeyFactory
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Hands the connections (addresses, users, tokens, passwords) from one Hauszentrale to another in the same network,
+ * e.g. phone → TV box, so nothing has to be typed with the remote.
+ *
+ * Both sides make a fresh EC key pair and agree on a key (ECDH). From that key both show the same 6-digit check code;
+ * the person compares it and confirms on the sender, so nobody in between can read or change the data.
+ * The receiver shows what came in and takes it only after a second confirmation.
+ */
+object Transfer {
+    const val SERVICE = "_hauszentrale._tcp."
+    private val gson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+
+    private val settingKeys = listOf(
+        "proxmoxUrl", "proxmoxTokenId", "proxmoxFingerprint", "synologyUrl", "synologyUser", "synologyFingerprint",
+        "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon",
+    )
+    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD)
+
+    /** What a payload contains, in words, for the confirmation. */
+    fun describe(p: JsonObject): List<String> {
+        val s = p["settings"]?.jsonObject.orEmpty(); val k = p["secrets"]?.jsonObject.orEmpty()
+        fun str(key: String) = (s[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        return buildList {
+            if (str("proxmoxUrl").isNotBlank()) add("Proxmox: ${str("proxmoxUrl")}" + if (Secrets.PROXMOX_TOKEN in k) " mit Token" else "")
+            if (str("synologyUrl").isNotBlank() && (Secrets.SYNOLOGY_PASSWORD in k || str("synologyUser").isNotBlank())) add("Synology: ${str("synologyUser")} @ ${str("synologyUrl")}" + if (Secrets.SYNOLOGY_PASSWORD in k) " mit Passwort" else "")
+            if (str("fritzUrl").isNotBlank()) add("Fritzbox: ${str("fritzUrl")}" + if (Secrets.FRITZ_PASSWORD in k) " mit Anmeldung" else "")
+            if (str("eufyEmail").isNotBlank()) add("Eufy: ${str("eufyEmail")}" + if (Secrets.EUFY_PASSWORD in k) " mit Passwort" else "")
+            if (str("weatherName").isNotBlank()) add("Wetter: ${str("weatherName")}")
+        }
+    }
+
+    /** What this device would send. */
+    fun preview(): List<String> = describe(payload())
+
+    private fun payload(): JsonObject = buildJsonObject {
+        put("settings", buildJsonObject {
+            put("proxmoxUrl", Settings.proxmoxUrl); put("proxmoxTokenId", Settings.proxmoxTokenId); Settings.proxmoxFingerprint?.let { put("proxmoxFingerprint", it) }
+            put("synologyUrl", Settings.synologyUrl); put("synologyUser", Settings.synologyUser); Settings.synologyFingerprint?.let { put("synologyFingerprint", it) }
+            put("fritzUrl", Settings.fritzUrl); put("fritzUser", Settings.fritzUser); put("netEnabled", Settings.netEnabled.toString())
+            put("eufyEmail", Settings.eufyEmail)
+            put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
+        })
+        put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
+    }
+
+    fun apply(p: JsonObject) {
+        val s = p["settings"]?.jsonObject.orEmpty()
+        fun str(key: String) = (s[key] as? JsonPrimitive)?.contentOrNull
+        str("proxmoxUrl")?.takeIf { it.isNotBlank() }?.let { Settings.proxmoxUrl = it }
+        str("proxmoxTokenId")?.takeIf { it.isNotBlank() }?.let { Settings.proxmoxTokenId = it }
+        str("proxmoxFingerprint")?.let { Settings.proxmoxFingerprint = it }
+        str("synologyUrl")?.takeIf { it.isNotBlank() }?.let { Settings.synologyUrl = it }
+        str("synologyUser")?.takeIf { it.isNotBlank() }?.let { Settings.synologyUser = it }
+        str("synologyFingerprint")?.let { Settings.synologyFingerprint = it }
+        str("fritzUrl")?.takeIf { it.isNotBlank() }?.let { Settings.fritzUrl = it }
+        str("fritzUser")?.let { Settings.fritzUser = it }
+        str("netEnabled")?.toBooleanStrictOrNull()?.let { Settings.netEnabled = it }
+        str("eufyEmail")?.takeIf { it.isNotBlank() }?.let { Settings.eufyEmail = it }
+        val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
+        if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }
+        p["secrets"]?.jsonObject?.forEach { (id, v) -> if (id in secretIds) (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { Secrets.set(id, it) } }
+        Synology.logout(); Eufy.forget()
+        HouseMonitor.refreshNow(weatherToo = true); HouseMonitor.refreshNetwork(); HouseMonitor.refreshRobot()
+    }
+
+    // --- crypto -------------------------------------------------------------------------------------------------
+
+    private class Channel(val key: ByteArray, val code: String)
+
+    private fun keyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+
+    private fun channel(own: KeyPair, peerB64: String): Channel {
+        val peerRaw = Base64.getDecoder().decode(peerB64)
+        val peer = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(peerRaw))
+        val secret = KeyAgreement.getInstance("ECDH").apply { init(own.private); doPhase(peer, true) }.generateSecret()
+        val pubs = listOf(own.public.encoded, peerRaw).sortedBy { Base64.getEncoder().encodeToString(it) }
+        fun h(label: String) = MessageDigest.getInstance("SHA-256").run { update(label.toByteArray()); update(secret); pubs.forEach { update(it) }; digest() }
+        val n = BigInteger(1, h("hauszentrale-code")).mod(BigInteger.valueOf(1_000_000)).toInt()
+        return Channel(h("hauszentrale-key"), "%03d %03d".format(n / 1000, n % 1000))
+    }
+
+    private fun seal(c: Channel, data: ByteArray): String {
+        val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val out = Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.ENCRYPT_MODE, SecretKeySpec(c.key, "AES"), GCMParameterSpec(128, iv)); doFinal(data) }
+        return Base64.getEncoder().encodeToString(iv + out)
+    }
+
+    private fun open(c: Channel, b64: String): ByteArray {
+        val raw = Base64.getDecoder().decode(b64)
+        return Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.DECRYPT_MODE, SecretKeySpec(c.key, "AES"), GCMParameterSpec(128, raw, 0, 12)); doFinal(raw, 12, raw.size - 12) }
+    }
+
+    private fun pub(kp: KeyPair) = Base64.getEncoder().encodeToString(kp.public.encoded)
+
+    // --- receiver (TV) ------------------------------------------------------------------------------------------
+
+    sealed interface RxEvent {
+        data class Waiting(val address: String) : RxEvent
+        data class Code(val from: String, val code: String) : RxEvent
+        data class Received(val from: String, val payload: JsonObject) : RxEvent
+        data class Failed(val text: String) : RxEvent
+    }
+
+    /**
+     * Waits for one sender, announces itself in the network meanwhile. [confirm] is asked once data has come in;
+     * its answer goes back to the sender. Returns when done, failed or cancelled (close [server] from outside).
+     */
+    class Receiver(private val ctx: Context) {
+        private var server: ServerSocket? = null
+        private var reg: NsdManager.RegistrationListener? = null
+
+        suspend fun run(onEvent: (RxEvent) -> Unit, confirm: suspend (JsonObject) -> Boolean) = withContext(Dispatchers.IO) {
+            val srv = ServerSocket(); srv.reuseAddress = true; srv.bind(InetSocketAddress(0)); server = srv
+            register(srv.localPort)
+            onEvent(RxEvent.Waiting(localAddress() + ":" + srv.localPort))
+            try {
+                srv.accept().use { sock ->
+                    sock.soTimeout = 180_000
+                    val r = BufferedReader(InputStreamReader(sock.getInputStream(), Charsets.UTF_8)); val w = PrintWriter(sock.getOutputStream(), true)
+                    val hello = r.readLine()?.split(' ', limit = 3) ?: error("Verbindung abgebrochen")
+                    if (hello.size < 2 || hello[0] != "HZ1") error("Unbekannte Gegenstelle")
+                    val from = hello.getOrNull(2)?.take(40) ?: "Handy"
+                    val kp = keyPair(); w.println("HZ1 ${pub(kp)} ${Build.MODEL}")
+                    val ch = channel(kp, hello[1])
+                    onEvent(RxEvent.Code(from, ch.code))
+                    val line = r.readLine() ?: error("Auf dem Handy abgebrochen")
+                    if (!line.startsWith("DATA ")) error("Auf dem Handy abgebrochen")
+                    val p = runCatching { gson.parseToJsonElement(String(open(ch, line.removePrefix("DATA ")), Charsets.UTF_8)).jsonObject }
+                        .getOrElse { error("Daten nicht lesbar (Prüfcode stimmte nicht)") }
+                    onEvent(RxEvent.Received(from, p))
+                    val ok = confirm(p)
+                    if (ok) apply(p)
+                    w.println(if (ok) "OK" else "NO")
+                }
+            } catch (e: Exception) {
+                if (!srv.isClosed) onEvent(RxEvent.Failed(e.message ?: "Fehlgeschlagen"))
+            } finally { stop() }
+        }
+
+        fun stop() {
+            runCatching { reg?.let { (ctx.getSystemService(Context.NSD_SERVICE) as NsdManager).unregisterService(it) } }; reg = null
+            runCatching { server?.close() }
+        }
+
+        private fun register(port: Int) {
+            val nsd = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
+            val info = NsdServiceInfo().apply { serviceName = "Hauszentrale ${Build.MODEL}"; serviceType = SERVICE; this.port = port }
+            val l = object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(i: NsdServiceInfo) {}
+                override fun onRegistrationFailed(i: NsdServiceInfo, e: Int) {}
+                override fun onServiceUnregistered(i: NsdServiceInfo) {}
+                override fun onUnregistrationFailed(i: NsdServiceInfo, e: Int) {}
+            }
+            runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, l); reg = l }
+        }
+    }
+
+    fun localAddress(): String = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }?.hostAddress
+    }.getOrNull() ?: "?"
+
+    // --- sender (phone) -----------------------------------------------------------------------------------------
+
+    /** Connects, returns the check code; [send] then sends the data (or cancels) and returns the receiver's answer. */
+    class Sender private constructor(private val sock: Socket, private val r: BufferedReader, private val w: PrintWriter, private val ch: Channel, val peer: String) {
+        val code get() = ch.code
+
+        suspend fun send(go: Boolean): Boolean = withContext(Dispatchers.IO) {
+            sock.use {
+                if (!go) { w.println("CANCEL"); return@withContext false }
+                w.println("DATA " + seal(ch, payload().toString().toByteArray(Charsets.UTF_8)))
+                sock.soTimeout = 180_000
+                r.readLine() == "OK"
+            }
+        }
+
+        fun close() { runCatching { sock.close() } }
+
+        companion object {
+            suspend fun connect(host: String, port: Int): Sender = withContext(Dispatchers.IO) {
+                val s = Socket(); s.connect(InetSocketAddress(host, port), 8000); s.soTimeout = 20_000
+                val r = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8)); val w = PrintWriter(s.getOutputStream(), true)
+                val kp = keyPair(); w.println("HZ1 ${pub(kp)} ${Build.MODEL}")
+                val hello = r.readLine()?.split(' ', limit = 3) ?: run { s.close(); error("Keine Antwort") }
+                if (hello.size < 2 || hello[0] != "HZ1") { s.close(); error("Unbekannte Gegenstelle") }
+                Sender(s, r, w, channel(kp, hello[1]), hello.getOrNull(2) ?: host)
+            }
+        }
+    }
+
+    /** Hauszentralen in the network that are waiting to receive. */
+    class Finder(private val ctx: Context, private val onFound: (name: String, host: String, port: Int) -> Unit) {
+        private val nsd = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
+        private var listener: NsdManager.DiscoveryListener? = null
+
+        fun start() {
+            val l = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(t: String) {}
+                override fun onDiscoveryStopped(t: String) {}
+                override fun onStartDiscoveryFailed(t: String, e: Int) {}
+                override fun onStopDiscoveryFailed(t: String, e: Int) {}
+                override fun onServiceLost(i: NsdServiceInfo) {}
+                @Suppress("DEPRECATION")
+                override fun onServiceFound(i: NsdServiceInfo) {
+                    nsd.resolveService(i, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(i: NsdServiceInfo, e: Int) {}
+                        override fun onServiceResolved(i: NsdServiceInfo) {
+                            val host = i.host?.hostAddress ?: return
+                            onFound(i.serviceName, host, i.port)
+                        }
+                    })
+                }
+            }
+            runCatching { nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, l); listener = l }
+        }
+
+        fun stop() { runCatching { listener?.let { nsd.stopServiceDiscovery(it) } }; listener = null }
+    }
+}
