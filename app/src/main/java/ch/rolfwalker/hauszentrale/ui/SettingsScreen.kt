@@ -85,6 +85,11 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
 
             Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten rechts, verschwindet nach 12 Sekunden", Settings.overlay) { Settings.overlay = it }
+                if (tv) {
+                    var testInfo by remember { mutableStateOf(false) }
+                    ActionButton("Test-Einblendung in 10 Sekunden", { ch.rolfwalker.hauszentrale.system.WarningOverlay.test(ctx, 10_000); testInfo = true })
+                    if (testInfo) Text("Jetzt mit der Home-Taste zu einem Film oder einer App wechseln: Die Karte erscheint unten rechts.", fontSize = 10.5.sp, color = Hz.muted)
+                }
                 else Toggle("Mitteilungen", null, Settings.notifications) { Settings.notifications = it }
                 Toggle("Ton", "Gilt für die ganze App", Settings.sound) { Settings.sound = it }
                 if (!tv) Toggle("Vibration", "Gilt für die ganze App", Settings.vibration) { Settings.vibration = it }
