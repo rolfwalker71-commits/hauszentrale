@@ -184,6 +184,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
             // Unterwegs, Hockey and Einkauf first; the Homelab cards follow and are reached by scrolling right
             val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
             val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
+            val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
             val showTravel = ch.rolfwalker.hauszentrale.data.Settings.travelStations.isNotEmpty() || travel.trafficConfigured
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(150.dp)) {
                 // room around the cards inside the scroll area, so zoom and focus ring of the outer cards are not clipped
@@ -194,6 +195,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     if (showTravel) Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) }
                     if (hockey.configured) Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) }
                     if (shop.configured) Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) }
+                    if (bdays.configured) Focusable({ nav(Screen.Birthdays) }, m) { f -> TvBirthdayCard(bdays, f, Modifier.fillMaxSize()) }
                     Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f ->
                         RobotCard(house, f, Modifier.fillMaxSize())
                     }

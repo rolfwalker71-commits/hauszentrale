@@ -90,6 +90,15 @@ object WarningOverlay {
         place(ctx, 15_000) { build(ctx, "ABFUHR MORGEN", now, kinds, "Sammelkalender ZAKU · $area", "Alle Termine: Home-Taste → Abfuhr oben", Color.rgb(120, 200, 110), Color.rgb(185, 230, 175), 15_000) }
     }
 
+    /** Birthday today (or tomorrow): pink card, 15 seconds. */
+    fun birthday(ctx: Context, label: String, names: List<String>) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val title = "🎂 " + names.first()
+        val detail = names.drop(1).joinToString("\n").ifBlank { "Aus deinem Adressbuch" }
+        place(ctx, 15_000) { build(ctx, label, now, title, detail, "Alle Geburtstage: Home-Taste → Geburtstage", Color.rgb(236, 110, 160), Color.rgb(250, 185, 210), 15_000) }
+    }
+
     /** An aircraft worth a look: teal card, 10 seconds. */
     fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false) {
         if (!Settings.overlay) return

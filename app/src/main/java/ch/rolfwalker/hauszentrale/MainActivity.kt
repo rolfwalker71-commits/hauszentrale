@@ -71,6 +71,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Travel -> ch.rolfwalker.hauszentrale.ui.TravelScreen(tv, back)
                     Screen.Hockey -> ch.rolfwalker.hauszentrale.ui.HockeyScreen(tv, back)
                     Screen.Shopping -> ch.rolfwalker.hauszentrale.ui.ShoppingScreen(tv, back)
+                    Screen.Birthdays -> ch.rolfwalker.hauszentrale.ui.BirthdayScreen(tv, back)
                 }
                 LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
             }

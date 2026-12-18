@@ -197,6 +197,7 @@ object HouseMonitor {
             runCatching { WeatherApi.load() }.onSuccess { s = s.copy(weather = it); weatherAt = System.currentTimeMillis() }
         }
         if (::app.isInitialized) runCatching { Waste.tick(app) }
+        if (::app.isInitialized) runCatching { Birthdays.tick(app) }
 
         val oldExtra = s.proxmox.data?.extra
         s = s.copy(

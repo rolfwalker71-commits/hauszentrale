@@ -76,6 +76,12 @@ object Settings {
         hockeyPenalties = p.getBoolean("hockeyPenalties", true)
         hockeyStatus = p.getBoolean("hockeyStatus", true)
         poschteUrl = p.getString("poschteUrl", "https://poschte.rolfwalker.ch")!!
+        carddav1Url = p.getString("carddav1Url", "https://webmail.your-server.de/rpc/")!!
+        carddav1User = p.getString("carddav1User", "")!!
+        carddav2Url = p.getString("carddav2Url", "https://webmail.your-server.de/rpc/")!!
+        carddav2User = p.getString("carddav2User", "")!!
+        birthdayNotes = p.getBoolean("birthdayNotes", true)
+        birthdayEve = p.getBoolean("birthdayEve", false)
     }
 
     var proxmoxUrl by pref("proxmoxUrl", "")
@@ -146,6 +152,14 @@ object Settings {
     var hockeyPenalties by prefB("hockeyPenalties", true)
     var hockeyStatus by prefB("hockeyStatus", true)
     var poschteUrl by pref("poschteUrl", "https://poschte.rolfwalker.ch")
+    /** CardDAV address books for birthdays (user name here, password in [Secrets]). */
+    var carddav1Url by pref("carddav1Url", "https://webmail.your-server.de/rpc/")
+    var carddav1User by pref("carddav1User", "")
+    var carddav2Url by pref("carddav2Url", "https://webmail.your-server.de/rpc/")
+    var carddav2User by pref("carddav2User", "")
+    /** Card on the day of a birthday, and one the evening before. */
+    var birthdayNotes by prefB("birthdayNotes", true)
+    var birthdayEve by prefB("birthdayEve", false)
 
     /** Public transport: stations for the departure boards (transport.opendata.ch names, e.g. «Altdorf UR»). */
     /** Stations are kept with ";" between them: names like "Altdorf UR, hl. Kreuz/Spital" contain commas. */

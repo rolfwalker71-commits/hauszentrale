@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Dns
@@ -82,6 +83,7 @@ fun ScreensaverContent() {
     val travel by Travel.state.collectAsStateWithLifecycle()
     val pickups by Waste.state.collectAsStateWithLifecycle()
     val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
+    val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
     val pos = ((now / 120_000) % 9).toInt()
@@ -123,6 +125,16 @@ fun ScreensaverContent() {
             ws.firstOrNull()?.let { w ->
                 add(Note(Icons.Outlined.Warning, "${w.name} Stufe ${w.level}", null,
                     (w.to?.let { "bis " + Fmt.dayClock(it) } ?: "MeteoSchweiz") + ws.drop(1).joinToString("") { " · dazu ${it.name} ${it.level}" }, warnColor(w.level)))
+            }
+        }
+        // birthdays today (and tomorrow, from 18:00 on)
+        run {
+            val today = java.time.LocalDate.now()
+            val evening = java.time.LocalTime.now().hour >= 18
+            val soon = bdays.list.filter { it.daysUntil(today) == 0 || (evening && it.daysUntil(today) == 1) }.sortedBy { it.daysUntil(today) }
+            soon.firstOrNull()?.let { b ->
+                add(Note(Icons.Outlined.Cake, if (b.daysUntil(today) == 0) "Geburtstag heute" else "Geburtstag morgen", null,
+                    soon.joinToString(", ") { ch.rolfwalker.hauszentrale.home.Birthdays.line(it, today) }, Pink))
             }
         }
         wasteSoon(pickups)?.let { p -> add(Note(Icons.Outlined.DeleteOutline, "Abfuhr " + wasteDay(p.date).lowercase(), null, p.kinds.joinToString(", ") { it.name }, Color(0xFF78C86E))) }

@@ -23,6 +23,8 @@ object Secrets {
     /** Device cookie `hk_device` of the hockey app, from a login with name and PIN (the PIN itself is not kept). */
     const val HOCKEY_DEVICE = "hockeyDevice"
     const val POSCHTE_TOKEN = "poschteToken"
+    const val CARDDAV1_PASSWORD = "carddav1Password"
+    const val CARDDAV2_PASSWORD = "carddav2Password"
 
     private const val ALIAS = "ch.rolfwalker.hauszentrale.secrets"
     private lateinit var prefs: SharedPreferences

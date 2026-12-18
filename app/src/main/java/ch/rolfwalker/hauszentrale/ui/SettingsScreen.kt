@@ -101,6 +101,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             TravelSettings(tv)
             HockeySettings(tv)
             PoschteSettings()
+            BirthdaySettings(tv)
 
             Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte oben rechts, verschwindet nach einigen Sekunden (Zurück schliesst sie sofort)", Settings.overlay) { Settings.overlay = it }
@@ -707,5 +708,55 @@ private fun PoschteSettings() {
             }, primary = true)
         }
         TestResult(test) {}
+    }
+}
+
+@Composable
+private fun BirthdaySettings(tv: Boolean) {
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val B = ch.rolfwalker.hauszentrale.home.Birthdays
+    Group("Geburtstage (Adressbuch, CardDAV)") {
+        Text("Bis zu zwei Adressbücher, zum Beispiel Hetzner-Webmail (https://webmail.your-server.de/rpc/, Benutzer ist die Mailadresse). Die Box liest die Kontakte einmal am Tag und behält nur Name und Geburtstag.", fontSize = 10.5.sp, color = Hz.muted)
+        for (i in 0 until B.ACCOUNTS) {
+            var url by remember { mutableStateOf(B.url(i)) }
+            var user by remember { mutableStateOf(B.user(i)) }
+            var pw by remember { mutableStateOf("") }
+            var test by remember { mutableStateOf<Test?>(null) }
+            Text("Adressbuch ${i + 1}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+            Field("Adresse", url, { url = it }, placeholder = "https://webmail.your-server.de/rpc/")
+            Field("Benutzer", user, { user = it }, placeholder = "name@domain.ch")
+            Field("Passwort", pw, { pw = it }, secret = true, placeholder = if (Secrets.has(B.secretId(i))) "gespeichert (leer lassen = behalten)" else null)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Speichern und testen", {
+                    scope.launch {
+                        val u = url.trim().let { if (it.isNotBlank() && !it.startsWith("http")) "https://$it" else it }
+                        url = u
+                        val pass = pw.ifBlank { Secrets.get(B.secretId(i)) ?: "" }
+                        if (!u.startsWith("https://") || user.isBlank() || pass.isBlank()) { test = Test.Fail("Adresse (https://), Benutzer und Passwort ausfüllen"); return@launch }
+                        test = Test.Running
+                        runCatching { B.test(u, user.trim(), pass) }.onSuccess { n ->
+                            if (i == 0) { Settings.carddav1Url = u; Settings.carddav1User = user.trim() } else { Settings.carddav2Url = u; Settings.carddav2User = user.trim() }
+                            if (pw.isNotBlank()) { Secrets.set(B.secretId(i), pw); pw = "" }
+                            test = Test.Ok("Gespeichert · $n Kontakte mit Geburtstag")
+                            B.refresh(ctx)
+                        }.onFailure { test = Test.Fail(it.message ?: "Fehler") }
+                    }
+                }, primary = true)
+                if (B.accountConfigured(i)) ActionButton("Entfernen", {
+                    Secrets.set(B.secretId(i), "")
+                    if (i == 0) Settings.carddav1User = "" else Settings.carddav2User = ""
+                    user = ""; pw = ""
+                    B.reset(ctx)
+                    scope.launch { B.refresh(ctx) }
+                    test = Test.Ok("Adressbuch ${i + 1} entfernt")
+                })
+            }
+            TestResult(test) {}
+        }
+        if (tv) {
+            Toggle("Am Geburtstag einblenden", "Karte oben rechts zwischen 08:00 und 21:00, einmal am Tag", Settings.birthdayNotes) { Settings.birthdayNotes = it }
+            Toggle("Am Vorabend erinnern", "18:00 bis 22:30, wer morgen Geburtstag hat", Settings.birthdayEve) { Settings.birthdayEve = it }
+        }
     }
 }

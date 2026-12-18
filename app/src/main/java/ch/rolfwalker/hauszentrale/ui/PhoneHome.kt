@@ -49,6 +49,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
     val travel by ch.rolfwalker.hauszentrale.home.Travel.state.collectAsStateWithLifecycle()
     val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
     val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
+    val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
     if (landscape) LandscapeBackground(house.weather)
     BoxWithConstraints(
         Modifier.fillMaxSize().then(if (landscape) Modifier.background(Hz.ground.copy(alpha = 0.35f)) else Modifier.background(Hz.ground)).drawBehind {
@@ -88,7 +89,8 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                 { m -> Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, m) { f -> NetworkCard(house, f, Modifier.fillMaxWidth().height(150.dp)) } },
             ) + listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Travel) }, m) { f -> TravelCard(travel, f, Modifier.fillMaxWidth()) } }) + (if (flights.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Flights) }, m) { f -> FlightCard(flights, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (hockey.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Hockey) }, m) { f -> HockeyCard(hockey, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
-                (if (shop.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Shopping) }, m) { f -> ShoppingCard(shop, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>())
+                (if (shop.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Shopping) }, m) { f -> ShoppingCard(shop, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
+                (if (bdays.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Birthdays) }, m) { f -> BirthdayCard(bdays, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>())
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { cards.forEach { it(Modifier.weight(1f)) } }
             else cards.forEach { it(Modifier.fillMaxWidth()) }
             Text("aktualisiert ${Fmt.time(house.updatedAt)}", fontSize = 11.sp, color = Hz.faint)
