@@ -44,6 +44,7 @@ object Settings {
         notifyHost = p.getString("notifyHost", "")!!
         notifyTvName = p.getString("notifyTvName", "")!!
         notifyDeviceId = p.getString("notifyDeviceId", "")!!
+        notifyTvs = p.getString("notifyTvs", "")!!.split(',').filter { it.isNotBlank() }
         forwardEnabled = p.getBoolean("forwardEnabled", false)
         forwardPrivate = p.getBoolean("forwardPrivate", false)
         forwardApps = p.getStringSet("forwardApps", emptySet())!!.toSet()
@@ -94,6 +95,8 @@ object Settings {
     var notifyHost by pref("notifyHost", "")
     var notifyTvName by pref("notifyTvName", "")
     var notifyDeviceId by pref("notifyDeviceId", "")
+    /** Phone: paired TVs as "id|name|address" (id empty for TVs paired before v0.20.0). */
+    var notifyTvs by prefList("notifyTvs")
     var forwardEnabled by prefB("forwardEnabled", false)
     var forwardPrivate by prefB("forwardPrivate", false)
     var forwardApps by prefSet("forwardApps")

@@ -10,6 +10,14 @@ import android.os.Process
 import android.provider.Settings as AndroidSettings
 
 object Device {
+    private var appCtx: Context? = null
+    fun init(ctx: Context) { appCtx = ctx.applicationContext }
+
+    /** The name the user gave this device (Google TV: Einstellungen → System → Info → Gerätename), else the model. */
+    fun name(ctx: Context? = appCtx): String = runCatching {
+        ctx?.let { AndroidSettings.Global.getString(it.contentResolver, AndroidSettings.Global.DEVICE_NAME) }
+    }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.replace(Regex("[\\s|,]+"), " ")?.take(40) ?: android.os.Build.MODEL
+
     fun isTv(ctx: Context): Boolean =
         (ctx.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)

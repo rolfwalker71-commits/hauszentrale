@@ -1,5 +1,7 @@
 package ch.rolfwalker.hauszentrale.sync
 
+import ch.rolfwalker.hauszentrale.system.Device
+
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -75,7 +77,7 @@ object Transfer {
     fun preview(pairNotify: Boolean = false): List<String> = describe(payload(pairNotify))
 
     private fun payload(pairNotify: Boolean = false): JsonObject = buildJsonObject {
-        if (pairNotify) put("notify", Notify.pairingBlock(Build.MODEL))
+        if (pairNotify) put("notify", Notify.pairingBlock(Device.name()))
         put("settings", buildJsonObject {
             put("proxmoxUrl", Settings.proxmoxUrl); put("proxmoxTokenId", Settings.proxmoxTokenId); Settings.proxmoxFingerprint?.let { put("proxmoxFingerprint", it) }
             put("synologyUrl", Settings.synologyUrl); put("synologyUser", Settings.synologyUser); Settings.synologyFingerprint?.let { put("synologyFingerprint", it) }
@@ -168,7 +170,7 @@ object Transfer {
                     val hello = r.readLine()?.split(' ', limit = 3) ?: error("Verbindung abgebrochen")
                     if (hello.size < 2 || hello[0] != "HZ1") error("Unbekannte Gegenstelle")
                     val from = hello.getOrNull(2)?.take(40) ?: "Handy"
-                    val kp = keyPair(); w.println("HZ1 ${pub(kp)} ${Build.MODEL}")
+                    val kp = keyPair(); w.println("HZ1 ${pub(kp)} ${Device.name()}")
                     val ch = channel(kp, hello[1])
                     onEvent(RxEvent.Code(from, ch.code))
                     val line = r.readLine() ?: error("Auf dem Handy abgebrochen")
@@ -179,6 +181,8 @@ object Transfer {
                     val ok = confirm(p)
                     if (ok) apply(p)
                     w.println(if (ok) "OK" else "NO")
+                    // second line, read by phones from v0.20.0 on: who this TV is, so a phone can keep several TVs apart
+                    if (ok) w.println("TV ${Notify.ownId()} ${Device.name()}")
                 }
             } catch (e: Exception) {
                 if (!srv.isClosed) onEvent(RxEvent.Failed(e.message ?: "Fehlgeschlagen"))
@@ -192,7 +196,7 @@ object Transfer {
 
         private fun register(port: Int) {
             val nsd = ctx.getSystemService(Context.NSD_SERVICE) as NsdManager
-            val info = NsdServiceInfo().apply { serviceName = "Hauszentrale ${Build.MODEL}"; serviceType = SERVICE; this.port = port }
+            val info = NsdServiceInfo().apply { serviceName = "Hauszentrale ${Device.name()}"; serviceType = SERVICE; this.port = port }
             val l = object : NsdManager.RegistrationListener {
                 override fun onServiceRegistered(i: NsdServiceInfo) {}
                 override fun onRegistrationFailed(i: NsdServiceInfo, e: Int) {}
@@ -220,7 +224,11 @@ object Transfer {
                 w.println("DATA " + seal(ch, payload(pairNotify).toString().toByteArray(Charsets.UTF_8)))
                 sock.soTimeout = 180_000
                 (r.readLine() == "OK").also { ok ->
-                    if (ok && pairNotify) { Settings.notifyHost = sock.inetAddress.hostAddress ?: ""; Settings.notifyTvName = peer }
+                    if (ok && pairNotify) {
+                        sock.soTimeout = 3_000
+                        val tv = runCatching { r.readLine() }.getOrNull()?.split(' ', limit = 3)?.takeIf { it.size >= 2 && it[0] == "TV" }
+                        Notify.rememberTv(tv?.get(1).orEmpty(), tv?.getOrNull(2) ?: peer, sock.inetAddress.hostAddress ?: "")
+                    }
                 }
             }
         }
@@ -231,7 +239,7 @@ object Transfer {
             suspend fun connect(host: String, port: Int): Sender = withContext(Dispatchers.IO) {
                 val s = Socket(); s.connect(InetSocketAddress(host, port), 8000); s.soTimeout = 20_000
                 val r = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8)); val w = PrintWriter(s.getOutputStream(), true)
-                val kp = keyPair(); w.println("HZ1 ${pub(kp)} ${Build.MODEL}")
+                val kp = keyPair(); w.println("HZ1 ${pub(kp)} ${Device.name()}")
                 val hello = r.readLine()?.split(' ', limit = 3) ?: run { s.close(); error("Keine Antwort") }
                 if (hello.size < 2 || hello[0] != "HZ1") { s.close(); error("Unbekannte Gegenstelle") }
                 Sender(s, r, w, channel(kp, hello[1]), hello.getOrNull(2) ?: host)

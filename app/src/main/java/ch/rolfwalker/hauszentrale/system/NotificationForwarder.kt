@@ -14,7 +14,7 @@ class NotificationForwarder : NotificationListenerService() {
     private val recent = LinkedHashMap<String, Long>()
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (!Settings.forwardEnabled || Settings.notifyHost.isBlank() && Settings.notifyDeviceId.isBlank()) return
+        if (!Settings.forwardEnabled || Notify.tvs().isEmpty()) return
         if (sbn.packageName == packageName || sbn.packageName !in Settings.forwardApps) return
         val n = sbn.notification
         if (sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return

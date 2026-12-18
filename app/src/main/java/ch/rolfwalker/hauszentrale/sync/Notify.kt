@@ -47,6 +47,8 @@ object Notify {
         Secrets.set(KEY, Base64.getEncoder().encodeToString(k)); return k
     }
 
+    fun ownId(): String = deviceId()
+
     private fun deviceId(): String = Settings.notifyDeviceId.ifBlank { UUID.randomUUID().toString().also { Settings.notifyDeviceId = it } }
 
     /** Block for the transfer payload. */
@@ -54,9 +56,31 @@ object Notify {
         put("id", deviceId()); put("name", name.take(40)); put("key", Base64.getEncoder().encodeToString(ownKey()))
     }
 
-    /** Sends one notification; returns at once (network on a background thread). */
+    data class Tv(val id: String, val name: String, val host: String)
+
+    /** Phone: the paired TVs (the single TV of older versions included). */
+    fun tvs(): List<Tv> {
+        val list = Settings.notifyTvs.mapNotNull { e -> e.split('|').takeIf { it.size == 3 }?.let { Tv(it[0], it[1], it[2]) } }
+        if (list.isEmpty() && Settings.notifyHost.isNotBlank()) return listOf(Tv("", Settings.notifyTvName.ifBlank { Settings.notifyHost }, Settings.notifyHost))
+        return list
+    }
+
+    private fun saveTvs(list: List<Tv>) {
+        Settings.notifyTvs = list.map { "${it.id}|${it.name.replace(Regex("[|,]"), " ")}|${it.host}" }
+        Settings.notifyHost = list.lastOrNull()?.host.orEmpty(); Settings.notifyTvName = list.lastOrNull()?.name.orEmpty()
+    }
+
+    /** Phone: after a pairing transfer; the same TV (by id, else by address) is replaced, not added twice. */
+    fun rememberTv(id: String, name: String, host: String) {
+        if (host.isBlank()) return
+        saveTvs(tvs().filterNot { (id.isNotBlank() && it.id == id) || it.host == host || (it.id.isBlank() && it.name == name) } + Tv(id, name, host))
+    }
+
+    fun forgetTv(tv: Tv) = saveTvs(tvs().filterNot { it == tv })
+
+    /** Sends one notification to every paired TV, plus a broadcast in case an address changed; returns at once. */
     fun send(ctx: Context, app: String, title: String, text: String) {
-        val host = Settings.notifyHost
+        val hosts = tvs().map { it.host }.distinct()
         io.execute {
             runCatching {
                 val body = buildJsonObject {
@@ -68,7 +92,7 @@ object Notify {
                 val data = "HZN1 ${deviceId()} ${Base64.getEncoder().encodeToString(iv + sealed)}".toByteArray(Charsets.UTF_8)
                 DatagramSocket().use { s ->
                     s.broadcast = true
-                    if (host.isNotBlank()) runCatching { s.send(DatagramPacket(data, data.size, InetAddress.getByName(host), PORT)) }
+                    hosts.forEach { h -> runCatching { s.send(DatagramPacket(data, data.size, InetAddress.getByName(h), PORT)) } }
                     runCatching { s.send(DatagramPacket(data, data.size, broadcast(ctx), PORT)) }
                 }
             }

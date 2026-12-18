@@ -11,6 +11,7 @@ import ch.rolfwalker.hauszentrale.system.MonitorService
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        Device.init(this)
         Settings.init(this)
         Secrets.init(this)
         Alerts.init(this)

@@ -431,6 +431,8 @@ private fun NotifyTvSettings() {
                 ActionButton("Entkoppeln", { ch.rolfwalker.hauszentrale.sync.Notify.unpair(d.id); devices = ch.rolfwalker.hauszentrale.sync.Notify.devices() })
             }
         }
+        if (devices.size > 1) Text("Jedes Handy erscheint mit seinem Namen unten auf der Meldung.", fontSize = 10.5.sp, color = Hz.muted)
+        Text("Diese Box heisst «${ch.rolfwalker.hauszentrale.system.Device.name()}». Bei mehreren Boxen lohnt sich ein eigener Name (Google-TV-Einstellungen → System → Info → Gerätename), so siehst du auf dem Handy, welche Box gekoppelt ist.", fontSize = 10.5.sp, color = Hz.muted)
     }
 }
 
@@ -441,12 +443,23 @@ private fun NotifyPhoneSettings() {
     LifecycleResumeEffect(Unit) { granted = ch.rolfwalker.hauszentrale.system.NotificationForwarder.granted(ctx); onPauseOrDispose {} }
     var pick by remember { mutableStateOf(false) }
     Group("Benachrichtigungen an Fernseher") {
-        val paired = Settings.notifyHost.isNotBlank()
+        var tvs by remember { mutableStateOf(ch.rolfwalker.hauszentrale.sync.Notify.tvs()) }
+        LifecycleResumeEffect(Unit) { tvs = ch.rolfwalker.hauszentrale.sync.Notify.tvs(); onPauseOrDispose {} }
+        val paired = tvs.isNotEmpty()
         Text(
-            if (paired) "Gekoppelt mit ${Settings.notifyTvName.ifBlank { Settings.notifyHost }}. Gesendet wird nur im Heimnetz, verschlüsselt."
-            else "Noch nicht gekoppelt: oben «An Fernseher senden» ausführen, das koppelt dieses Handy mit dem Fernseher.",
+            if (paired) "Meldungen gehen an jeden gekoppelten Fernseher, nur im Heimnetz und verschlüsselt. Weitere Fernseher: dort «Empfangen» öffnen und hier «An Fernseher senden» mit «Benachrichtigungen koppeln»."
+            else "Noch nicht gekoppelt: oben «An Fernseher senden» ausführen, das koppelt dieses Handy mit dem Fernseher. Für mehrere Fernseher mit jedem einzeln.",
             fontSize = 10.5.sp, color = Hz.muted,
         )
+        tvs.forEach { tv ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(tv.name, fontSize = 13.sp, color = Hz.text)
+                    Text(tv.host, fontSize = 10.5.sp, color = Hz.muted)
+                }
+                ActionButton("Entfernen", { ch.rolfwalker.hauszentrale.sync.Notify.forgetTv(tv); tvs = ch.rolfwalker.hauszentrale.sync.Notify.tvs() })
+            }
+        }
         if (!granted) {
             Text("Dafür braucht die App den Zugriff auf Benachrichtigungen. Sie liest nur die Apps, die du unten wählst.", fontSize = 10.5.sp, color = Hz.muted)
             ActionButton("Zugriff erlauben", { runCatching { ctx.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } }, primary = true)
