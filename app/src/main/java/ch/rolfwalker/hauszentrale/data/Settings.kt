@@ -128,6 +128,10 @@ object Settings {
     var flightPrivate by prefB("flightPrivate", false)
     /** ICAO callsigns (RGA8, SWR38): a note on the TV as soon as one is in the air, anywhere. */
     var flightFavorites by prefList("flightFavorites")
+    /** Air traffic control radio in the flight view: stream address entered by the user (e.g. a LiveATC feed). */
+    var atcUrl by pref("atcUrl", "")
+    /** The radio starts by itself when the flight view opens. */
+    var atcAuto by prefB("atcAuto", true)
 
     /** Public transport: stations for the departure boards (transport.opendata.ch names, e.g. «Altdorf UR»). */
     /** Stations are kept with ";" between them: names like "Altdorf UR, hl. Kreuz/Spital" contain commas. */

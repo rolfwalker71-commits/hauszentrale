@@ -299,6 +299,12 @@ fun SkyPlanes(state: FlightState, modifier: Modifier = Modifier) {
 @Composable
 fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
     DisposableEffect(Unit) { Flights.acquireLive(); onDispose { Flights.releaseLive() } }
+    val atcUrl = ch.rolfwalker.hauszentrale.data.Settings.atcUrl
+    DisposableEffect(atcUrl) {
+        if (atcUrl.isNotBlank() && ch.rolfwalker.hauszentrale.data.Settings.atcAuto) ch.rolfwalker.hauszentrale.home.AtcRadio.start(atcUrl)
+        onDispose { ch.rolfwalker.hauszentrale.home.AtcRadio.stop() }
+    }
+    val radio by ch.rolfwalker.hauszentrale.home.AtcRadio.state.collectAsStateWithLifecycle()
     val st by Flights.state.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<String?>(null) }
     var mapMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
@@ -315,6 +321,15 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted, modifier = Modifier.weight(1f))
+            if (atcUrl.isNotBlank()) {
+                val ph = radio.phase
+                if (ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.ERROR) Text(radio.error ?: "", fontSize = 11.sp, color = Hz.warnText)
+                ActionButton(
+                    when (ph) { ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.PLAYING -> "Funk aus"; ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.LOADING -> "Funk lädt …"; else -> "Funk an" },
+                    { if (ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.OFF || ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.ERROR) ch.rolfwalker.hauszentrale.home.AtcRadio.start(atcUrl) else ch.rolfwalker.hauszentrale.home.AtcRadio.stop() },
+                    primary = ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.PLAYING,
+                )
+            }
             ActionButton("Karte", { mapMode = true }, primary = mapMode)
             ActionButton("Radar", { mapMode = false }, primary = !mapMode)
             if (mapMode) ActionButton(if (zoom > 1f) "Ganzes Gebiet" else "Näher", { zoom = if (zoom > 1f) 1f else 2.5f })

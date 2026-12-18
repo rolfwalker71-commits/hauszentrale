@@ -427,6 +427,12 @@ private fun FlightSettings(tv: Boolean) {
             Toggle("Jeden Überflug einblenden", "Flugzeuge näher als 2,5 km (1,6 mi) und tiefer als 6000 m (19’700 ft)", Settings.flightOverhead) { Settings.flightOverhead = it }
             Text("Die Einblendungen brauchen im Überflug-Server den Modus «laufend». Im Modus «bei Bedarf» holt er nur, solange eine Ansicht offen ist.", fontSize = 10.5.sp, color = Hz.muted)
         }
+        Text("Flugfunk", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+        Text("Adresse eines Audio-Streams (MP3 oder Playlist .pls/.m3u), z. B. ein LiveATC-Feed für den privaten Gebrauch. Läuft nur in der Flug-Ansicht, «Funk aus» unterbricht ihn.", fontSize = 10.5.sp, color = Hz.muted)
+        var atc by remember { mutableStateOf(Settings.atcUrl) }
+        Field("Stream-Adresse", atc, { atc = it }, placeholder = "http://…")
+        ActionButton("Speichern", { Settings.atcUrl = atc.trim(); atc = Settings.atcUrl })
+        Toggle("Funk automatisch starten", "Beim Öffnen der Flug-Ansicht", Settings.atcAuto) { Settings.atcAuto = it }
     }
 }
 
