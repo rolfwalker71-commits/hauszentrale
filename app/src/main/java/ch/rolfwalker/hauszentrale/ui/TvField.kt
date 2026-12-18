@@ -1,6 +1,7 @@
 package ch.rolfwalker.hauszentrale.ui
 
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.foundation.border
@@ -44,6 +45,7 @@ import ch.rolfwalker.hauszentrale.ui.theme.Hz
  * Text field. On a TV the arrow keys only pass over it: the keyboard opens when OK is pressed on the field,
  * and «Fertig» or Back on the keyboard returns to moving between fields. Elsewhere a normal field.
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HzField(
     label: String, value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier.fillMaxWidth(),
@@ -68,6 +70,15 @@ fun HzField(
     val focus = LocalFocusManager.current
     fun stop() { editing = false; keyboard?.hide(); runCatching { box.requestFocus() } }
     LaunchedEffect(editing) { if (editing) { runCatching { field.requestFocus() }; keyboard?.show() } }
+    // The TV keyboard swallows Back itself and only hides: notice that, or the field stays in edit mode and the
+    // arrow keys never reach the buttons below it.
+    val imeVisible = androidx.compose.foundation.layout.WindowInsets.isImeVisible
+    var imeSeen by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible, editing) {
+        if (!editing) { imeSeen = false; return@LaunchedEffect }
+        if (imeVisible) imeSeen = true
+        else if (imeSeen) { kotlinx.coroutines.delay(150); stop() }   // restarts (and cancels) if the keyboard comes back
+    }
     Box(
         modifier
             .focusRequester(box)
@@ -101,7 +112,8 @@ fun HzField(
             trailingIcon = if (boxFocused && !editing) { { Text("OK = bearbeiten", color = Hz.muted, modifier = Modifier.padding(end = 12.dp)) } } else null,
             visualTransformation = visual,
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { stop() }),
+            // «Fertig» goes straight on to what follows (usually the save button)
+            keyboardActions = KeyboardActions(onDone = { stop(); focus.moveFocus(FocusDirection.Down) }),
             colors = colors,
         )
     }
