@@ -71,9 +71,9 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
     Page("Einstellungen", onBack, tv) {
         Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Group("Zugangsdaten übertragen") {
-                Text(if (tv) "Am Handy eintippen statt mit der Fernbedienung: Die Verbindungen vom Handy übernehmen, verschlüsselt im WLAN, mit Prüfcode." else "Die hier eingetragenen Verbindungen verschlüsselt an die Hauszentrale auf dem Fernseher senden.", fontSize = 10.5.sp, color = Hz.muted)
+                Text(if (tv) "Am Handy eintippen statt mit der Fernbedienung: Die Verbindungen vom Handy oder von einer eingerichteten Box übernehmen, verschlüsselt im WLAN, mit Prüfcode. «An andere Box senden» gibt alles an weitere Boxen weiter, auch Anzeige, Einblendungen, Lieblings-Apps und gekoppelte Handys." else "Die hier eingetragenen Verbindungen verschlüsselt an die Hauszentrale auf dem Fernseher senden.", fontSize = 10.5.sp, color = Hz.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (tv) { ActionButton("Vom Handy übernehmen", { transfer = true }, primary = true); ActionButton("An anderes Gerät senden", { transfer = false }) }
+                    if (tv) { ActionButton("Übernehmen", { transfer = true }, primary = true); ActionButton("An andere Box senden", { transfer = false }) }
                     else { ActionButton("An Fernseher senden", { transfer = false }, primary = true); ActionButton("Empfangen", { transfer = true }) }
                 }
             }
@@ -83,6 +83,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             EufySettings()
             WeatherSettings()
             FlightSettings(tv)
+            TravelSettings(tv)
 
             Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten rechts, verschwindet nach 12 Sekunden", Settings.overlay) { Settings.overlay = it }
@@ -265,6 +266,60 @@ private fun SynologySettings() {
 }
 
 @Composable
+private fun TravelSettings(tv: Boolean) {
+    val scope = rememberCoroutineScope()
+    var stations by remember { mutableStateOf(Settings.travelStations.joinToString(", ")) }
+    var walk by remember { mutableStateOf(Settings.travelMinutes.takeIf { it > 0 }?.toString().orEmpty()) }
+    var plz by remember { mutableStateOf(Settings.warnPlz) }
+    var watch by remember { mutableStateOf(Settings.trafficWatch.ifEmpty { Settings.DEFAULT_TRAFFIC_WATCH.split(',') }.joinToString(", ")) }
+    var key by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+    var level by remember { mutableStateOf(Settings.warnOverlayLevel) }
+    var gotthard by remember { mutableStateOf(Settings.gotthardAlertMin) }
+
+    Group("Unterwegs (ÖV, Gotthard, Warnungen)") {
+        Text("Abfahrten, Verkehr am Gotthard und auf den Pässen, Unwetterwarnungen von MeteoSchweiz.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Haltestellen (mit Komma, höchstens 3)", stations, { stations = it }, placeholder = "Altdorf UR, Flüelen")
+        Field("Minuten zu Fuss bis zur Haltestelle", walk, { walk = it.filter { c -> c.isDigit() }.take(2) }, placeholder = "0")
+        Field("Postleitzahl für Warnungen", plz, { plz = it.filter { c -> c.isDigit() }.take(4) }, placeholder = "6460")
+        Text("Verkehrsmeldungen kommen vom Bundesamt für Strassen über opentransportdata.swiss. Dafür braucht es einen Gratis-Schlüssel: dort registrieren, im API-Manager ein Abo für «Verkehrsmeldungen» lösen und den Schlüssel hier eintragen.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Schlüssel opentransportdata.swiss", key, { key = it }, secret = true, placeholder = if (Secrets.has(Secrets.TRAFFIC_TOKEN)) "gespeichert (leer lassen = behalten)" else null)
+        Field("Meldungen mit diesen Wörtern", watch, { watch = it })
+        ActionButton("Speichern und testen", {
+            Settings.travelStations = stations.split(',').map { it.trim() }.filter { it.isNotBlank() }.take(3)
+            Settings.travelMinutes = walk.toIntOrNull() ?: 0
+            if (plz.length == 4) Settings.warnPlz = plz
+            Settings.trafficWatch = watch.split(',').map { it.trim() }.filter { it.isNotBlank() }
+            if (key.isNotBlank()) { Secrets.set(Secrets.TRAFFIC_TOKEN, key.trim()); key = "" }
+            ch.rolfwalker.hauszentrale.home.Travel.restart()
+            scope.launch {
+                test = Test.Running
+                val travel = ch.rolfwalker.hauszentrale.home.Travel
+                travel.refreshBoards(); travel.refreshWarnings()
+                val st = travel.state.value
+                val parts = buildList {
+                    st.boards.forEach { b -> add(b.error?.let { "${b.station}: $it" } ?: "${b.station}: ${b.departures.size} Abfahrten") }
+                    add(st.warningsError?.let { "Warnungen: $it" } ?: "Warnungen ${Settings.warnPlz}: ${st.warnings.count { it.level >= 2 }}")
+                }
+                val traffic = if (Secrets.has(Secrets.TRAFFIC_TOKEN)) runCatching { travel.testTraffic() }.getOrElse { "Verkehr: " + (it.message ?: "Fehler") } else "Verkehr: kein Schlüssel"
+                if (Secrets.has(Secrets.TRAFFIC_TOKEN)) travel.refreshTraffic()
+                val all = parts + traffic
+                test = if (all.any { it.contains("antwortet") || it.contains("nicht angenommen") || it.contains("Fehler") }) Test.Fail(all.joinToString(" · ")) else Test.Ok(all.joinToString(" · "))
+            }
+        }, primary = true)
+        TestResult(test) {}
+        if (tv) {
+            ActionButton("Wetterwarnung einblenden: " + if (level >= 6) "nie" else "ab Stufe $level", {
+                level = if (level >= 6) 2 else level + 1; Settings.warnOverlayLevel = level
+            })
+            ActionButton("Gotthard-Stau einblenden: " + if (gotthard <= 0) "nie" else "ab ${gotthard} min", {
+                gotthard = when (gotthard) { 0 -> 15; 15 -> 30; 30 -> 45; 45 -> 60; 60 -> 90; else -> 0 }; Settings.gotthardAlertMin = gotthard
+            })
+        }
+    }
+}
+
+@Composable
 private fun FlightSettings(tv: Boolean) {
     val scope = rememberCoroutineScope()
     var url by remember { mutableStateOf(Settings.flightServer) }
@@ -424,7 +479,7 @@ private fun NotifyTvSettings() {
     var devices by remember { mutableStateOf(ch.rolfwalker.hauszentrale.sync.Notify.devices()) }
     Group("Benachrichtigungen vom Handy") {
         Toggle("Anzeigen", "Mitteilungen gekoppelter Handys erscheinen unten rechts, auch über Filmen", Settings.notifyShow) { Settings.notifyShow = it }
-        if (devices.isEmpty()) Text("Noch kein Handy gekoppelt. Auf dem Handy: Einstellungen → «An Fernseher senden», hier «Vom Handy übernehmen». Danach auf dem Handy die Apps wählen.", fontSize = 10.5.sp, color = Hz.muted)
+        if (devices.isEmpty()) Text("Noch kein Handy gekoppelt. Auf dem Handy: Einstellungen → «An Fernseher senden», hier «Übernehmen». Danach auf dem Handy die Apps wählen.", fontSize = 10.5.sp, color = Hz.muted)
         devices.forEach { d ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(d.name, fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f))

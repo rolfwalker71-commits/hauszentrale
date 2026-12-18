@@ -55,6 +55,12 @@ object Settings {
         flightPrivate = p.getBoolean("flightPrivate", false)
         flightFavorites = p.getString("flightFavorites", "")!!.split(',').filter { it.isNotBlank() }
         expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
+        travelStations = p.getString("travelStations", "Altdorf UR")!!.split(',').filter { it.isNotBlank() }
+        travelMinutes = p.getInt("travelMinutes", 0)
+        warnPlz = p.getString("warnPlz", "6460")!!
+        warnOverlayLevel = p.getInt("warnOverlayLevel", 3)
+        trafficWatch = p.getString("trafficWatch", DEFAULT_TRAFFIC_WATCH)!!.split(',').map { it.trim() }.filter { it.isNotBlank() }
+        gotthardAlertMin = p.getInt("gotthardAlertMin", 30)
     }
 
     var proxmoxUrl by pref("proxmoxUrl", "")
@@ -113,6 +119,21 @@ object Settings {
     var flightPrivate by prefB("flightPrivate", false)
     /** ICAO callsigns (RGA8, SWR38): a note on the TV as soon as one is in the air, anywhere. */
     var flightFavorites by prefList("flightFavorites")
+
+    /** Public transport: stations for the departure boards (transport.opendata.ch names, e.g. «Altdorf UR»). */
+    var travelStations by prefList("travelStations")
+    /** Minutes to walk to the station: departures sooner than that are greyed out. */
+    var travelMinutes by prefI("travelMinutes", 0)
+    /** MeteoSwiss warnings for this postcode (4 digits). */
+    var warnPlz by pref("warnPlz", "6460")
+    /** TV: warnings from this level on appear over running apps (2–5; 6 = never). */
+    var warnOverlayLevel by prefI("warnOverlayLevel", 3)
+    /** Traffic messages (opentransportdata.swiss) containing one of these words are shown; key in [Secrets]. */
+    var trafficWatch by prefList("trafficWatch")
+    /** TV: note when the delay at the Gotthard reaches this many minutes (0 = never). */
+    var gotthardAlertMin by prefI("gotthardAlertMin", 30)
+
+    const val DEFAULT_TRAFFIC_WATCH = "Gotthard,Göschenen,Erstfeld,Amsteg,Wassen,Seelisberg,Flüelen,Altdorf,Klausen,Susten,Furka,Oberalp,Uri"
 
     /** Guests (`node/vmid`) seen running; a stopped one in this set raises a warning until acknowledged. */
     var expectedRunning by prefSet("expectedRunning")

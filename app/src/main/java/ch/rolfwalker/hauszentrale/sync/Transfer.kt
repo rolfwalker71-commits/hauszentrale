@@ -11,6 +11,7 @@ import ch.rolfwalker.hauszentrale.data.Settings
 import ch.rolfwalker.hauszentrale.home.Eufy
 import ch.rolfwalker.hauszentrale.home.Flights
 import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.home.Travel
 import ch.rolfwalker.hauszentrale.home.Synology
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,8 +56,9 @@ object Transfer {
     private val settingKeys = listOf(
         "proxmoxUrl", "proxmoxTokenId", "proxmoxFingerprint", "synologyUrl", "synologyUser", "synologyFingerprint",
         "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer", "flightFavorites",
+        "travelStations", "travelMinutes", "warnPlz", "trafficWatch",
     )
-    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN)
+    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN)
 
     /** What a payload contains, in words, for the confirmation. */
     fun describe(p: JsonObject): List<String> {
@@ -69,15 +71,57 @@ object Transfer {
             if (str("eufyEmail").isNotBlank()) add("Eufy: ${str("eufyEmail")}" + if (Secrets.EUFY_PASSWORD in k) " mit Passwort" else "")
             if (str("flightServer").isNotBlank()) add("Flüge: ${str("flightServer")}" + (if (Secrets.FLIGHT_TOKEN in k) " mit Schlüssel" else "") + str("flightFavorites").takeIf { it.isNotBlank() }?.let { " · Favoriten $it" }.orEmpty())
             if (str("weatherName").isNotBlank()) add("Wetter: ${str("weatherName")}")
+            if (str("travelStations").isNotBlank() || Secrets.TRAFFIC_TOKEN in k) add("Unterwegs: ${str("travelStations").ifBlank { "keine Haltestelle" }} · Warnungen ${str("warnPlz")}" + if (Secrets.TRAFFIC_TOKEN in k) " · Verkehr mit Schlüssel" else "")
+            p["box"]?.jsonObject?.let { b ->
+                val fav = (b["favorites"] as? JsonPrimitive)?.contentOrNull.orEmpty().split(',').count { it.isNotBlank() }
+                add("Box-Einstellungen: Anzeige, Einblendungen, Flüge" + if (fav > 0) ", $fav Lieblings-Apps" else "")
+                val phones = b["phones"]?.jsonObject.orEmpty().values.mapNotNull { ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.contentOrNull }
+                if (phones.isNotEmpty()) add("Benachrichtigungen dieser Handys anzeigen: " + phones.joinToString(", "))
+            }
             p["notify"]?.jsonObject?.let { n -> add("Benachrichtigungen von ${(n["name"] as? JsonPrimitive)?.contentOrNull ?: "diesem Handy"} anzeigen (koppeln)") }
         }
     }
 
     /** What this device would send. */
-    fun preview(pairNotify: Boolean = false): List<String> = describe(payload(pairNotify))
+    fun preview(pairNotify: Boolean = false, box: Boolean = false): List<String> = describe(payload(pairNotify, box))
 
-    private fun payload(pairNotify: Boolean = false): JsonObject = buildJsonObject {
+    private val boxFlags = listOf(
+        "landscape", "flipClock", "stationClock", "overlay", "notifyShow", "sound", "vibration", "notifications", "homeOverride",
+        "flightSpecial", "flightOverhead", "flightSky", "flightPrivate",
+    )
+
+    /** TV → TV: everything a box shows and how, so a new box is set up once from another. */
+    private fun boxProfile(): JsonObject = buildJsonObject {
+        put("flags", buildJsonObject {
+            put("landscape", Settings.landscape); put("flipClock", Settings.flipClock); put("stationClock", Settings.stationClock)
+            put("overlay", Settings.overlay); put("notifyShow", Settings.notifyShow); put("sound", Settings.sound); put("vibration", Settings.vibration)
+            put("notifications", Settings.notifications); put("homeOverride", Settings.homeOverride)
+            put("flightSpecial", Settings.flightSpecial); put("flightOverhead", Settings.flightOverhead); put("flightSky", Settings.flightSky); put("flightPrivate", Settings.flightPrivate)
+        })
+        put("storageWarnPercent", Settings.storageWarnPercent); put("warnOverlayLevel", Settings.warnOverlayLevel); put("gotthardAlertMin", Settings.gotthardAlertMin)
+        put("favorites", Settings.favorites.joinToString(",")); put("hiddenApps", Settings.hiddenApps.joinToString(","))
+        put("phones", Notify.exportDevices())
+    }
+
+    private fun applyBox(b: JsonObject) {
+        val f = b["flags"]?.jsonObject.orEmpty()
+        fun flag(k: String) = (f[k] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
+        fun int(k: String) = (b[k] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
+        fun str(k: String) = (b[k] as? JsonPrimitive)?.contentOrNull
+        flag("landscape")?.let { Settings.landscape = it }; flag("flipClock")?.let { Settings.flipClock = it }; flag("stationClock")?.let { Settings.stationClock = it }
+        flag("overlay")?.let { Settings.overlay = it }; flag("notifyShow")?.let { Settings.notifyShow = it }; flag("sound")?.let { Settings.sound = it }
+        flag("vibration")?.let { Settings.vibration = it }; flag("notifications")?.let { Settings.notifications = it }; flag("homeOverride")?.let { Settings.homeOverride = it }
+        flag("flightSpecial")?.let { Settings.flightSpecial = it }; flag("flightOverhead")?.let { Settings.flightOverhead = it }
+        flag("flightSky")?.let { Settings.flightSky = it }; flag("flightPrivate")?.let { Settings.flightPrivate = it }
+        int("storageWarnPercent")?.let { Settings.storageWarnPercent = it }; int("warnOverlayLevel")?.let { Settings.warnOverlayLevel = it }; int("gotthardAlertMin")?.let { Settings.gotthardAlertMin = it }
+        str("favorites")?.takeIf { it.isNotBlank() }?.let { Settings.favorites = it.split(',').filter { s -> s.isNotBlank() } }
+        str("hiddenApps")?.let { Settings.hiddenApps = it.split(',').filter { s -> s.isNotBlank() }.toSet() }
+        b["phones"]?.jsonObject?.let { Notify.importDevices(it) }
+    }
+
+    private fun payload(pairNotify: Boolean = false, box: Boolean = false): JsonObject = buildJsonObject {
         if (pairNotify) put("notify", Notify.pairingBlock(Device.name()))
+        if (box) put("box", boxProfile())
         put("settings", buildJsonObject {
             put("proxmoxUrl", Settings.proxmoxUrl); put("proxmoxTokenId", Settings.proxmoxTokenId); Settings.proxmoxFingerprint?.let { put("proxmoxFingerprint", it) }
             put("synologyUrl", Settings.synologyUrl); put("synologyUser", Settings.synologyUser); Settings.synologyFingerprint?.let { put("synologyFingerprint", it) }
@@ -85,6 +129,8 @@ object Transfer {
             put("eufyEmail", Settings.eufyEmail)
             put("flightServer", Settings.flightServer)
             put("flightFavorites", Settings.flightFavorites.joinToString(","))
+            put("travelStations", Settings.travelStations.joinToString(",")); put("travelMinutes", Settings.travelMinutes.toString())
+            put("warnPlz", Settings.warnPlz); put("trafficWatch", Settings.trafficWatch.joinToString(","))
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
         put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
@@ -105,11 +151,16 @@ object Transfer {
         str("eufyEmail")?.takeIf { it.isNotBlank() }?.let { Settings.eufyEmail = it }
         str("flightServer")?.takeIf { it.isNotBlank() }?.let { Settings.flightServer = it }
         str("flightFavorites")?.let { f -> Settings.flightFavorites = (Settings.flightFavorites + f.split(',').filter { it.isNotBlank() }).distinct() }
+        str("travelStations")?.takeIf { it.isNotBlank() }?.let { Settings.travelStations = it.split(',').filter { s -> s.isNotBlank() } }
+        str("travelMinutes")?.toIntOrNull()?.let { Settings.travelMinutes = it }
+        str("warnPlz")?.takeIf { it.length == 4 }?.let { Settings.warnPlz = it }
+        str("trafficWatch")?.takeIf { it.isNotBlank() }?.let { Settings.trafficWatch = it.split(',').filter { s -> s.isNotBlank() } }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }
         p["notify"]?.jsonObject?.let { Notify.pair(it) }
+        p["box"]?.jsonObject?.let { applyBox(it) }
         p["secrets"]?.jsonObject?.forEach { (id, v) -> if (id in secretIds) (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { Secrets.set(id, it) } }
-        Synology.logout(); Eufy.forget(); Flights.restart()
+        Synology.logout(); Eufy.forget(); Flights.restart(); Travel.restart()
         HouseMonitor.refreshNow(weatherToo = true); HouseMonitor.refreshNetwork(); HouseMonitor.refreshRobot()
     }
 
@@ -218,10 +269,10 @@ object Transfer {
     class Sender private constructor(private val sock: Socket, private val r: BufferedReader, private val w: PrintWriter, private val ch: Channel, val peer: String) {
         val code get() = ch.code
 
-        suspend fun send(go: Boolean, pairNotify: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+        suspend fun send(go: Boolean, pairNotify: Boolean = false, box: Boolean = false): Boolean = withContext(Dispatchers.IO) {
             sock.use {
                 if (!go) { w.println("CANCEL"); return@withContext false }
-                w.println("DATA " + seal(ch, payload(pairNotify).toString().toByteArray(Charsets.UTF_8)))
+                w.println("DATA " + seal(ch, payload(pairNotify, box).toString().toByteArray(Charsets.UTF_8)))
                 sock.soTimeout = 180_000
                 (r.readLine() == "OK").also { ok ->
                     if (ok && pairNotify) {

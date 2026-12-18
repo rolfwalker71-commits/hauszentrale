@@ -86,5 +86,9 @@ object Fmt {
         if (v >= 10) f.maximumFractionDigits = 0
         return "${f.format(v)} km (${f.format(v / 1.609344)} mi)"
     }
+    /** 45 → "45 min", 75 → "1 h 15 min". */
+    fun minutes(m: Int) = if (m < 60) "$m min" else "${m / 60} h" + (if (m % 60 != 0) " ${m % 60} min" else "")
+    fun clock(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
+    fun dayClock(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"))
     fun speed(kmh: Double) = "${chNum.format(Math.round(kmh))} km/h (${chNum.format(Math.round(kmh / 1.609344))} mph)"
 }

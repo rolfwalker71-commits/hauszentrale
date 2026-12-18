@@ -29,6 +29,7 @@ class MonitorService : Service() {
         ServiceCompat.startForeground(this, 1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         HouseMonitor.acquire()
         ch.rolfwalker.hauszentrale.home.Flights.acquire()
+        ch.rolfwalker.hauszentrale.home.Travel.acquire()
         if (Device.isTv(this)) ch.rolfwalker.hauszentrale.sync.Notify.listen(this)
     }
 
@@ -37,6 +38,7 @@ class MonitorService : Service() {
     override fun onDestroy() {
         HouseMonitor.release()
         ch.rolfwalker.hauszentrale.home.Flights.release()
+        ch.rolfwalker.hauszentrale.home.Travel.release()
         super.onDestroy()
     }
 

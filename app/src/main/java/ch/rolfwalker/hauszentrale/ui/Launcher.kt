@@ -73,6 +73,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
 
     val landscape = ch.rolfwalker.hauszentrale.data.Settings.landscape
     val flights by ch.rolfwalker.hauszentrale.home.Flights.state.collectAsStateWithLifecycle()
+    val travel by ch.rolfwalker.hauszentrale.home.Travel.state.collectAsStateWithLifecycle()
     Box(
         Modifier.fillMaxSize().background(Hz.ground).drawBehind {
             val w = size.width; val h = size.height
@@ -96,6 +97,14 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Spacer(Modifier.width(7.dp))
                 Text("Hauszentrale", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text.copy(alpha = 0.85f))
                 Spacer(Modifier.weight(1f))
+                if (travel.activeWarnings.isNotEmpty()) {
+                    Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { WarnPill(travel) }
+                    Spacer(Modifier.width(10.dp))
+                }
+                if (ch.rolfwalker.hauszentrale.data.Settings.travelStations.isNotEmpty() || travel.trafficConfigured) {
+                    Focusable({ nav(Screen.Travel) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { TravelPill(travel) }
+                    Spacer(Modifier.width(10.dp))
+                }
                 if (flights.configured) {
                     Focusable({ nav(Screen.Flights) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { FlightPill(flights) }
                     Spacer(Modifier.width(10.dp))

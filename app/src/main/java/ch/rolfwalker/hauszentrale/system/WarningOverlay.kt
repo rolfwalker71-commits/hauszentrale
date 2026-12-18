@@ -44,6 +44,30 @@ object WarningOverlay {
         place(ctx, 9_000) { build(ctx, app.uppercase(), now, title.ifBlank { app }, text, "vom $from", Color.rgb(90, 160, 255), Color.rgb(160, 200, 255), 9_000) }
     }
 
+    /** A MeteoSwiss warning: colour by level (yellow 2, orange 3, red 4–5), 15 seconds. */
+    fun weather(ctx: Context, w: ch.rolfwalker.hauszentrale.home.WeatherWarning, plz: String) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val f = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
+        fun t(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(f)
+        val span = "Gültig " + t(w.from) + (w.to?.let { " bis " + t(it) } ?: "")
+        val detail = listOf(span, w.text.lineSequence().map { it.trim().removePrefix("- ") }.filter { it.isNotBlank() }.take(2).joinToString("\n")).filter { it.isNotBlank() }.joinToString("\n")
+        val (c, ct) = when {
+            w.level >= 4 -> Color.rgb(255, 80, 80) to Color.rgb(255, 170, 160)
+            w.level == 3 -> Color.rgb(255, 138, 61) to Color.rgb(255, 190, 140)
+            else -> Color.rgb(240, 200, 60) to Color.rgb(250, 225, 140)
+        }
+        place(ctx, 15_000) { build(ctx, "METEOSCHWEIZ · STUFE ${w.level}", now, "${w.name}-Warnung für $plz", detail, "Details: Home-Taste → Wetter", c, ct, 15_000) }
+    }
+
+    /** A long queue at the Gotthard: orange card, 12 seconds. */
+    fun traffic(ctx: Context, m: ch.rolfwalker.hauszentrale.home.TrafficMsg) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val title = listOfNotNull("Gotthard", m.jamKm?.let { ch.rolfwalker.hauszentrale.ui.Fmt.km(it).substringBefore(" (") + " Stau" }, m.delayMin?.let { ch.rolfwalker.hauszentrale.ui.Fmt.minutes(it) }).joinToString(" · ")
+        place(ctx, 12_000) { build(ctx, "VERKEHR", now, title, m.text.take(220), "Details: Home-Taste → Unterwegs", Color.rgb(255, 138, 61), Color.rgb(255, 190, 140), 12_000) }
+    }
+
     /** An aircraft worth a look: teal card, 10 seconds. */
     fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false) {
         if (!Settings.overlay) return

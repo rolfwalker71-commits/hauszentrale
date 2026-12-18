@@ -19,6 +19,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -32,6 +34,7 @@ import ch.rolfwalker.hauszentrale.home.Foehn
 import ch.rolfwalker.hauszentrale.home.House
 import ch.rolfwalker.hauszentrale.home.HouseMonitor
 import ch.rolfwalker.hauszentrale.home.Weather
+import ch.rolfwalker.hauszentrale.home.Travel
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import java.text.NumberFormat
@@ -51,6 +54,8 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
         if (w == null) { Text("Wird geladen …", fontSize = 13.sp, color = Hz.muted); return@Page }
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
+            val travel by Travel.state.collectAsStateWithLifecycle()
+            if (travel.warnings.any { it.level >= 2 }) WarningsBox(travel, box.fillMaxWidth())
             if (tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.weight(1f)); FoehnBox(w.foehn, box.weight(1f)) }
             else { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
             HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8)

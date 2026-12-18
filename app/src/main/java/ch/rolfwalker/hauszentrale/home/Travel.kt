@@ -1,0 +1,303 @@
+package ch.rolfwalker.hauszentrale.home
+
+import android.content.Context
+import android.util.Xml
+import ch.rolfwalker.hauszentrale.data.Secrets
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.net.Http
+import ch.rolfwalker.hauszentrale.system.Alerts
+import ch.rolfwalker.hauszentrale.system.Device
+import ch.rolfwalker.hauszentrale.system.WarningOverlay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.xmlpull.v1.XmlPullParser
+import java.net.URLEncoder
+
+/** One departure from a station board (transport.opendata.ch). */
+data class Departure(
+    val at: Long,            // planned, epoch ms
+    val delayMin: Int,       // 0 = on time
+    val line: String,        // "S2", "IR 26", "Bus 401"
+    val category: String,    // S, IR, B, …
+    val to: String,
+    val platform: String?,
+    val cancelled: Boolean,
+) {
+    val real get() = at + delayMin * 60_000L
+}
+
+data class Board(val station: String, val departures: List<Departure>, val error: String? = null)
+
+/** A road traffic message (ASTRA via opentransportdata.swiss), German text. */
+data class TrafficMsg(val id: String, val type: String, val text: String, val road: String?, val jamKm: Double?, val delayMin: Int?, val closed: Boolean) {
+    /** Queue in front of the Gotthard road tunnel. */
+    val gotthard get() = text.contains("Gotthard", ignoreCase = true) && (jamKm != null || delayMin != null || type.contains("Abnormal", true))
+    val southbound get() = Regex("Basel\\s*(-|->|→|&gt;)+\\s*Chiasso|Richtung (Chiasso|Süden|Airolo)|Nordportal", RegexOption.IGNORE_CASE).containsMatchIn(text)
+}
+
+/** A MeteoSwiss warning for the chosen postcode. */
+data class WeatherWarning(val type: Int, val level: Int, val from: Long, val to: Long?, val text: String, val outlook: Boolean) {
+    val name get() = WARN_NAMES[type] ?: "Warnung"
+    val key get() = "$type:$from"
+}
+
+private val WARN_NAMES = mapOf(
+    0 to "Sturm", 1 to "Gewitter", 2 to "Regen", 3 to "Schnee", 4 to "Glätte", 5 to "Frost", 6 to "Rutschungen",
+    7 to "Hitze", 8 to "Lawinen", 9 to "Erdbeben", 10 to "Waldbrand", 11 to "Hochwasser", 12 to "Trockenheit",
+)
+
+data class TravelState(
+    val boards: List<Board> = emptyList(),
+    val boardsAt: Long = 0,
+    val traffic: List<TrafficMsg> = emptyList(),
+    val trafficAt: Long = 0,
+    val trafficError: String? = null,
+    val trafficConfigured: Boolean = false,
+    val warnings: List<WeatherWarning> = emptyList(),
+    val warningsAt: Long = 0,
+    val warningsError: String? = null,
+) {
+    /** The worst Gotthard queue right now (southbound first). */
+    val gotthard: TrafficMsg? get() = traffic.filter { it.gotthard && !it.closed }.sortedWith(compareByDescending<TrafficMsg> { it.southbound }.thenByDescending { it.delayMin ?: 0 }).firstOrNull()
+    val closures: List<TrafficMsg> get() = traffic.filter { it.closed }
+    val activeWarnings get() = warnings.filter { !it.outlook && it.level >= 2 }
+    val next: Departure? get() = boards.flatMap { it.departures }.filter { !it.cancelled && it.real > System.currentTimeMillis() + Settings.travelMinutes * 60_000L }.minByOrNull { it.real }
+}
+
+/**
+ * Out and about: departures, Gotthard and passes, weather warnings. Fetches only while someone looks
+ * (home screen, travel screen) or, on the TV, in the background for the notes over films.
+ */
+object Travel {
+    private val _state = MutableStateFlow(TravelState())
+    val state: StateFlow<TravelState> = _state
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var app: Context
+    private var viewUsers = 0
+    private var liveUsers = 0
+    private var bgUsers = 0
+    private var boardJob: Job? = null
+    private var bgJob: Job? = null
+    private val shownWarnings = mutableSetOf<String>()
+    private var gotthardAlerted = false
+
+    fun init(ctx: Context) { app = ctx.applicationContext; _state.value = _state.value.copy(trafficConfigured = trafficKey() != null) }
+
+    private fun tv() = ::app.isInitialized && Device.isTv(app)
+    private fun trafficKey() = Secrets.get(Secrets.TRAFFIC_TOKEN)?.takeIf { it.isNotBlank() }
+
+    @Synchronized fun acquireView() { viewUsers++; update() }
+    @Synchronized fun releaseView() { viewUsers = (viewUsers - 1).coerceAtLeast(0); update() }
+    @Synchronized fun acquireLive() { liveUsers++; update(); scope.launch { refreshBoards() } }
+    @Synchronized fun releaseLive() { liveUsers = (liveUsers - 1).coerceAtLeast(0); update() }
+    @Synchronized fun acquire() { bgUsers++; update() }
+    @Synchronized fun release() { bgUsers = (bgUsers - 1).coerceAtLeast(0); update() }
+
+    /** After settings changed. */
+    fun restart() {
+        _state.value = _state.value.copy(trafficConfigured = trafficKey() != null)
+        synchronized(this) { boardJob?.cancel(); boardJob = null; bgJob?.cancel(); bgJob = null; update() }
+    }
+
+    @Synchronized private fun update() {
+        val wantBoards = Settings.travelStations.isNotEmpty() && (viewUsers > 0 || liveUsers > 0)
+        if (wantBoards && boardJob?.isActive != true) boardJob = scope.launch {
+            while (isActive) {
+                // the service allows a limited number of calls a day: every 5 minutes on the home screen, every minute on the board
+                refreshBoards(); delay(if (liveUsers > 0) 60_000 else 300_000)
+            }
+        }
+        if (!wantBoards) { boardJob?.cancel(); boardJob = null }
+        val wantBg = viewUsers > 0 || liveUsers > 0 || (tv() && bgUsers > 0)
+        if (wantBg && bgJob?.isActive != true) bgJob = scope.launch {
+            var n = 0
+            while (isActive) {
+                if (n % 3 == 0) refreshWarnings()          // every 15 minutes
+                refreshTraffic()                           // every 5 minutes
+                n++; delay(300_000)
+            }
+        }
+        if (!wantBg) { bgJob?.cancel(); bgJob = null }
+    }
+
+    // --- departures --------------------------------------------------------------------------------------------
+
+    suspend fun refreshBoards() = withContext(Dispatchers.IO) {
+        val boards = Settings.travelStations.take(3).map { st ->
+            runCatching { board(st) }.getOrElse { Board(st, _state.value.boards.firstOrNull { it.station == st }?.departures.orEmpty(), it.message ?: "Fehler") }
+        }
+        _state.value = _state.value.copy(boards = boards, boardsAt = System.currentTimeMillis())
+    }
+
+    private fun board(station: String): Board {
+        val url = "https://transport.opendata.ch/v1/stationboard?station=" + URLEncoder.encode(station, "UTF-8") + "&limit=16"
+        val o = Http.client.newCall(Request.Builder().url(url).build()).execute().use { r ->
+            if (!r.isSuccessful) error(if (r.code == 429) "Zu viele Abfragen, später wieder" else "Fahrplan antwortet mit ${r.code}")
+            json.parseToJsonElement(r.body.string()).jsonObject
+        }
+        val name = o.o("station").s("name") ?: station
+        val deps = o.a("stationboard").orEmpty().mapNotNull { e ->
+            val d = e.obj() ?: return@mapNotNull null
+            val stop = d.o("stop")
+            val ts = stop.l("departureTimestamp") ?: return@mapNotNull null
+            val cat = d.s("category").orEmpty()
+            val num = d.s("number").orEmpty()
+            val line = when {
+                cat == "B" || cat == "BUS" -> "Bus $num".trim()
+                num.isBlank() || num.startsWith(cat) -> num.ifBlank { cat }
+                cat in setOf("S", "SN") -> "$cat$num"
+                else -> "$cat $num"
+            }
+            Departure(
+                at = ts * 1000, delayMin = stop.d("delay")?.toInt() ?: 0, line = line, category = cat,
+                to = d.s("to").orEmpty(), platform = stop.o("prognosis").s("platform") ?: stop.s("platform"),
+                cancelled = stop.b("cancelled") == true || d.b("cancelled") == true,
+            )
+        }
+        return Board(name, deps)
+    }
+
+    // --- MeteoSwiss warnings -----------------------------------------------------------------------------------
+
+    suspend fun refreshWarnings() = withContext(Dispatchers.IO) {
+        val plz = Settings.warnPlz.filter { it.isDigit() }.takeIf { it.length == 4 } ?: return@withContext
+        runCatching {
+            val req = Request.Builder().url("https://app-prod-ws.meteoswiss-app.ch/v1/plzDetail?plz=${plz}00").header("Accept-Language", "de").build()
+            val o = Http.client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) error("MeteoSchweiz antwortet mit ${r.code}")
+                json.parseToJsonElement(r.body.string()).jsonObject
+            }
+            o.a("warnings").orEmpty().mapNotNull { e ->
+                val w = e.obj() ?: return@mapNotNull null
+                WeatherWarning(
+                    type = w.d("warnType")?.toInt() ?: return@mapNotNull null, level = w.d("warnLevel")?.toInt() ?: 0,
+                    from = w.l("validFrom") ?: 0, to = w.l("validTo"), outlook = w.b("outlook") == true,
+                    text = w.s("htmlText").orEmpty().replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "").replace("&nbsp;", " ").replace("&amp;", "&").trim(),
+                )
+            }.sortedByDescending { it.level }
+        }.onSuccess { list ->
+            _state.value = _state.value.copy(warnings = list, warningsAt = System.currentTimeMillis(), warningsError = null)
+            noteWarnings(list)
+        }.onFailure { _state.value = _state.value.copy(warningsError = it.message ?: "Fehler") }
+    }
+
+    private fun noteWarnings(list: List<WeatherWarning>) {
+        val level = Settings.warnOverlayLevel
+        val fresh = list.filter { !it.outlook && it.level >= level && shownWarnings.add(it.key) }
+        if (fresh.isEmpty() || !canNote()) return
+        val w = fresh.first()
+        WarningOverlay.weather(app, w, Settings.warnPlz)
+    }
+
+    // --- road traffic ------------------------------------------------------------------------------------------
+
+    private const val TRAFFIC_URL = "https://api.opentransportdata.swiss/TDP/Soap_Datex2/TrafficSituations/Pull"
+    private val PULL_BODY = """<?xml version="1.0" encoding="utf-8"?>
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body>
+<d2LogicalModel xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" modelBaseVersion="2" xmlns="http://datex2.eu/schema/2/2_0">
+<exchange><supplierIdentification><country>ch</country><nationalIdentifier>FEDRO</nationalIdentifier></supplierIdentification>
+<subscription><operatingMode>operatingMode1</operatingMode><subscriptionStartTime>2025-05-01T08:00:00.00+01:00</subscriptionStartTime>
+<subscriptionState>active</subscriptionState><updateMethod>singleElementUpdate</updateMethod><target><address></address><protocol>http</protocol></target></subscription>
+</exchange></d2LogicalModel></soap:Body></soap:Envelope>"""
+
+    /** Settings: checks the key once; returns a line for the user. */
+    suspend fun testTraffic(): String { val n = fetchTraffic(); return "Verbunden · ${n.first} Meldungen in der Schweiz, ${n.second.size} für dich" }
+
+    suspend fun refreshTraffic() {
+        if (trafficKey() == null) { _state.value = _state.value.copy(trafficConfigured = false, traffic = emptyList()); return }
+        runCatching { fetchTraffic() }
+            .onSuccess { (_, mine) ->
+                _state.value = _state.value.copy(traffic = mine, trafficAt = System.currentTimeMillis(), trafficError = null, trafficConfigured = true)
+                noteGotthard()
+            }
+            .onFailure { _state.value = _state.value.copy(trafficError = it.message ?: "Fehler", trafficConfigured = true) }
+    }
+
+    /** All current messages of Switzerland, read as a stream (a few MB), kept only when they match [Settings.trafficWatch]. */
+    private suspend fun fetchTraffic(): Pair<Int, List<TrafficMsg>> = withContext(Dispatchers.IO) {
+        val key = trafficKey() ?: error("Kein Schlüssel eingetragen")
+        val req = Request.Builder().url(TRAFFIC_URL)
+            .header("Authorization", if (key.startsWith("Bearer ")) key else "Bearer $key")
+            .header("SOAPAction", "http://opentransportdata.swiss/TDP/Soap_Datex2/Pull/v1/pullTrafficMessages")
+            .post(PULL_BODY.toRequestBody("text/xml; charset=utf-8".toMediaType())).build()
+        val client = Http.client.newBuilder().readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
+        client.newCall(req).execute().use { r ->
+            when {
+                r.code == 401 || r.code == 403 -> error("Der Schlüssel wird nicht angenommen (${r.code})")
+                r.code == 429 -> error("Zu viele Abfragen, später wieder")
+                !r.isSuccessful -> error("Verkehrsmeldungen antworten mit ${r.code}")
+            }
+            val all = parse(r.body.byteStream())
+            val watch = Settings.trafficWatch.ifEmpty { Settings.DEFAULT_TRAFFIC_WATCH.split(',') }
+            all.size to all.filter { m -> !m.text.startsWith("Aufgehoben") && watch.any { m.text.contains(it, ignoreCase = true) } }.distinctBy { it.text }
+        }
+    }
+
+    private fun parse(input: java.io.InputStream): List<TrafficMsg> {
+        val out = mutableListOf<TrafficMsg>()
+        val p = Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false); setInput(input, "UTF-8") }
+        var id = ""; var type = ""; var text: String? = null; var inRecord = false; var lang: String? = null; var closed = false
+        while (p.next() != XmlPullParser.END_DOCUMENT) {
+            val local = p.name?.substringAfter(':')
+            when (p.eventType) {
+                XmlPullParser.START_TAG -> when (local) {
+                    "situationRecord" -> {
+                        inRecord = true; text = null; closed = false
+                        id = p.getAttributeValue(null, "id").orEmpty()
+                        type = (p.getAttributeValue(null, "xsi:type") ?: (0 until p.attributeCount).firstOrNull { p.getAttributeName(it).endsWith("type") }?.let { p.getAttributeValue(it) }).orEmpty().substringAfter(':')
+                    }
+                    "value" -> lang = p.getAttributeValue(null, "lang")
+                    "roadOrCarriagewayOrLaneManagementType", "networkManagementType" -> if (inRecord) {
+                        val v = runCatching { p.nextText() }.getOrNull().orEmpty()
+                        if (v.contains("Closed", true) || v.contains("closure", true)) closed = true
+                    }
+                }
+                XmlPullParser.TEXT -> if (inRecord && lang != null && text == null && lang!!.startsWith("de")) text = p.text?.trim()
+                XmlPullParser.END_TAG -> when (local) {
+                    "value" -> lang = null
+                    "situationRecord" -> {
+                        inRecord = false
+                        text?.takeIf { it.isNotBlank() }?.let { t -> out += message(id, type, t, closed) }
+                    }
+                }
+            }
+        }
+        return out
+    }
+
+    private fun message(id: String, type: String, t: String, closedTag: Boolean): TrafficMsg {
+        val road = Regex("\\b(A\\d{1,2}|H\\d{1,2})\\b").find(t)?.value
+        val km = Regex("(\\d+(?:[.,]\\d+)?)\\s*km\\s*(?:Stau|stockend|Kolonne)", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
+            ?: Regex("(?:Stau|Kolonne)[^.]{0,40}?(\\d+(?:[.,]\\d+)?)\\s*km", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
+        val delay = Regex("(?:Zeitverlust|Wartezeit|Verlustzeit)[^0-9]{0,20}(?:(\\d+)\\s*(?:Std|Stunde)[^0-9]{0,10})?(?:(\\d+)\\s*Min)?", RegexOption.IGNORE_CASE).find(t)?.let { m ->
+            val h = m.groupValues[1].toIntOrNull() ?: 0; val mi = m.groupValues[2].toIntOrNull() ?: 0
+            (h * 60 + mi).takeIf { it > 0 }
+        }
+        val closed = closedTag || Regex("gesperrt|Sperrung|geschlossen|Wintersperre", RegexOption.IGNORE_CASE).containsMatchIn(t)
+        return TrafficMsg(id, type, t, road, km?.replace(',', '.')?.toDoubleOrNull(), delay, closed)
+    }
+
+    private fun noteGotthard() {
+        val limit = Settings.gotthardAlertMin
+        val g = _state.value.gotthard
+        val d = g?.delayMin ?: 0
+        if (limit <= 0 || d < limit) { if (d < limit / 2) gotthardAlerted = false; return }
+        if (gotthardAlerted || !canNote()) return
+        gotthardAlerted = true
+        WarningOverlay.traffic(app, g!!)
+    }
+
+    private fun canNote() = ::app.isInitialized && tv() && Settings.overlay && !Alerts.launcherVisible && Device.canDrawOverlays(app)
+}

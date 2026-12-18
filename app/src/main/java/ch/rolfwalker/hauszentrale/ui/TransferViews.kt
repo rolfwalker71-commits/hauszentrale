@@ -1,5 +1,7 @@
 package ch.rolfwalker.hauszentrale.ui
 
+import ch.rolfwalker.hauszentrale.system.Device
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -62,19 +64,19 @@ fun ReceiveScreen(tv: Boolean, onBack: () -> Unit) {
     DisposableEffect(attempt) { onDispose { receiver.stop(); answer?.complete(false) } }
 
     BackHandler(onBack = onBack)
-    Page("Vom Handy übernehmen", onBack, tv) {
+    Page(if (tv) "Übernehmen" else "Empfangen", onBack, tv) {
         Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (val e = event) {
                 null -> Text("Wird vorbereitet …", color = Hz.muted)
                 is Transfer.RxEvent.Waiting -> Column(box, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Bereit zum Empfangen", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
-                    Text("Auf dem Handy: Hauszentrale öffnen → Einstellungen → «An Fernseher senden». Dort erscheint dieses Gerät.", fontSize = 13.sp, color = Hz.muted)
+                    Text("Auf dem Handy: Hauszentrale → Einstellungen → «An Fernseher senden». Oder auf einer eingerichteten Box: Einstellungen → «An andere Box senden». Dort erscheint dieses Gerät als «${Device.name()}».", fontSize = 13.sp, color = Hz.muted)
                     Text("Adresse von Hand: ${e.address}", fontSize = 12.sp, color = Hz.faint)
                 }
                 is Transfer.RxEvent.Code -> Column(box, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Verbunden mit ${e.from}", fontSize = 13.sp, color = Hz.muted)
                     CheckCode(e.code, tv)
-                    Text("Steht auf dem Handy derselbe Code? Dann dort bestätigen.", fontSize = 13.sp, color = Hz.text)
+                    Text("Steht auf dem anderen Gerät derselbe Code? Dann dort bestätigen.", fontSize = 13.sp, color = Hz.text)
                 }
                 is Transfer.RxEvent.Received -> Column(box, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     when (done) {
@@ -115,6 +117,7 @@ fun SendScreen(tv: Boolean, onBack: () -> Unit) {
     var sender by remember { mutableStateOf<Transfer.Sender?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val done = remember { mutableStateListOf<String>() }
 
     DisposableEffect(Unit) {
         val f = Transfer.Finder(ctx) { n, h, p -> scope.launch { if (found.none { it.first == n }) found += Triple(n, h, p) else found.replaceAll { if (it.first == n) Triple(n, h, p) else it } } }
@@ -133,17 +136,17 @@ fun SendScreen(tv: Boolean, onBack: () -> Unit) {
     }
 
     BackHandler(onBack = onBack)
-    Page("An Fernseher senden", onBack, tv) {
+    Page(if (tv) "An andere Box senden" else "An Fernseher senden", onBack, tv) {
         Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val s = sender
             if (s == null) {
                 Column(box, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Gesendet wird", fontSize = 13.sp, color = Hz.muted)
-                    Transfer.preview(pairNotify = !tv).ifEmpty { listOf("Noch nichts eingerichtet") }.forEach { Text("• $it", fontSize = 13.sp, color = Hz.text) }
+                    Transfer.preview(pairNotify = !tv, box = tv).ifEmpty { listOf("Noch nichts eingerichtet") }.forEach { Text("• $it", fontSize = 13.sp, color = Hz.text) }
                 }
-                Text("Am Fernseher: Hauszentrale → Einstellungen → «Vom Handy übernehmen» öffnen. Danach erscheint er hier.", fontSize = 12.sp, color = Hz.muted)
+                Text(if (tv) "Auf der neuen Box: Hauszentrale → Einstellungen → «Übernehmen» öffnen. Danach erscheint sie hier. Mehrere Boxen nacheinander, jede mit eigenem Prüfcode." else "Am Fernseher: Hauszentrale → Einstellungen → «Übernehmen» öffnen. Danach erscheint er hier.", fontSize = 12.sp, color = Hz.muted)
                 if (found.isEmpty()) Text("Suche im Netzwerk …", fontSize = 13.sp, color = Hz.faint)
-                found.forEach { (n, h, p) -> ActionButton(n, { if (!busy) connect(h, p) }, Modifier.fillMaxWidth(), primary = true) }
+                found.forEach { (n, h, p) -> ActionButton(if (n in done) "✓ $n (eingerichtet)" else n, { if (!busy) connect(h, p) }, Modifier.fillMaxWidth(), primary = n !in done) }
                 OutlinedTextField(manual, { manual = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Adresse von Hand (IP:Port)") })
                 ActionButton("Verbinden", {
                     val host = manual.substringBeforeLast(':').trim(); val port = manual.substringAfterLast(':').trim().toIntOrNull()
@@ -153,12 +156,12 @@ fun SendScreen(tv: Boolean, onBack: () -> Unit) {
                 Column(box, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Verbunden mit ${s.peer}", fontSize = 13.sp, color = Hz.muted)
                     CheckCode(s.code, tv)
-                    Text("Zeigt der Fernseher denselben Code?", fontSize = 14.sp, color = Hz.text)
+                    Text(if (tv) "Zeigt die andere Box denselben Code?" else "Zeigt der Fernseher denselben Code?", fontSize = 14.sp, color = Hz.text)
                     if (!busy && status == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ActionButton("Ja, senden", {
                             busy = true; status = "Gesendet. Bitte am Fernseher «Übernehmen» wählen …"
                             scope.launch {
-                                status = runCatching { s.send(true, pairNotify = !tv) }.fold({ if (it) "Übernommen. Der Fernseher ist eingerichtet." else "Am Fernseher verworfen." }, { "Fehlgeschlagen: ${it.message ?: "Fehler"}" })
+                                status = runCatching { s.send(true, pairNotify = !tv, box = tv) }.fold({ if (it) { found.firstOrNull { f -> s.peer.endsWith(f.first.removePrefix("Hauszentrale ")) }?.let { f -> done += f.first }; "Übernommen. ${s.peer} ist eingerichtet." } else "Dort verworfen." }, { "Fehlgeschlagen: ${it.message ?: "Fehler"}" })
                                 busy = false
                             }
                         }, primary = true)
@@ -167,7 +170,10 @@ fun SendScreen(tv: Boolean, onBack: () -> Unit) {
                 }
             }
             status?.let { Text(it, fontSize = 13.sp, color = if (it.startsWith("Übernommen")) Hz.ok else Hz.muted) }
-            if (s != null && !busy && status != null) ActionButton("Fertig", onBack)
+            if (s != null && !busy && status != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (tv && status?.startsWith("Übernommen") == true) ActionButton("Nächste Box", { sender = null; status = null }, primary = true)
+                ActionButton("Fertig", onBack)
+            }
         }
     }
 }

@@ -1,0 +1,284 @@
+package ch.rolfwalker.hauszentrale.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.Train
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.home.Board
+import ch.rolfwalker.hauszentrale.home.Departure
+import ch.rolfwalker.hauszentrale.home.TrafficMsg
+import ch.rolfwalker.hauszentrale.home.Travel
+import ch.rolfwalker.hauszentrale.home.TravelState
+import ch.rolfwalker.hauszentrale.home.WeatherWarning
+import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
+import ch.rolfwalker.hauszentrale.ui.theme.Hz
+import kotlinx.coroutines.delay
+
+fun warnColor(level: Int) = when { level >= 4 -> Color(0xFFFF5A50); level == 3 -> Hz.warn; else -> Color(0xFFF0C83C) }
+
+private fun lineColor(d: Departure) = when (d.category) {
+    "S", "SN" -> Color(0xFF5B9BFF)
+    "B", "BUS", "NFB" -> Color(0xFFF2A541)
+    "IR", "IC", "ICE", "EC", "RE", "PE", "EXT" -> Color(0xFFFF5A50)
+    else -> Hz.teal
+}
+
+@Composable
+private fun rememberMinute(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
+    return now
+}
+
+/** "in 4'", "jetzt", or the time when more than an hour away. */
+private fun countdown(d: Departure, now: Long): String {
+    val m = ((d.real - now) / 60_000).toInt()
+    return when { m <= 0 -> "jetzt"; m < 60 -> "in $m'"; else -> Fmt.clock(d.real) }
+}
+
+// --- header pills (TV) ------------------------------------------------------------------------------------------
+
+@Composable
+fun TravelPill(st: TravelState) {
+    val now = rememberMinute()
+    val g = st.gotthard
+    val next = st.next
+    val text = listOfNotNull(
+        next?.let { "${it.line} ${countdown(it, now)}" },
+        when {
+            g?.delayMin != null -> "Gotthard ${Fmt.minutes(g.delayMin)}"
+            g?.jamKm != null -> "Gotthard ${Fmt.km(g.jamKm).substringBefore(" (")}"
+            st.trafficConfigured && st.trafficAt > 0 -> "Gotthard frei"
+            else -> null
+        },
+    ).joinToString(" · ").ifBlank { "Unterwegs" }
+    val warn = (g?.delayMin ?: 0) >= 30
+    Row(
+        Modifier.background(if (warn) Hz.warn.copy(alpha = 0.16f) else Color(0x14FFFFFF), RoundedCornerShape(50))
+            .border(1.dp, if (warn) Hz.warn.copy(alpha = 0.55f) else Color(0x30FFFFFF), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Train, null, tint = Hz.blue, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = if (warn) Hz.warnText else Hz.text, maxLines = 1)
+    }
+}
+
+@Composable
+fun WarnPill(st: TravelState) {
+    val w = st.activeWarnings.maxByOrNull { it.level } ?: return
+    val more = st.activeWarnings.size - 1
+    Row(
+        Modifier.background(warnColor(w.level).copy(alpha = 0.18f), RoundedCornerShape(50)).border(1.dp, warnColor(w.level).copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Warning, null, tint = warnColor(w.level), modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("${w.name} Stufe ${w.level}" + if (more > 0) " +$more" else "", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1)
+    }
+}
+
+// --- screen -----------------------------------------------------------------------------------------------------
+
+@Composable
+fun TravelScreen(tv: Boolean, onBack: () -> Unit) {
+    DisposableEffect(Unit) { Travel.acquireLive(); onDispose { Travel.releaseLive() } }
+    val st by Travel.state.collectAsStateWithLifecycle()
+    val now = rememberMinute()
+    val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
+    androidx.activity.compose.BackHandler(onBack = onBack)
+    Page("Unterwegs", onBack, tv) {
+        if (tv) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                st.boards.ifEmpty { listOf(Board(Settings.travelStations.firstOrNull() ?: "Keine Haltestelle", emptyList())) }.forEach { BoardBox(it, now, tv, box.fillMaxWidth(), rows = if (st.boards.size > 1) 6 else 12) }
+            }
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                TrafficBox(st, box.fillMaxWidth())
+                WarningsBox(st, box.fillMaxWidth())
+            }
+        } else Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (st.activeWarnings.isNotEmpty()) WarningsBox(st, box.fillMaxWidth())
+            st.boards.forEach { BoardBox(it, now, tv, box.fillMaxWidth(), rows = 8) }
+            TrafficBox(st, box.fillMaxWidth())
+            if (st.activeWarnings.isEmpty()) WarningsBox(st, box.fillMaxWidth())
+        }
+        Text("Fahrplan: transport.opendata.ch · Verkehr: ASTRA über opentransportdata.swiss · Warnungen: MeteoSchweiz", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
+    }
+}
+
+@Composable
+private fun BoardBox(b: Board, now: Long, tv: Boolean, modifier: Modifier, rows: Int) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Train, null, tint = Hz.blue, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Ab ${b.station}", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text, modifier = Modifier.weight(1f))
+            if (Settings.travelMinutes > 0) Text("${Settings.travelMinutes}' zu Fuss", fontSize = 10.sp, color = Hz.muted)
+        }
+        b.error?.let { Text(it, fontSize = 11.sp, color = Hz.warnText) }
+        val list = b.departures.filter { it.real > now - 60_000 }.take(rows)
+        if (list.isEmpty() && b.error == null) Text("Wird geladen …", fontSize = 12.sp, color = Hz.muted)
+        val reach = now + Settings.travelMinutes * 60_000L
+        list.forEach { d ->
+            val gone = d.real < reach
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    d.line, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1,
+                    modifier = Modifier.width(if (tv) 58.dp else 54.dp).background(lineColor(d).copy(alpha = if (gone) 0.35f else 0.85f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(Fmt.clock(d.at), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (gone) Hz.faint else Hz.text, modifier = Modifier.width(44.dp))
+                if (d.delayMin > 0) Text("+${d.delayMin}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Hz.warn, modifier = Modifier.width(30.dp)) else Spacer(Modifier.width(30.dp))
+                Text(
+                    d.to, fontSize = 13.sp, color = if (gone) Hz.faint else Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    textDecoration = if (d.cancelled) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                )
+                d.platform?.let { Text("Gl. $it", fontSize = 10.sp, color = Hz.muted, modifier = Modifier.padding(horizontal = 6.dp)) }
+                Text(if (d.cancelled) "fällt aus" else countdown(d, now), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (d.cancelled) Hz.warn else if (gone) Hz.faint else Hz.okText, modifier = Modifier.width(56.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrafficBox(st: TravelState, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.DirectionsCar, null, tint = Hz.accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Gotthard und Pässe", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text, modifier = Modifier.weight(1f))
+            if (st.trafficAt > 0) Text(Fmt.clock(st.trafficAt), fontSize = 10.sp, color = Hz.faint)
+        }
+        when {
+            !st.trafficConfigured -> Text("Für Verkehrsmeldungen braucht es einen Gratis-Schlüssel von opentransportdata.swiss: Einstellungen → Unterwegs.", fontSize = 11.5.sp, color = Hz.muted)
+            st.trafficError != null && st.trafficAt == 0L -> Text(st.trafficError, fontSize = 11.5.sp, color = Hz.warnText)
+            st.trafficAt == 0L -> Text("Wird geladen …", fontSize = 12.sp, color = Hz.muted)
+            else -> {
+                val g = st.gotthard
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Gotthard-Strassentunnel", fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f))
+                    Text(
+                        when { g == null -> "kein Stau"; g.delayMin != null -> "+" + Fmt.minutes(g.delayMin); g.jamKm != null -> Fmt.km(g.jamKm).substringBefore(" (") + " Stau"; else -> "Behinderung" },
+                        fontSize = 15.sp, fontWeight = FontWeight.Bold, color = when { g == null -> Hz.okText; (g.delayMin ?: 0) >= 30 -> Hz.warn; else -> Hz.accent },
+                    )
+                }
+                val others = st.traffic.filter { it != g }
+                if (others.isEmpty()) Text("Keine weiteren Meldungen für deine Strecken.", fontSize = 11.sp, color = Hz.muted)
+                others.sortedByDescending { it.closed }.take(8).forEach { TrafficRow(it) }
+                if (g != null) TrafficRow(g)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrafficRow(m: TrafficMsg) {
+    Row(verticalAlignment = Alignment.Top) {
+        Dot(if (m.closed) Hz.warn else Hz.accent, 7.dp)
+        Spacer(Modifier.width(7.dp))
+        Text(m.text, fontSize = 11.sp, color = Hz.text.copy(alpha = 0.9f), maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
+    }
+}
+
+@Composable
+fun WarningsBox(st: TravelState, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Warning, null, tint = st.activeWarnings.maxByOrNull { it.level }?.let { warnColor(it.level) } ?: Hz.muted, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Warnungen ${Settings.warnPlz}", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text, modifier = Modifier.weight(1f))
+            Text("MeteoSchweiz", fontSize = 10.sp, color = Hz.faint)
+        }
+        val list = st.warnings.filter { it.level >= 2 }
+        when {
+            st.warningsError != null && st.warningsAt == 0L -> Text(st.warningsError, fontSize = 11.5.sp, color = Hz.warnText)
+            st.warningsAt == 0L -> Text("Wird geladen …", fontSize = 12.sp, color = Hz.muted)
+            list.isEmpty() -> Text("Keine Warnungen. Alles ruhig.", fontSize = 12.sp, color = Hz.okText)
+            else -> list.forEach { WarningRow(it) }
+        }
+    }
+}
+
+@Composable
+private fun WarningRow(w: WeatherWarning) {
+    Column(
+        Modifier.fillMaxWidth().background(warnColor(w.level).copy(alpha = 0.10f), RoundedCornerShape(8.dp)).border(1.dp, warnColor(w.level).copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(9.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${w.name} · Stufe ${w.level}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = warnColor(w.level), modifier = Modifier.weight(1f))
+            if (w.outlook) Text("Vorabinformation", fontSize = 10.sp, color = Hz.muted)
+        }
+        Text("Gültig " + Fmt.dayClock(w.from) + (w.to?.let { " bis " + Fmt.dayClock(it) } ?: ""), fontSize = 11.sp, color = Hz.muted)
+        if (w.text.isNotBlank()) Text(w.text, fontSize = 11.sp, color = Hz.text.copy(alpha = 0.9f), maxLines = 6, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
+    }
+}
+
+// --- phone card -------------------------------------------------------------------------------------------------
+
+@Composable
+fun TravelCard(st: TravelState, focused: Boolean, modifier: Modifier = Modifier) {
+    val now = rememberMinute()
+    GlassCard(modifier, focused) {
+        CardHeader(Icons.Outlined.Train, "Unterwegs", tag = st.boards.firstOrNull()?.station)
+        st.activeWarnings.maxByOrNull { it.level }?.let { w ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(warnColor(w.level), 7.dp); Spacer(Modifier.width(6.dp))
+                Text("${w.name}-Warnung Stufe ${w.level}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = warnColor(w.level))
+            }
+        }
+        val reach = now + Settings.travelMinutes * 60_000L
+        val deps = st.boards.flatMap { it.departures }.filter { !it.cancelled && it.real >= reach }.sortedBy { it.real }.take(3)
+        if (deps.isEmpty()) Text(if (st.boardsAt == 0L) "Wird geladen …" else "Keine Abfahrten", fontSize = 11.sp, color = Hz.muted)
+        deps.forEach { d ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(d.line, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, modifier = Modifier.width(50.dp).background(lineColor(d).copy(alpha = 0.85f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
+                Spacer(Modifier.width(7.dp))
+                Text(d.to, fontSize = 12.sp, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (d.delayMin > 0) Text("+${d.delayMin} ", fontSize = 11.sp, color = Hz.warn)
+                Text(countdown(d, now), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.okText)
+            }
+        }
+        if (st.trafficConfigured && st.trafficAt > 0) {
+            val g = st.gotthard
+            Text(
+                "Gotthard: " + when { g == null -> "kein Stau"; g.delayMin != null -> "+" + Fmt.minutes(g.delayMin); g.jamKm != null -> Fmt.km(g.jamKm).substringBefore(" (") + " Stau"; else -> "Behinderung" } +
+                    st.closures.size.takeIf { it > 0 }?.let { " · $it Sperrung" + if (it > 1) "en" else "" }.orEmpty(),
+                fontSize = 11.sp, color = if (g == null) Hz.muted else Hz.accent,
+            )
+        }
+    }
+}

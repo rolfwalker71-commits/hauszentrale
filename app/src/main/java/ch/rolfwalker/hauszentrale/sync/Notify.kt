@@ -131,6 +131,21 @@ object Notify {
 
     fun unpair(id: String) = save(devices().filter { it.id != id })
 
+    /** TV → TV: the paired phones with their keys (only inside the encrypted, confirmed transfer). */
+    fun exportDevices(): JsonObject = buildJsonObject {
+        devices().forEach { d -> put(d.id, buildJsonObject { put("name", d.name); put("key", Base64.getEncoder().encodeToString(d.key)) }) }
+    }
+
+    fun importDevices(o: JsonObject) {
+        val add = o.mapNotNull { (id, v) ->
+            val x = v as? JsonObject ?: return@mapNotNull null
+            val key = (x["key"] as? JsonPrimitive)?.contentOrNull?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }?.takeIf { it.size == 32 } ?: return@mapNotNull null
+            Device(id, (x["name"] as? JsonPrimitive)?.contentOrNull ?: "Handy", key)
+        }
+        if (add.isEmpty()) return
+        save(devices().filter { d -> add.none { it.id == d.id } } + add)
+    }
+
     @Volatile private var listening = false
     private val seen = object : LinkedHashMap<String, Unit>() { override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Unit>?) = size > 200 }
 

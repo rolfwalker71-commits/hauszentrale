@@ -45,6 +45,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
     val landscape = ch.rolfwalker.hauszentrale.data.Settings.landscape
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     val flights by ch.rolfwalker.hauszentrale.home.Flights.state.collectAsStateWithLifecycle()
+    val travel by ch.rolfwalker.hauszentrale.home.Travel.state.collectAsStateWithLifecycle()
     if (landscape) LandscapeBackground(house.weather)
     if (landscape && ch.rolfwalker.hauszentrale.data.Settings.flightSky) SkyPlanes(flights)
     BoxWithConstraints(
@@ -78,7 +79,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                 { m -> Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, m) { f -> SynologyCard(house, f, Modifier.fillMaxWidth()) } },
                 { m -> Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f -> RobotCard(house, f, Modifier.fillMaxWidth()) } },
                 { m -> Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, m) { f -> NetworkCard(house, f, Modifier.fillMaxWidth().height(150.dp)) } },
-            ) + if (flights.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Flights) }, m) { f -> FlightCard(flights, f, Modifier.fillMaxWidth()) } }) else emptyList()
+            ) + listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Travel) }, m) { f -> TravelCard(travel, f, Modifier.fillMaxWidth()) } }) + if (flights.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Flights) }, m) { f -> FlightCard(flights, f, Modifier.fillMaxWidth()) } }) else emptyList()
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { cards.forEach { it(Modifier.weight(1f)) } }
             else cards.forEach { it(Modifier.fillMaxWidth()) }
             Text("aktualisiert ${Fmt.time(house.updatedAt)}", fontSize = 11.sp, color = Hz.faint)
