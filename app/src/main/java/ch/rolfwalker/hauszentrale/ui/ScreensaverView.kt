@@ -4,13 +4,15 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.MarqueeSpacing
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -57,14 +59,20 @@ fun ScreensaverContent() {
     val travel by Travel.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var step by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) { while (true) { delay(7_000); now = System.currentTimeMillis(); step++ } }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis(); step++ } }
     // drift: a slow walk over nine positions, one every two minutes
     val pos = ((now / 120_000) % 9).toInt()
     val dx by animateDpAsState((18 * ((pos % 3) - 1)).dp, tween(4000), label = "dx")
     val dy by animateDpAsState((12 * ((pos / 3) - 1)).dp, tween(4000), label = "dy")
 
     val ticks = buildList {
-        travel.next?.let { add(Tick("${it.line} → ${it.to} ${countdown(it, now)}" + (if (it.delayMin > 0) " (+${it.delayMin}')" else ""), Hz.blue)) }
+        val reach = now + Settings.travelMinutes * 60_000L
+        travel.boards.forEach { b ->
+            b.departures.filter { !it.cancelled && it.real >= reach }.take(2).forEach {
+                add(Tick("${it.line} → ${it.to} ${countdown(it, now)}" + (if (it.delayMin > 0) " (+${it.delayMin}')" else ""), Hz.blue))
+            }
+        }
+        if (travel.boards.isEmpty()) travel.next?.let { add(Tick("${it.line} → ${it.to} ${countdown(it, now)}", Hz.blue)) }
         travel.activeWarnings.forEach { add(Tick("${it.name} Stufe ${it.level}", if (it.level >= 3) Hz.warn else Color(0xFFF0C83C))) }
         travel.gotthard?.let { g -> add(Tick(listOfNotNull("Gotthard", g.jamKm?.let { Fmt.km(it).substringBefore(" (") + " Stau" }, g.delayMin?.let { Fmt.minutes(it) }).joinToString(" · "), Hz.warn)) }
         wasteSoon(ch.rolfwalker.hauszentrale.home.Waste.state.value)?.let { p -> add(Tick("Abfuhr ${wasteDay(p.date).lowercase()}: " + p.kinds.joinToString(", ") { it.name }, Color(0xFF78C86E))) }
@@ -88,16 +96,23 @@ fun ScreensaverContent() {
             }
         }
         if (ticks.isNotEmpty()) {
-            val t = ticks[step % ticks.size]
-            Crossfade(t, Modifier.align(Alignment.BottomCenter).padding(bottom = 38.dp).offset(dx, 0.dp), animationSpec = tween(900), label = "tick") { k ->
+            // a stock-exchange style ticker: one line that runs from right to left; moving it is only a layer
+            // translation, the text is laid out once, so it stays light on the box
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 30.dp)
+                    .background(Brush.horizontalGradient(0f to Color.Transparent, 0.08f to Color(0x8C000000), 0.92f to Color(0x8C000000), 1f to Color.Transparent))
+                    .padding(vertical = 9.dp),
+            ) {
                 Row(
-                    Modifier.background(Color(0x66000000), CircleShape).padding(horizontal = 18.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+                    Modifier.fillMaxWidth().basicMarquee(iterations = Int.MAX_VALUE, initialDelayMillis = 1500, repeatDelayMillis = 0, spacing = MarqueeSpacing(90.dp), velocity = 55.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(8.dp).background(k.color, CircleShape))
-                    Spacer(Modifier.width(10.dp))
-                    Text(k.text, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1)
-                    if (ticks.size > 1) Text("   ${ticks.indexOf(k) + 1}/${ticks.size}", fontSize = 12.sp, color = Hz.muted)
+                    ticks.forEach { k ->
+                        Box(Modifier.size(9.dp).background(k.color, CircleShape))
+                        Spacer(Modifier.width(10.dp))
+                        Text(k.text, fontSize = 19.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1, softWrap = false)
+                        Spacer(Modifier.width(48.dp))
+                    }
                 }
             }
         }

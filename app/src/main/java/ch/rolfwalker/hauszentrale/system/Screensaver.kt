@@ -34,14 +34,32 @@ class Screensaver : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        isInteractive = false; isFullscreen = true; isScreenBright = true
+        isInteractive = true; isFullscreen = true; isScreenBright = true
         val view = ComposeView(this).apply { setContent { HauszentraleTheme { ScreensaverContent() } } }
         window.decorView.setViewTreeLifecycleOwner(this)
         window.decorView.setViewTreeSavedStateRegistryOwner(this)
         setContentView(view)
     }
 
+    /**
+     * Any key ends the screensaver and opens the Hauszentrale: Google TV would otherwise go back to its own home screen.
+     * The dream is in front while the key arrives, so it may start the launcher.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && !leaving) {
+            leaving = true
+            runCatching {
+                startActivity(android.content.Intent(this, ch.rolfwalker.hauszentrale.MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+            finish()
+        }
+        return true
+    }
+    private var leaving = false
+
     override fun onDreamingStarted() {
+        leaving = false
         super.onDreamingStarted()
         HouseMonitor.acquire(); Travel.acquireView()
         registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
