@@ -90,10 +90,10 @@ object ReliefMap {
  * circle of the server's radius, short trails, labels.
  */
 @Composable
-fun FlightMap(st: FlightState, selected: String?, now: Long, zoom: Float, modifier: Modifier) {
+fun FlightMap(st: FlightState, selected: String?, now: () -> Long, motion: PlaneMotion, zoom: Float, modifier: Modifier) {
     val ctx = LocalContext.current
     val img = remember { ReliefMap.image(ctx) }
-    val tm = rememberTextMeasurer()
+    val tm = rememberCachedMeasurer()
     val town = TextStyle(fontSize = 9.sp, color = Color.White.copy(alpha = 0.55f))
     val field = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, color = Hz.teal.copy(alpha = 0.75f))
     val peak = TextStyle(fontSize = 8.5.sp, color = Color(0xFFE8DCC0).copy(alpha = 0.6f))
@@ -104,10 +104,10 @@ fun FlightMap(st: FlightState, selected: String?, now: Long, zoom: Float, modifi
     Canvas(modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF161C22)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
         val homeLat = if (st.homeLat != 0.0) st.homeLat else SkyGeo.EYE_LAT
         val homeLon = if (st.homeLon != 0.0) st.homeLon else SkyGeo.EYE_LON
-        val secs = (now - st.at) / 1000.0
+        val t = now()
         val sel = st.planes.firstOrNull { it.hex == selected }
         val home = ReliefMap.px(homeLat, homeLon)
-        val centre = if (zoom > 1f && sel != null) SkyGeo.now(sel, secs).let { (a, b) -> ReliefMap.px(a, b) } else home
+        val centre = if (zoom > 1f && sel != null) motion.pos(sel, t).let { (a, b) -> ReliefMap.px(a, b) } else home
         // the whole radius plus a margin fits the shorter side
         val spanPx = (st.radiusKm.coerceAtLeast(10.0) * 2.15 * 1000 / ReliefMap.M_PER_PX).toFloat() / zoom
         val k = minOf(size.width, size.height) / spanPx
@@ -150,17 +150,18 @@ fun FlightMap(st: FlightState, selected: String?, now: Long, zoom: Float, modifi
         st.planes.forEach { p ->
             val col = planeColor(p)
             val trail = st.trails[p.hex].orEmpty()
+            val (la, lo) = motion.pos(p, t)
+            val o = at(la, lo)
             if (trail.size > 1) {
                 val path = Path()
-                trail.forEachIndexed { i, (la, lo) -> val o = at(la, lo); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+                trail.forEachIndexed { i, (a, b) -> val q = at(a, b); if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }
+                path.lineTo(o.x, o.y)
                 drawPath(path, col.copy(alpha = 0.4f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
             }
-            val (la, lo) = SkyGeo.now(p, secs)
-            val o = at(la, lo)
             if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return@forEach
             val isSel = p.hex == selected
             if (isSel) drawCircle(Hz.accent, 13.dp.toPx(), o, style = Stroke(2.dp.toPx()))
-            drawPlane(o, (p.track ?: 0.0).toFloat(), (if (isSel) 11f else 9.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col, p.helicopter)
+            drawPlane(o, motion.track(p, t).toFloat(), (if (isSel) 11f else 9.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col, p.helicopter)
             if (!crowded || isSel || p.special != null) {
                 // label: logo disc, flight and altitude on a dark card next to the aircraft
                 logoVersion.let { }

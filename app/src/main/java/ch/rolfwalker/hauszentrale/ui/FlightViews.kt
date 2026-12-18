@@ -128,6 +128,89 @@ private fun rememberNow(): Long {
     return now
 }
 
+/** Text layouts kept between frames: measuring text is the expensive part of a drawing on the box. */
+class CachedMeasurer(private val m: androidx.compose.ui.text.TextMeasurer) {
+    private val cache = HashMap<Pair<String, TextStyle>, androidx.compose.ui.text.TextLayoutResult>()
+    fun measure(text: String, style: TextStyle): androidx.compose.ui.text.TextLayoutResult {
+        val k = text to style
+        cache[k]?.let { return it }
+        if (cache.size > 400) cache.clear()
+        return m.measure(text, style).also { cache[k] = it }
+    }
+}
+
+@Composable
+fun rememberCachedMeasurer(): CachedMeasurer { val m = rememberTextMeasurer(); return remember(m) { CachedMeasurer(m) } }
+
+/** Time for drawing, about 30 times a second; read it only inside a draw block, so only the drawing repeats. */
+@Composable
+fun rememberFrameClock(): androidx.compose.runtime.State<Long> {
+    val t = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            androidx.compose.runtime.withFrameMillis { }
+            val n = System.currentTimeMillis()
+            if (n - t.longValue >= 33) t.longValue = n
+        }
+    }
+    return t
+}
+
+/**
+ * Smooth motion between snapshots: each aircraft flies on along its track, and when a new position arrives the
+ * difference to where it was drawn melts away over 2,5 s instead of jumping.
+ */
+class PlaneMotion {
+    private class Seen(val plane: Plane, val at: Long)
+    private class Fix(val dLat: Double, val dLon: Double, val dTrack: Double, val start: Long)
+    private var lastAt = -1L
+    private var seen = HashMap<String, Seen>()
+    private val fixes = HashMap<String, Fix>()
+    private var at = 0L
+
+    fun update(st: FlightState) {
+        if (st.at == lastAt) return
+        val now = System.currentTimeMillis()
+        val next = HashMap<String, Seen>()
+        st.planes.forEach { p ->
+            val old = seen[p.hex]
+            if (old != null) {
+                val (oa, oo) = drawn(old.plane, old.at, now)
+                val (na, no) = SkyGeo.now(p, (now - st.at) / 1000.0)
+                val (dist, _) = SkyGeo.from(na, no, oa, oo)
+                val dt = ((track(old.plane, now) - (p.track ?: 0.0) + 540) % 360) - 180
+                if (dist < 4000) fixes[p.hex] = Fix(oa - na, oo - no, dt, now) else fixes.remove(p.hex)
+            }
+            next[p.hex] = Seen(p, st.at)
+        }
+        fixes.keys.retainAll(next.keys)
+        seen = next; lastAt = st.at; at = st.at
+    }
+
+    private fun weight(hex: String, now: Long): Double {
+        val f = fixes[hex] ?: return 0.0
+        val x = ((now - f.start) / 2500.0).coerceIn(0.0, 1.0)
+        return 1 - x * x * (3 - 2 * x)
+    }
+
+    private fun drawn(p: Plane, snapAt: Long, now: Long): Pair<Double, Double> {
+        val (a, o) = SkyGeo.now(p, (now - snapAt) / 1000.0)
+        val f = fixes[p.hex] ?: return a to o
+        val w = weight(p.hex, now)
+        return (a + f.dLat * w) to (o + f.dLon * w)
+    }
+
+    /** Where to draw the aircraft at [now]. */
+    fun pos(p: Plane, now: Long): Pair<Double, Double> = drawn(p, seen[p.hex]?.at ?: at, now)
+
+    /** Its heading at [now] (degrees). */
+    fun track(p: Plane, now: Long): Double {
+        val t = p.track ?: 0.0
+        val f = fixes[p.hex] ?: return t
+        return (t + f.dTrack * weight(p.hex, now) + 360) % 360
+    }
+}
+
 fun planeColor(p: Plane): Color = when {
     p.alarm -> Color(0xFFFF5A50)
     p.rega -> Color(0xFFFF4D4D)
@@ -183,7 +266,7 @@ fun SkyPlanes(state: FlightState, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val skyline = remember { SkyGeo.skyline(ctx) }
     val now = rememberNow()
-    val tm = rememberTextMeasurer()
+    val tm = rememberCachedMeasurer()
     val style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
     val sub = TextStyle(fontSize = 8.sp, color = Color.White.copy(alpha = 0.62f))
     Canvas(modifier.fillMaxSize()) {
@@ -221,12 +304,14 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
     var mapMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var zoom by remember { mutableStateOf(1f) }
     val now = rememberNow()
+    val clock = rememberFrameClock()
+    val motion = remember { PlaneMotion() }
     Page("Flüge über dem Haus", onBack, tv) {
         if (!st.configured) { Text("Noch nicht eingerichtet: Einstellungen → Flüge (Adresse und Schlüssel des Überflug-Servers).", fontSize = 13.sp, color = Hz.muted); return@Page }
         val head = when {
             st.error != null && st.planes.isEmpty() -> st.error!!
             st.at == 0L -> "Verbinde …"
-            else -> "${st.planes.size} Flugzeuge im Umkreis von ${st.radiusKm.toInt()} km · " + if (st.live) "live" else "Stand ${java.time.Instant.ofEpochMilli(st.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
+            else -> (if (st.planes.size == 1) "1 Flugzeug" else "${st.planes.size} Flugzeuge") + " im Umkreis von ${st.radiusKm.toInt()} km · " + if (st.live) "live" else "Stand ${java.time.Instant.ofEpochMilli(st.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted, modifier = Modifier.weight(1f))
@@ -260,6 +345,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             (st.planes + extra).sortedBy { it.distKm }
         }
         val view = st.copy(planes = shown)
+        motion.update(view)
         val list: @Composable (Modifier) -> Unit = { m ->
             LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(shown, key = { it.hex }) { p ->
@@ -273,7 +359,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
                 }
             }
         }
-        val map: @Composable (Modifier) -> Unit = { m -> if (mapMode) FlightMap(view, selected, now, zoom, m) else Radar(view, selected, now, m) }
+        val map: @Composable (Modifier) -> Unit = { m -> if (mapMode) FlightMap(view, selected, { clock.value }, motion, zoom, m) else Radar(view, selected, { clock.value }, motion, m) }
         if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             map(if (mapMode) Modifier.weight(1.25f).fillMaxHeight() else Modifier.fillMaxHeight().aspectRatio(1f))
             list(Modifier.weight(1f).fillMaxHeight())
@@ -348,8 +434,8 @@ private fun compass(b: Double) = listOf("N", "NO", "O", "SO", "S", "SW", "W", "N
 
 /** Top-down view: house in the middle, north up, rings, the direction the landscape looks to, short trails. */
 @Composable
-private fun Radar(st: FlightState, selected: String?, now: Long, modifier: Modifier) {
-    val tm = rememberTextMeasurer()
+private fun Radar(st: FlightState, selected: String?, now: () -> Long, motion: PlaneMotion, modifier: Modifier) {
+    val tm = rememberCachedMeasurer()
     val label = TextStyle(fontSize = 9.sp, color = Hz.faint)
     val plane = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
     Canvas(modifier.background(Hz.glass, RoundedCornerShape(16.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
@@ -379,21 +465,22 @@ private fun Radar(st: FlightState, selected: String?, now: Long, modifier: Modif
         drawCircle(Hz.accent, 4.dp.toPx(), c)
         drawCircle(Hz.accent.copy(alpha = 0.3f), 9.dp.toPx(), c, style = Stroke(1.dp.toPx()))
 
-        val secs = (now - st.at) / 1000.0
+        val t = now()
         st.planes.forEach { p ->
             val trail = st.trails[p.hex].orEmpty()
             val col = planeColor(p)
+            val (la, lo) = motion.pos(p, t)
+            val o = pos(la, lo)
             if (trail.size > 1) {
                 val path = Path()
-                trail.forEachIndexed { i, (la, lo) -> val o = pos(la, lo); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+                trail.forEachIndexed { i, (a, b) -> val q = pos(a, b); if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }
+                path.lineTo(o.x, o.y)
                 drawPath(path, col.copy(alpha = 0.35f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
             }
-            val (la, lo) = SkyGeo.now(p, secs)
-            val o = pos(la, lo)
             if ((o - c).getDistance() > r + 6) return@forEach
             val sel = p.hex == selected
             if (sel) drawCircle(Hz.accent, 12.dp.toPx(), o, style = Stroke(2.dp.toPx()))
-            drawPlane(o, (p.track ?: 0.0).toFloat(), (if (sel) 10f else 8.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col, p.helicopter)
+            drawPlane(o, motion.track(p, t).toFloat(), (if (sel) 10f else 8.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col, p.helicopter)
             if (sel || p.special != null || p.distKm < km * 0.35) {
                 val t = tm.measure(p.label, plane)
                 drawText(t, topLeft = Offset(o.x + 9.dp.toPx(), o.y - t.size.height / 2))
