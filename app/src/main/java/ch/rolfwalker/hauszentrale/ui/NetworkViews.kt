@@ -135,84 +135,83 @@ fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     Page("Netzwerk", onBack, tv) {
         if (n == null) { Text(p.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
         error?.let { Text(it, color = Hz.warnText, fontSize = 12.sp) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Column(Modifier.weight(1.2f).background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Externe IP", fontSize = 11.sp, color = Hz.muted)
-                        Text(n.ipv4 ?: "–", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = if (tv) 34.sp else 28.sp, color = Hz.text)
-                        n.ipv6?.let { Text(it, fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        StatusLine(n.connected, (if (n.connected) "Online seit " + Fmt.uptime(n.uptime) else "Internet: ${n.status}") + (n.model?.let { " · $it" } ?: ""))
-                    }
-                    Column(Modifier.weight(1f).background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Durchsatz (letzte 10 Minuten)", fontSize = 11.sp, color = Hz.muted)
-                        TrafficGraph(house.traffic, Modifier.fillMaxWidth().height(56.dp))
-                        Row {
-                            Text("↓ ${Fmt.rate((liveLast?.down ?: n.downRate))}", fontSize = 12.sp, color = Hz.teal, modifier = Modifier.weight(1f))
-                            Text("↑ ${Fmt.rate((liveLast?.up ?: n.upRate))}", fontSize = 12.sp, color = Hz.violet)
-                        }
-                        Text("Seit Neustart: ↓ ${Fmt.bytes(n.totalDown)} · ↑ ${Fmt.bytes(n.totalUp)}", fontSize = 10.sp, color = Hz.muted)
-                    }
+        TileGrid(tv) {
+            double("ip") {
+                Tile(tv, minHeight = 118.dp) {
+                    Text("Externe IP", fontSize = 10.5.sp, color = Hz.muted)
+                    Text(n.ipv4 ?: "–", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = if (tv) 30.sp else 24.sp, color = Hz.text, maxLines = 1)
+                    n.ipv6?.let { TileLine(it) }
+                    StatusLine(n.connected, (if (n.connected) "Online seit " + Fmt.uptime(n.uptime) else "Internet: ${n.status}") + (n.model?.let { " · $it" } ?: ""))
                 }
             }
-            item {
-                val guest = n.guestWifi
-                val sub = when {
-                    !Fritz.hasLogin -> "Zum Schalten in den Einstellungen einen Fritzbox-Benutzer eintragen"
-                    guest == null -> "Status nicht lesbar (Anmeldung prüfen)"
-                    else -> (if (guest) "Eingeschaltet" else "Ausgeschaltet") + (n.guestSsid?.let { " · $it" } ?: "")
-                }
-                val row: @Composable (Boolean) -> Unit = { f ->
-                    Row(
-                        Modifier.fillMaxWidth().background(if (f) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Gäste-WLAN", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
-                            Text(sub, fontSize = 11.sp, color = Hz.muted)
-                        }
-                        if (guest != null) Switch(guest, onCheckedChange = null)
+            double("rate") {
+                Tile(tv, minHeight = 118.dp) {
+                    Text("Durchsatz (letzte 2 Minuten)", fontSize = 10.5.sp, color = Hz.muted)
+                    TrafficGraph(house.traffic, Modifier.fillMaxWidth().height(44.dp))
+                    Row {
+                        Text("↓ ${Fmt.rate((liveLast?.down ?: n.downRate))}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.teal, modifier = Modifier.weight(1f))
+                        Text("↑ ${Fmt.rate((liveLast?.up ?: n.upRate))}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.violet)
                     }
-                }
-                if (guest != null) Focusable({ confirm = !guest }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f) { row(it) } else row(false)
-            }
-            item { ActionButton("QR-Code fürs Gäste-WLAN zeigen", { qr = true }) }
-            item {
-                Column(Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Wer ist daheim", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
-                    if (people.isEmpty()) Text("Unten ein Handy wählen und einer Person zuordnen. Ist eines ihrer Geräte im WLAN, gilt sie als daheim" + (if (tv) "; heimkommen wird auf dem Fernseher gemeldet." else "."), fontSize = 11.sp, color = Hz.muted)
-                    people.forEach { pp ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Dot(if (pp.home) Hz.ok else Hz.faint, 8.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(pp.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (pp.home) Hz.text else Hz.muted, modifier = Modifier.weight(1f))
-                            Text((if (pp.home) "daheim seit " else "weg seit ") + sinceText(pp.since), fontSize = 11.5.sp, color = if (pp.home) Hz.okText else Hz.muted)
-                        }
-                    }
-                    if (people.isNotEmpty()) Text("Weg gilt erst nach rund 10 Minuten ohne Gerät im WLAN. Stand alle 5 Minuten.", fontSize = 10.sp, color = Hz.faint)
+                    TileLine("Seit Neustart: ↓ ${Fmt.bytes(n.totalDown)} · ↑ ${Fmt.bytes(n.totalUp)}", Hz.faint)
                 }
             }
             val active = n.hosts.filter { it.active }
-            item {
-                Text("Geräte im Netz: ${active.size} aktiv · ${n.hosts.size} bekannt" + (if (n.hostsAt > 0) " · Stand ${Fmt.ago(n.hostsAt)}" else ""), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted, modifier = Modifier.padding(top = 8.dp))
+            item(key = "kDev") { KpiTile(tv, "Geräte im Netz", "${active.size}", "aktiv · ${n.hosts.size} bekannt") }
+            item(key = "kGuest") {
+                val guest = n.guestWifi
+                val sub = when {
+                    !Fritz.hasLogin -> "Fritzbox-Benutzer in den Einstellungen eintragen"
+                    guest == null -> "Status nicht lesbar (Anmeldung prüfen)"
+                    else -> n.guestSsid ?: "OK schaltet um"
+                }
+                Tile(tv, onClick = if (guest != null) ({ confirm = !guest }) else null, accent = if (guest == true) Hz.ok else null) {
+                    Text("Gäste-WLAN", fontSize = 10.5.sp, color = Hz.muted)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BigNumber(when (guest) { true -> "ein"; false -> "aus"; null -> "–" }, if (guest == true) Hz.okText else Hz.text, 24)
+                        Spacer(Modifier.weight(1f))
+                        if (guest != null) Switch(guest, onCheckedChange = null)
+                    }
+                    TileLine(sub)
+                }
             }
-            items(if (showAll) n.hosts else active, key = { it.mac + it.ip + it.name }) { h ->
-                val owner = remember(people, h.mac) { ch.rolfwalker.hauszentrale.home.Presence.owner(h.mac) }
-                Focusable({ if (h.mac.isNotBlank()) assign = h }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), focusScale = 1.01f) { f ->
-                    Row(Modifier.fillMaxWidth().background(if (f) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(if (h.active) Hz.ok else Hz.faint)
-                        Spacer(Modifier.width(8.dp))
-                        Text(h.name, fontSize = 13.sp, color = if (h.active) Hz.text else Hz.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        owner?.let { Text(it, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.okText, modifier = Modifier.padding(end = 10.dp)) }
-                        Text(listOf(h.ip.ifBlank { "–" }, if (h.wifi) "WLAN" else "LAN").joinToString(" · "), fontSize = 11.sp, color = Hz.muted)
+            item(key = "kQr") {
+                Tile(tv, onClick = { qr = true }) {
+                    Text("Gäste-WLAN", fontSize = 10.5.sp, color = Hz.muted)
+                    BigNumber("QR-Code", size = 22)
+                    TileLine("zum Verbinden zeigen")
+                }
+            }
+            val home = people.count { it.home }
+            if (people.isNotEmpty()) item(key = "kHome") { KpiTile(tv, "Daheim", "$home / ${people.size}", if (home == 0) "niemand" else people.filter { it.home }.joinToString(", ") { it.name }, color = if (home > 0) Hz.okText else Hz.text) }
+
+            header("Wer ist daheim")
+            if (people.isEmpty()) wide("noPeople") { Text("Unten ein Gerät wählen und einer Person zuordnen. Ist eines ihrer Geräte im WLAN, gilt sie als daheim" + (if (tv) "; heimkommen wird auf dem Fernseher gemeldet." else "."), fontSize = 11.sp, color = Hz.muted) }
+            people.forEach { pp ->
+                item(key = "p" + pp.name) {
+                    Tile(tv, accent = if (pp.home) Hz.ok else null, minHeight = 64.dp) {
+                        TileTitle(pp.name, if (pp.home) Hz.ok else Hz.faint)
+                        TileLine((if (pp.home) "daheim seit " else "weg seit ") + sinceText(pp.since), if (pp.home) Hz.okText else Hz.muted)
                     }
                 }
             }
-            item {
-                ActionButton(if (showAll) "Nur aktive Geräte" else "Alle bekannten Geräte zeigen", { showAll = !showAll; if (!showAll) Unit })
+            if (people.isNotEmpty()) wide("peopleNote") { Text("Weg gilt erst nach rund 10 Minuten ohne Gerät im WLAN. Stand alle 5 Minuten.", fontSize = 10.sp, color = Hz.faint) }
+
+            header("Geräte im Netz: ${active.size} aktiv · ${n.hosts.size} bekannt" + (if (n.hostsAt > 0) " · Stand ${Fmt.ago(n.hostsAt)}" else "") + " · OK ordnet zu")
+            (if (showAll) n.hosts else active).forEach { h ->
+                item(key = h.mac + h.ip + h.name) {
+                    val owner = remember(people, h.mac) { ch.rolfwalker.hauszentrale.home.Presence.owner(h.mac) }
+                    Tile(tv, onClick = { if (h.mac.isNotBlank()) assign = h }, minHeight = 64.dp) {
+                        TileTitle(h.name, if (h.active) Hz.ok else Hz.faint, if (h.wifi) "WLAN" else "LAN")
+                        TileLine(h.ip.ifBlank { "–" })
+                        owner?.let { TileLine(it, Hz.okText) }
+                    }
+                }
             }
-            item {
-                ActionButton("Geräteliste neu laden", { Fritz.invalidateHosts(); HouseMonitor.refreshNetwork() })
+            wide("btns") {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    ActionButton(if (showAll) "Nur aktive Geräte" else "Alle bekannten Geräte zeigen", { showAll = !showAll })
+                    ActionButton("Geräteliste neu laden", { Fritz.invalidateHosts(); HouseMonitor.refreshNetwork() })
+                }
             }
         }
     }

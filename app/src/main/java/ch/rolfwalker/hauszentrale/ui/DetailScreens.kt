@@ -73,47 +73,58 @@ fun ProxmoxScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     Page("Proxmox", onBack, tv) {
         if (px == null) { Text(house.proxmox.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
         error?.let { Text(it, color = Hz.warnText, fontSize = 12.sp) }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Section("Knoten") }
-            items(px.nodes, key = { "n" + it.name }) { n ->
-                RowCard(null) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(if (n.online) Hz.ok else Hz.warn)
-                        Spacer(Modifier.width(8.dp))
-                        Text(n.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.weight(1f))
-                        Text("CPU ${Fmt.pct(n.cpu * 100)} · RAM ${Fmt.bytes(n.mem)} / ${Fmt.bytes(n.maxMem)}", fontSize = 11.sp, color = Hz.muted)
+        TileGrid(tv) {
+            val running = px.guests.count { it.running }
+            header("Übersicht")
+            px.nodes.forEach { n ->
+                item(key = "n" + n.name) {
+                    Tile(tv, accent = if (n.online) null else Hz.warn) {
+                        TileTitle(n.name, if (n.online) Hz.ok else Hz.warn, if (n.online) "online" else "offline")
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Ring(n.cpu * 100, Hz.blue, Fmt.pct(n.cpu * 100), size = 40.dp, stroke = 4.dp, caption = "CPU", labelSize = 10)
+                            val memPct = if (n.maxMem > 0) n.mem * 100.0 / n.maxMem else 0.0
+                            Ring(memPct, Hz.violet, Fmt.pct(memPct), size = 40.dp, stroke = 4.dp, caption = "RAM", labelSize = 10)
+                        }
+                        TileLine("RAM ${Fmt.bytes(n.mem)} / ${Fmt.bytes(n.maxMem)}")
                     }
                 }
             }
-            item { Section("VMs und Container · OK für Aktionen") }
-            items(px.guests, key = { it.id }) { g ->
-                val busy = house.busy[g.id]
-                val idx = px.guests.indexOf(g)
-                Box(if (idx == 0) Modifier.focusRequester(first) else Modifier) {
-                    RowCard({ actionsFor = g }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Dot(when { busy != null -> Hz.accent; g.running -> Hz.ok; else -> Hz.faint })
-                            Spacer(Modifier.width(8.dp))
-                            Text("${g.vmid}", fontSize = 11.sp, color = Hz.muted, modifier = Modifier.width(34.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(g.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
-                                Text(
-                                    busy ?: (if (g.running) "läuft seit ${Fmt.uptime(g.uptime)}" else statusDe(g.status)) + " · ${g.kind} · ${g.node}",
-                                    fontSize = 10.5.sp, color = if (busy != null) Hz.accent else Hz.muted,
-                                )
+            item(key = "kpiGuests") { KpiTile(tv, "VMs und Container", "$running / ${px.guests.size}", "laufen", color = if (running == px.guests.size) Hz.okText else Hz.text) }
+            px.extra?.let { x ->
+                val upd = x.updates.values.sumOf { it.size }
+                item(key = "kpiUpd") { KpiTile(tv, "Updates", if (upd == 0) "aktuell" else "$upd", if (upd == 0) "alle Knoten" else "Pakete verfügbar", color = if (upd == 0) Hz.okText else Hz.accent) }
+                item(key = "kpiFail") { KpiTile(tv, "Fehlgeschlagen (24 h)", "${x.failedTasks.size}", "Aufgaben", color = if (x.failedTasks.isEmpty()) Hz.okText else Hz.warnText, accent = if (x.failedTasks.isEmpty()) null else Hz.warn) }
+            }
+            header("VMs und Container · OK für Aktionen")
+            px.guests.forEachIndexed { idx, g ->
+                item(key = g.id) {
+                    val busy = house.busy[g.id]
+                    Tile(tv, if (idx == 0) Modifier.focusRequester(first) else Modifier, onClick = { actionsFor = g }) {
+                        TileTitle(g.name, when { busy != null -> Hz.accent; g.running -> Hz.ok; else -> Hz.faint }, "${g.vmid}")
+                        TileLine(busy ?: (if (g.running) "läuft seit ${Fmt.uptime(g.uptime)}" else statusDe(g.status)), if (busy != null) Hz.accent else Hz.muted)
+                        if (g.running) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("CPU", fontSize = 9.5.sp, color = Hz.muted, modifier = Modifier.width(30.dp)); Box(Modifier.weight(1f)) { TileBar(g.cpu * 100, Hz.blue) }
                             }
-                            if (g.running) Text("CPU ${Fmt.pct(g.cpu * 100)} · ${Fmt.bytes(g.mem)} / ${Fmt.bytes(g.maxMem)}", fontSize = 11.sp, color = Hz.muted)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("RAM", fontSize = 9.5.sp, color = Hz.muted, modifier = Modifier.width(30.dp)); Box(Modifier.weight(1f)) { TileBar(if (g.maxMem > 0) g.mem * 100.0 / g.maxMem else 0.0, Hz.violet) }
+                            }
                         }
+                        TileLine("${g.kind} · ${g.node}" + if (g.running) " · ${Fmt.bytes(g.mem)}" else "", Hz.faint)
                     }
                 }
             }
             if (px.storages.isNotEmpty()) {
-                item { Section("Speicher") }
-                items(px.storages, key = { "s" + it.node + it.name }) { s ->
-                    RowCard(null) {
-                        Row { Text(s.name + if (s.shared) "" else " · ${s.node}", fontSize = 12.sp, color = Hz.text, modifier = Modifier.weight(1f)); Text("${Fmt.bytes(s.used)} / ${Fmt.bytes(s.total)}", fontSize = 11.sp, color = Hz.muted) }
-                        Spacer(Modifier.height(6.dp))
-                        Bar(s.percent, if (s.percent >= ch.rolfwalker.hauszentrale.data.Settings.storageWarnPercent) Hz.warn else Hz.blue)
+                header("Speicher")
+                px.storages.forEach { st ->
+                    item(key = "s" + st.node + st.name) {
+                        val warn = st.percent >= ch.rolfwalker.hauszentrale.data.Settings.storageWarnPercent
+                        Tile(tv, accent = if (warn) Hz.warn else null) {
+                            TileTitle(st.name, null, Fmt.pct(st.percent))
+                            TileBar(st.percent, if (warn) Hz.warn else Hz.blue)
+                            TileLine("${Fmt.bytes(st.used)} / ${Fmt.bytes(st.total)}")
+                            TileLine(if (st.shared) "gemeinsam" else st.node, Hz.faint)
+                        }
                     }
                 }
             }
@@ -163,49 +174,66 @@ fun SynologyScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
     Page("Synology", onBack, tv) {
         if (syn == null) { Text(house.synology.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text(listOfNotNull(syn.model, syn.dsm, syn.uptime?.let { "läuft seit " + upDe(it) }).joinToString(" · "), fontSize = 12.sp, color = Hz.muted) }
-            item {
-                InfoRow(tv) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        syn.cpu?.let { Ring(it.toDouble(), Hz.blue, "$it %", size = 44.dp, stroke = 4.dp, caption = "CPU", labelSize = 11) }
-                        syn.mem?.let { Ring(it.toDouble(), Hz.violet, "$it %", size = 44.dp, stroke = 4.dp, caption = "RAM" + (syn.memTotal?.let { m -> " · " + Fmt.bytes(m) } ?: ""), labelSize = 11) }
-                        if (syn.rx != null) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("↓ ${Fmt.rate(syn.rx)}", fontSize = 13.sp, color = Hz.teal); Text("↑ ${Fmt.rate(syn.tx ?: 0)}", fontSize = 13.sp, color = Hz.violet)
-                            Text("Netzwerk", fontSize = 10.sp, color = Hz.muted)
-                        }
-                        syn.sysTemp?.let { Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            BigNumber("$it °C", if (syn.tempWarn) Hz.warnText else Hz.text, 18); Text("System", fontSize = 10.sp, color = Hz.muted)
-                        } }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            StatusLine(syn.dsmUpdate == null, syn.dsmUpdate?.let { "DSM-Update: $it" } ?: "DSM aktuell")
-                        }
+        TileGrid(tv) {
+            wide("top") { Text(listOfNotNull(syn.model, syn.dsm, syn.uptime?.let { "läuft seit " + upDe(it) }).joinToString(" · "), fontSize = 12.sp, color = Hz.muted) }
+            syn.cpu?.let { c -> item(key = "cpu") { KpiTile(tv, "CPU", "$c %", "Auslastung", ring = c.toDouble(), ringColor = Hz.blue) } }
+            syn.mem?.let { m -> item(key = "mem") { KpiTile(tv, "RAM", "$m %", syn.memTotal?.let { "von " + Fmt.bytes(it) }, ring = m.toDouble(), ringColor = Hz.violet) } }
+            if (syn.rx != null) item(key = "net") {
+                Tile(tv) {
+                    Text("Netzwerk", fontSize = 10.5.sp, color = Hz.muted)
+                    BigNumber("↓ ${Fmt.rate(syn.rx)}", Hz.teal, 17)
+                    BigNumber("↑ ${Fmt.rate(syn.tx ?: 0)}", Hz.violet, 17)
+                }
+            }
+            syn.sysTemp?.let { t -> item(key = "temp") { KpiTile(tv, "Temperatur", "$t °C", "System", color = if (syn.tempWarn) Hz.warnText else Hz.text, accent = if (syn.tempWarn) Hz.warn else null) } }
+            item(key = "dsm") { KpiTile(tv, "DSM", if (syn.dsmUpdate == null) "aktuell" else "Update", syn.dsmUpdate ?: syn.dsm, color = if (syn.dsmUpdate == null) Hz.okText else Hz.accent) }
+            syn.containers?.let { cs -> item(key = "cnt") { KpiTile(tv, "Container", "${cs.count { it.running }} / ${cs.size}", "laufen", color = if (cs.all { it.running }) Hz.okText else Hz.text) } }
+            if (syn.missing.isNotEmpty()) wide("miss") { Text("Nicht lesbar: " + syn.missing.joinToString(", ") + ". Dem Benutzer in DSM Administratorrechte geben, um das zu sehen.", fontSize = 11.sp, color = Hz.warnText) }
+            if (syn.volumes.isNotEmpty()) header("Volumes")
+            syn.volumes.forEach { v ->
+                item(key = "v" + v.name) {
+                    val warn = v.percent >= ch.rolfwalker.hauszentrale.data.Settings.storageWarnPercent
+                    Tile(tv, accent = if (!v.healthy || warn) Hz.warn else null) {
+                        TileTitle(v.name, if (v.healthy) Hz.ok else Hz.warn, Fmt.pct(v.percent))
+                        TileBar(v.percent, if (warn) Hz.warn else Hz.teal)
+                        TileLine("${Fmt.bytes(v.used)} / ${Fmt.bytes(v.total)}")
+                        if (!v.healthy) TileLine(v.status, Hz.warnText)
                     }
                 }
             }
-            if (syn.missing.isNotEmpty()) item { Text("Nicht lesbar: " + syn.missing.joinToString(", ") + ". Dem Benutzer in DSM Administratorrechte geben, um das zu sehen.", fontSize = 11.sp, color = Hz.warnText) }
-            if (syn.volumes.isNotEmpty()) item { Section("Volumes") }
-            items(syn.volumes, key = { "v" + it.name }) { v ->
-                RowCard(null) {
-                    Row { StatusLine(v.healthy, v.name); Spacer(Modifier.weight(1f)); Text("${Fmt.bytes(v.used)} / ${Fmt.bytes(v.total)} · ${Fmt.pct(v.percent)}", fontSize = 11.sp, color = Hz.muted) }
-                    Spacer(Modifier.height(6.dp))
-                    Bar(v.percent, if (v.percent >= ch.rolfwalker.hauszentrale.data.Settings.storageWarnPercent) Hz.warn else Hz.teal)
+            if (syn.disks.isNotEmpty()) header("Disks")
+            syn.disks.forEach { d ->
+                item(key = "d" + d.name) {
+                    Tile(tv, accent = if (d.healthy) null else Hz.warn) {
+                        TileTitle(d.name, if (d.healthy) Hz.ok else Hz.warn)
+                        d.temp?.let { BigNumber("$it °C", size = 20) }
+                        TileLine(d.status.ifBlank { "normal" }, if (d.healthy) Hz.muted else Hz.warnText)
+                    }
                 }
             }
-            if (syn.disks.isNotEmpty()) item { Section("Disks") }
-            items(syn.disks, key = { "d" + it.name }) { d ->
-                InfoRow(tv) { Row { StatusLine(d.healthy, d.name); Spacer(Modifier.weight(1f)); Text((d.temp?.let { "$it °C · " } ?: "") + d.status, fontSize = 11.sp, color = Hz.muted) } }
-            }
-            if (syn.backups.isNotEmpty()) item { Section("Hyper Backup") }
-            items(syn.backups, key = { "b" + it.name }) { b ->
-                InfoRow(tv) { Row { StatusLine(if (b.failed || b.stale) false else if (b.ok) true else null, b.name); Spacer(Modifier.weight(1f)); Text(listOfNotNull(resultDe(b.result), b.at?.let { "zuletzt " + Fmt.dateTime(it) + (b.ageDays?.takeIf { d -> d >= 2 }?.let { d -> " ($d Tage)" } ?: "") } ?: b.time, b.nextAt?.let { "nächstes " + Fmt.dateTime(it) }).joinToString(" · "), fontSize = 11.sp, color = if (b.failed || b.stale) Hz.warnText else Hz.muted) }
-                    b.error?.let { Text(it, fontSize = 10.5.sp, color = Hz.warnText) } }
+            if (syn.backups.isNotEmpty()) header("Hyper Backup")
+            syn.backups.forEach { b ->
+                item(key = "b" + b.name) {
+                    val bad = b.failed || b.stale
+                    Tile(tv, accent = if (bad) Hz.warn else null) {
+                        TileTitle(b.name, if (bad) Hz.warn else if (b.ok) Hz.ok else Hz.faint)
+                        resultDe(b.result)?.let { TileLine(it, if (bad) Hz.warnText else Hz.text) }
+                        TileLine((b.at?.let { "zuletzt " + Fmt.dateTime(it) + (b.ageDays?.takeIf { d -> d >= 2 }?.let { d -> " ($d Tage)" } ?: "") } ?: b.time ?: "noch nie"), if (bad) Hz.warnText else Hz.muted)
+                        b.nextAt?.let { TileLine("nächstes " + Fmt.dateTime(it), Hz.faint) }
+                        b.error?.let { TileLine(it, Hz.warnText, 2) }
+                    }
+                }
             }
             syn.containers?.let { cs ->
-                item { Section("Container (${cs.count { it.running }} von ${cs.size} laufen)") }
-                if (cs.isEmpty()) item { Text("Keine Container.", fontSize = 11.sp, color = Hz.muted) }
-                items(cs, key = { "c" + it.name }) { c ->
-                    InfoRow(tv) { Row { StatusLine(if (c.running) true else null, c.name); Spacer(Modifier.weight(1f)); Text(if (c.running) "läuft" else containerDe(c.status), fontSize = 11.sp, color = Hz.muted) } }
+                header("Container (${cs.count { it.running }} von ${cs.size} laufen)")
+                if (cs.isEmpty()) wide("nocnt") { Text("Keine Container.", fontSize = 11.sp, color = Hz.muted) }
+                cs.forEach { c ->
+                    item(key = "c" + c.name) {
+                        Tile(tv, minHeight = 52.dp) {
+                            TileTitle(c.name, if (c.running) Hz.ok else Hz.faint)
+                            TileLine(if (c.running) "läuft" else containerDe(c.status))
+                        }
+                    }
                 }
             }
         }
