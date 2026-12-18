@@ -94,10 +94,15 @@ object StatusOverlay {
                 logo(g.home.team.logo)?.let { addView(it) }
                 addView(text(" ${g.home.team.abbr} ${g.score ?: "0:0"} ${g.away.team.abbr} ", 14f, Color.WHITE, bold = true))
                 logo(g.away.team.logo)?.let { addView(it) }
-                val when_ = if (g.status == "intermission") "Pause" else listOfNotNull(g.periodShort ?: g.period, g.clock).joinToString(" ")
-                if (when_.isNotBlank()) addView(text("  $when_", 11f, Color.rgb(205, 212, 222)))
+                // period as a small green badge with black text (no game clock)
+                val when_ = if (g.status == "intermission") "Pause" else (g.periodShort ?: g.period).orEmpty()
+                if (when_.isNotBlank()) addView(text(when_, 12f, Color.BLACK, bold = true).apply {
+                    setShadowLayer(0f, 0f, 0f, 0)
+                    setPadding(dp(6f), dp(1f), dp(6f), dp(1f))
+                    background = GradientDrawable().apply { cornerRadius = dp(6f).toFloat(); setColor(Color.rgb(74, 210, 140)) }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
             }
-            sig.append("h${g.score}${g.clock}${g.status}${ch.rolfwalker.hauszentrale.net.Logos.version.value}")
+            sig.append("h${g.score}${g.periodShort}${g.status}${ch.rolfwalker.hauszentrale.net.Logos.version.value}")
         }
 
         // kitchen timer
