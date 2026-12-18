@@ -52,7 +52,7 @@ object Transfer {
 
     private val settingKeys = listOf(
         "proxmoxUrl", "proxmoxTokenId", "proxmoxFingerprint", "synologyUrl", "synologyUser", "synologyFingerprint",
-        "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer",
+        "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer", "flightFavorites",
     )
     private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN)
 
@@ -65,7 +65,7 @@ object Transfer {
             if (str("synologyUrl").isNotBlank() && (Secrets.SYNOLOGY_PASSWORD in k || str("synologyUser").isNotBlank())) add("Synology: ${str("synologyUser")} @ ${str("synologyUrl")}" + if (Secrets.SYNOLOGY_PASSWORD in k) " mit Passwort" else "")
             if (str("fritzUrl").isNotBlank()) add("Fritzbox: ${str("fritzUrl")}" + if (Secrets.FRITZ_PASSWORD in k) " mit Anmeldung" else "")
             if (str("eufyEmail").isNotBlank()) add("Eufy: ${str("eufyEmail")}" + if (Secrets.EUFY_PASSWORD in k) " mit Passwort" else "")
-            if (str("flightServer").isNotBlank()) add("Flüge: ${str("flightServer")}" + if (Secrets.FLIGHT_TOKEN in k) " mit Schlüssel" else "")
+            if (str("flightServer").isNotBlank()) add("Flüge: ${str("flightServer")}" + (if (Secrets.FLIGHT_TOKEN in k) " mit Schlüssel" else "") + str("flightFavorites").takeIf { it.isNotBlank() }?.let { " · Favoriten $it" }.orEmpty())
             if (str("weatherName").isNotBlank()) add("Wetter: ${str("weatherName")}")
             p["notify"]?.jsonObject?.let { n -> add("Benachrichtigungen von ${(n["name"] as? JsonPrimitive)?.contentOrNull ?: "diesem Handy"} anzeigen (koppeln)") }
         }
@@ -82,6 +82,7 @@ object Transfer {
             put("fritzUrl", Settings.fritzUrl); put("fritzUser", Settings.fritzUser); put("netEnabled", Settings.netEnabled.toString())
             put("eufyEmail", Settings.eufyEmail)
             put("flightServer", Settings.flightServer)
+            put("flightFavorites", Settings.flightFavorites.joinToString(","))
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
         put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
@@ -101,6 +102,7 @@ object Transfer {
         str("netEnabled")?.toBooleanStrictOrNull()?.let { Settings.netEnabled = it }
         str("eufyEmail")?.takeIf { it.isNotBlank() }?.let { Settings.eufyEmail = it }
         str("flightServer")?.takeIf { it.isNotBlank() }?.let { Settings.flightServer = it }
+        str("flightFavorites")?.let { f -> Settings.flightFavorites = (Settings.flightFavorites + f.split(',').filter { it.isNotBlank() }).distinct() }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }
         p["notify"]?.jsonObject?.let { Notify.pair(it) }

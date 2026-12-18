@@ -52,6 +52,7 @@ object Settings {
         flightOverhead = p.getBoolean("flightOverhead", false)
         flightSky = p.getBoolean("flightSky", true)
         flightPrivate = p.getBoolean("flightPrivate", false)
+        flightFavorites = p.getString("flightFavorites", "")!!.split(',').filter { it.isNotBlank() }
         expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
     }
 
@@ -107,6 +108,8 @@ object Settings {
     var flightSky by prefB("flightSky", true)
     /** Also private flights (no airline); off: only airlines, Rega, military and emergencies. */
     var flightPrivate by prefB("flightPrivate", false)
+    /** ICAO callsigns (RGA8, SWR38): a note on the TV as soon as one is in the air, anywhere. */
+    var flightFavorites by prefList("flightFavorites")
 
     /** Guests (`node/vmid`) seen running; a stopped one in this set raises a warning until acknowledged. */
     var expectedRunning by prefSet("expectedRunning")

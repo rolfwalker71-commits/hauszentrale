@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Flight
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -233,24 +234,53 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             ActionButton("Radar", { mapMode = false }, primary = !mapMode)
             if (mapMode) ActionButton(if (zoom > 1f) "Ganzes Gebiet" else "Näher", { zoom = if (zoom > 1f) 1f else 2.5f })
         }
+        val favs = ch.rolfwalker.hauszentrale.data.Settings.flightFavorites
+        if (favs.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            favs.forEach { cs ->
+                val fp = st.favorites[cs]
+                val text = when {
+                    cs !in st.favorites -> "$cs · wird geprüft"
+                    fp == null -> "$cs · nicht in der Luft"
+                    else -> "$cs · unterwegs, ${Fmt.km(fp.distKm).substringBefore(" (")} ${compass(fp.bearing)}"
+                }
+                Row(
+                    Modifier.background(if (fp != null) Hz.accent.copy(alpha = 0.18f) else Color(0x14FFFFFF), RoundedCornerShape(50)).border(1.dp, if (fp != null) Hz.accent.copy(alpha = 0.6f) else Color(0x30FFFFFF), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.Star, null, tint = if (fp != null) Hz.accent else Hz.faint, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(text, fontSize = 11.sp, color = if (fp != null) Hz.text else Hz.muted)
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
+        // favourites in the air far away join the list (and the map, when they are on it)
+        val shown = remember(st.planes, st.favorites) {
+            val extra = st.favorites.values.filterNotNull().filter { f -> st.planes.none { it.hex == f.hex } }
+            (st.planes + extra).sortedBy { it.distKm }
+        }
+        val view = st.copy(planes = shown)
         val list: @Composable (Modifier) -> Unit = { m ->
             LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(st.planes, key = { it.hex }) { p ->
-                    Focusable({ selected = if (selected == p.hex) null else p.hex }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f, onFocus = { if (it && tv) selected = p.hex }) { f ->
-                        PlaneRow(p, f || selected == p.hex)
+                items(shown, key = { it.hex }) { p ->
+                    Focusable(
+                        { selected = if (selected == p.hex) null else p.hex }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f,
+                        onLongClick = { Flights.toggleFavorite(p) },
+                        onFocus = { if (it && tv) selected = p.hex },
+                    ) { f ->
+                        PlaneRow(p, f || selected == p.hex, p.callsign?.trim() in favs)
                     }
                 }
             }
         }
-        val view: @Composable (Modifier) -> Unit = { m -> if (mapMode) FlightMap(st, selected, now, zoom, m) else Radar(st, selected, now, m) }
+        val map: @Composable (Modifier) -> Unit = { m -> if (mapMode) FlightMap(view, selected, now, zoom, m) else Radar(view, selected, now, m) }
         if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            view(if (mapMode) Modifier.weight(1.25f).fillMaxHeight() else Modifier.fillMaxHeight().aspectRatio(1f))
+            map(if (mapMode) Modifier.weight(1.25f).fillMaxHeight() else Modifier.fillMaxHeight().aspectRatio(1f))
             list(Modifier.weight(1f).fillMaxHeight())
         } else BoxWithConstraints(Modifier.fillMaxSize()) {
             val viewH = if (mapMode) maxHeight * 0.55f else minOf(maxWidth, maxHeight * 0.5f)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                view(Modifier.fillMaxWidth().height(viewH))
+                map(Modifier.fillMaxWidth().height(viewH))
                 list(Modifier.fillMaxWidth().weight(1f))
             }
         }
@@ -258,7 +288,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
 }
 
 @Composable
-private fun PlaneRow(p: Plane, focused: Boolean) {
+private fun PlaneRow(p: Plane, focused: Boolean, favorite: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().background(if (focused) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -267,6 +297,7 @@ private fun PlaneRow(p: Plane, focused: Boolean) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (favorite) { Icon(androidx.compose.material.icons.Icons.Filled.Star, "Favorit", tint = Hz.accent, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(4.dp)) }
                 Text(p.label, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Hz.text)
                 p.airline?.takeIf { it != p.label }?.let { Text("  $it", fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 p.special?.let {
@@ -310,6 +341,8 @@ fun AirlineBadge(p: Plane, size: androidx.compose.ui.unit.Dp) {
         }
     }
 }
+
+fun compassName(b: Double) = compass(b)
 
 private fun compass(b: Double) = listOf("N", "NO", "O", "SO", "S", "SW", "W", "NW")[(((b + 22.5) % 360) / 45).toInt()]
 

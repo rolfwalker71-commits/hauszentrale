@@ -90,6 +90,8 @@ data class FlightState(
     val trails: Map<String, List<Pair<Double, Double>>> = emptyMap(),
     val homeLat: Double = 0.0,
     val homeLon: Double = 0.0,
+    /** Favourite callsign → the aircraft while it flies, null when it is not in the air; missing = not checked yet. */
+    val favorites: Map<String, Plane?> = emptyMap(),
 )
 
 /**
@@ -112,6 +114,9 @@ object Flights {
     private var pollEvery = 0L
     private var retryJob: Job? = null
     private val noted = LinkedHashMap<String, Long>()
+    private var favJob: Job? = null
+    /** Favourite → when it was last seen in the air (a new note only after 30 minutes without). */
+    private val favSeen = mutableMapOf<String, Long>()
 
     val configured: Boolean get() = Settings.flightServer.isNotBlank() && Secrets.has(Secrets.FLIGHT_TOKEN)
 
@@ -169,6 +174,77 @@ object Flights {
             if (every > 0) pollJob = scope.launch { while (isActive) { pollNow(); delay(every) } }
         }
         if (!wantLive && _state.value.live) _state.value = _state.value.copy(live = false)
+        // favourites: on the TV all the time (for the notes), elsewhere while the flight screen is open
+        val tv = ::app.isInitialized && ch.rolfwalker.hauszentrale.system.Device.isTv(app)
+        val wantFav = configured && Settings.flightFavorites.isNotEmpty() && ((tv && bgUsers > 0) || liveUsers > 0)
+        if (wantFav && favJob?.isActive != true) favJob = scope.launch { while (isActive) { checkFavorites(); delay(120_000) } }
+        if (!wantFav) { favJob?.cancel(); favJob = null }
+    }
+
+    // --- favourites ---------------------------------------------------------------------------------------
+
+    /** Adds a flight number, callsign or registration; the server reads it as an ICAO callsign. Returns it, or throws. */
+    suspend fun addFavorite(input: String): String {
+        val q = input.trim()
+        require(q.length in 2..12) { "Bitte ein Rufzeichen wie RGA8 oder eine Flugnummer wie LX 38" }
+        val found = get("/api/find?q=" + java.net.URLEncoder.encode(q, "UTF-8"))
+        val cs = (found?.s("callsign") ?: found?.a("aircraft")?.firstOrNull()?.jsonObject?.s("callsign")?.trim() ?: q.uppercase().filter { it.isLetterOrDigit() })
+            .takeIf { it.matches(Regex("^[A-Z0-9]{2,8}$")) } ?: error("Das ist kein gültiges Rufzeichen")
+        if (cs !in Settings.flightFavorites) Settings.flightFavorites = Settings.flightFavorites + cs
+        synchronized(this) { update() }
+        scope.launch { checkFavorites() }
+        return cs
+    }
+
+    fun removeFavorite(cs: String) {
+        Settings.flightFavorites = Settings.flightFavorites - cs
+        favSeen.remove(cs)
+        _state.value = _state.value.copy(favorites = _state.value.favorites - cs)
+        synchronized(this) { update() }
+    }
+
+    fun toggleFavorite(p: Plane) {
+        val cs = p.callsign?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        if (cs in Settings.flightFavorites) removeFavorite(cs)
+        else { Settings.flightFavorites = Settings.flightFavorites + cs; synchronized(this) { update() }; scope.launch { checkFavorites() } }
+    }
+
+    private val favLock = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun checkFavorites() {
+        if (!favLock.tryLock()) return
+        try {
+            for (cs in Settings.flightFavorites) {
+                val res = runCatching { get("/api/flight/$cs") }.getOrElse { continue }
+                val plane = res?.a("aircraft")?.mapNotNull { runCatching { plane(it.jsonObject) }.getOrNull() }?.firstOrNull { !it.onGround }
+                _state.value = _state.value.copy(favorites = _state.value.favorites + (cs to plane))
+                if (plane != null) {
+                    val now = System.currentTimeMillis()
+                    val last = favSeen[cs]
+                    favSeen[cs] = now
+                    if (last == null || now - last > 30 * 60_000) noteFavorite(plane)
+                }
+                delay(2_000)
+            }
+        } finally { favLock.unlock() }
+    }
+
+    private fun noteFavorite(p: Plane) {
+        if (!::app.isInitialized || !Settings.overlay) return
+        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) WarningOverlay.flight(app, p, favorite = true)
+    }
+
+    private suspend fun get(path: String): JsonObject? {
+        val req = request(path)?.build() ?: return null
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            client.newCall(req).execute().use { r ->
+                when {
+                    r.code == 401 -> error("Der Zugangsschlüssel stimmt nicht")
+                    !r.isSuccessful -> error(runCatching { json.parseToJsonElement(r.body.string()).jsonObject.s("error") }.getOrNull() ?: "Der Server antwortet mit ${r.code}")
+                    else -> json.parseToJsonElement(r.body.string()).jsonObject
+                }
+            }
+        }
     }
 
     // --- live socket ----------------------------------------------------------------------------------------
@@ -264,7 +340,7 @@ object Flights {
         if (stale && viewUsers > 0 && !staleFallback) synchronized(this) { staleFallback = true; update() }
         if (stale && staleFallback) return
         val target = snap.o("target")
-        _state.value = FlightState(true, if (stale) emptyList() else planes, at, radius, live, null, trails, target.d("lat") ?: 0.0, target.d("lon") ?: 0.0)
+        _state.value = FlightState(true, if (stale) emptyList() else planes, at, radius, live, null, trails, target.d("lat") ?: 0.0, target.d("lon") ?: 0.0, _state.value.favorites)
         if (!stale) note(planes)
     }
 

@@ -285,6 +285,24 @@ private fun FlightSettings(tv: Boolean) {
             }
         }, primary = true)
         TestResult(test) {}
+        Text("Favoriten", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+        Text("Rufzeichen wie RGA8 oder Flugnummern wie LX 38. Der TV meldet sich, sobald ein Favorit in der Luft ist, egal wo (Prüfung alle 2 Minuten). In der Flug-Ansicht: OK lange drücken setzt oder entfernt einen Favoriten.", fontSize = 10.5.sp, color = Hz.muted)
+        var fav by remember { mutableStateOf("") }
+        var favMsg by remember { mutableStateOf<Test?>(null) }
+        Field("Rufzeichen oder Flugnummer", fav, { fav = it }, placeholder = "RGA8")
+        ActionButton("Hinzufügen", {
+            scope.launch {
+                favMsg = Test.Running
+                favMsg = runCatching { ch.rolfwalker.hauszentrale.home.Flights.addFavorite(fav) }.fold({ fav = ""; Test.Ok("$it hinzugefügt") }, { Test.Fail(it.message ?: "Fehler") })
+            }
+        })
+        TestResult(favMsg) {}
+        Settings.flightFavorites.forEach { cs ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("★ $cs", fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f))
+                ActionButton("Entfernen", { ch.rolfwalker.hauszentrale.home.Flights.removeFavorite(cs) })
+            }
+        }
         Toggle("Privatflüge anzeigen", "Aus: nur Linienflüge, Rega, Militär und Notfälle", Settings.flightPrivate) { Settings.flightPrivate = it; ch.rolfwalker.hauszentrale.home.Flights.restart() }
         Toggle("Flugzeuge in der Berglandschaft", "Dort am Himmel, wo du sie sehen würdest (hinter den Bergen ausgeblendet)", Settings.flightSky) { Settings.flightSky = it }
         if (tv) {

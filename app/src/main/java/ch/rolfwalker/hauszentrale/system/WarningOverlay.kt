@@ -45,17 +45,17 @@ object WarningOverlay {
     }
 
     /** An aircraft worth a look: teal card, 10 seconds. */
-    fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane) {
+    fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false) {
         if (!Settings.overlay) return
         val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        val label = p.special?.uppercase() ?: "ÜBER DEM HAUS"
+        val label = if (favorite) "FAVORIT UNTERWEGS" else p.special?.uppercase() ?: "ÜBER DEM HAUS"
         val title = listOfNotNull(p.label, p.airline?.takeIf { it != p.label }).joinToString(" · ")
         val detail = listOfNotNull(
             p.route?.let { r -> listOfNotNull(p.fromName, p.toName).takeIf { it.size == 2 }?.joinToString(" → ") ?: r },
             p.typeName ?: p.type,
-            listOfNotNull(p.altM?.let { ch.rolfwalker.hauszentrale.ui.Fmt.altitude(it) }, ch.rolfwalker.hauszentrale.ui.Fmt.km(p.distKm) + " entfernt").joinToString(" · "),
+            listOfNotNull(p.altM?.let { ch.rolfwalker.hauszentrale.ui.Fmt.altitude(it) }, ch.rolfwalker.hauszentrale.ui.Fmt.km(p.distKm) + " " + ch.rolfwalker.hauszentrale.ui.compassName(p.bearing) + " von zu Hause").joinToString(" · "),
         ).joinToString("\n")
-        place(ctx, 10_000) { build(ctx, label, now, title, detail, "Live: Home-Taste → Flüge", if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), 10_000) }
+        place(ctx, if (favorite) 15_000 else 10_000) { build(ctx, label, now, title, detail, "Live: Home-Taste → Flüge", if (favorite) Color.rgb(242, 165, 65) else if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (favorite) Color.rgb(255, 205, 140) else if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), if (favorite) 15_000 else 10_000) }
     }
 
     private fun place(ctx: Context, ms: Long, make: () -> View) = main.post {
