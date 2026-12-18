@@ -234,7 +234,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             ActionButton("Radar", { mapMode = false }, primary = !mapMode)
             if (mapMode) ActionButton(if (zoom > 1f) "Ganzes Gebiet" else "Näher", { zoom = if (zoom > 1f) 1f else 2.5f })
         }
-        val favs = ch.rolfwalker.hauszentrale.data.Settings.flightFavorites
+        val favs = ch.rolfwalker.hauszentrale.data.Settings.flightFavorites.ifEmpty { st.favorites.keys.toList() }
         if (favs.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             favs.forEach { cs ->
                 val fp = st.favorites[cs]

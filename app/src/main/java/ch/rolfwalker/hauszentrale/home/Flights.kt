@@ -122,7 +122,31 @@ object Flights {
 
     private val client by lazy { Http.client.newBuilder().pingInterval(25, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build() }
 
-    fun init(ctx: Context) { app = ctx.applicationContext; _state.value = FlightState(configured = configured) }
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        _state.value = FlightState(configured = configured)
+        demo()
+    }
+
+    /**
+     * Preview without a server: a snapshot in `flightdemo.json` (app folder on the external storage, only reachable
+     * by adb) is shown as if it came live; "favorites" maps callsigns to aircraft. Nothing is fetched or sent.
+     */
+    private fun demo() {
+        val f = java.io.File(app.getExternalFilesDir(null), "flightdemo.json")
+        if (!f.exists()) return
+        scope.launch {
+            val o = runCatching { json.parseToJsonElement(f.readText()).jsonObject }.getOrNull() ?: return@launch
+            val favs = o.o("favorites")?.mapValues { (_, v) -> runCatching { plane(v.jsonObject) }.getOrNull() }.orEmpty()
+            while (isActive && f.exists()) {
+                o.o("snapshot")?.let { take(it, live = true) }
+                _state.value = _state.value.copy(favorites = favs)
+                delay(5_000)
+            }
+            // file removed: back to the real state
+            _state.value = FlightState(configured = configured)
+        }
+    }
 
     fun normalize(input: String): String {
         val t = input.trim().trimEnd('/')
