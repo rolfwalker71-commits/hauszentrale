@@ -67,6 +67,7 @@ fun ScreensaverContent() {
         travel.next?.let { add(Tick("${it.line} → ${it.to} ${countdown(it, now)}" + (if (it.delayMin > 0) " (+${it.delayMin}')" else ""), Hz.blue)) }
         travel.activeWarnings.forEach { add(Tick("${it.name} Stufe ${it.level}", if (it.level >= 3) Hz.warn else Color(0xFFF0C83C))) }
         travel.gotthard?.let { g -> add(Tick(listOfNotNull("Gotthard", g.jamKm?.let { Fmt.km(it).substringBefore(" (") + " Stau" }, g.delayMin?.let { Fmt.minutes(it) }).joinToString(" · "), Hz.warn)) }
+        wasteSoon(ch.rolfwalker.hauszentrale.home.Waste.state.value)?.let { p -> add(Tick("Abfuhr ${wasteDay(p.date).lowercase()}: " + p.kinds.joinToString(", ") { it.name }, Color(0xFF78C86E))) }
         house.alerts.take(3).forEach { add(Tick(it.title, Hz.warn)) }
         house.robot.data?.let { r -> if (r.state !in setOf(RobotState.CHARGING, RobotState.DOCKED, RobotState.STANDBY, RobotState.SLEEP, RobotState.UNKNOWN)) add(Tick("${r.name}: ${r.state.label}", if (r.state == RobotState.FAULT) Hz.warn else Hz.blue)) }
     }

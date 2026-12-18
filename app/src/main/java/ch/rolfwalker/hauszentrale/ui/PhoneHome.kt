@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,10 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
             if (house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
                 Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
             }
+            val pickups by ch.rolfwalker.hauszentrale.home.Waste.state.collectAsStateWithLifecycle()
+            var wasteOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+            ch.rolfwalker.hauszentrale.home.Waste.upcoming(1).firstOrNull()?.let { p -> Focusable({ wasteOpen = true }, shape = RoundedCornerShape(50)) { WastePill(p) } }
+            if (wasteOpen) WasteDialog { wasteOpen = false }
             AnnounceCard(Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(if (wide) 100.dp else 54.dp) else AnalogClock(if (wide) 200.dp else 130.dp)

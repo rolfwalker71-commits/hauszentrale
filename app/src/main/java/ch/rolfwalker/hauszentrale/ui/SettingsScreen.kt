@@ -126,6 +126,34 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 if (!Settings.flipClock) Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }
             }
 
+            Group("Abfuhr (ZAKU Sammelkalender)") {
+                val scope = androidx.compose.runtime.rememberCoroutineScope()
+                var areas by remember { mutableStateOf<List<ch.rolfwalker.hauszentrale.home.Waste.Area>?>(null) }
+                var place by remember { mutableStateOf<String?>(null) }
+                var err by remember { mutableStateOf<String?>(null) }
+                var label by remember { mutableStateOf(if (Settings.wasteArea > 0) Settings.wasteAreaName else "ausgeschaltet") }
+                Text("Abfuhrtage für ganz Uri (ohne Seelisberg). Oben erscheint am Vortag und am Tag selbst, was abgeholt wird; ein Druck darauf zeigt die nächsten Termine.", fontSize = 12.sp, color = Hz.muted)
+                Text("Sammelgebiet: $label", fontSize = 13.sp, color = Hz.text)
+                err?.let { Text(it, fontSize = 11.sp, color = Hz.warnText) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionButton("Sammelgebiet wählen", { scope.launch { runCatching { ch.rolfwalker.hauszentrale.home.Waste.areas() }.onSuccess { areas = it; err = null }.onFailure { err = "Sammelkalender nicht erreichbar" } } })
+                    if (Settings.wasteArea > 0) ActionButton("Ausschalten", { Settings.wasteArea = 0; label = "ausgeschaltet"; ch.rolfwalker.hauszentrale.home.Waste.reload() })
+                }
+                if (tv) Toggle("Am Vorabend melden", "18:00 bis 22:30 eine Einblendung, wenn morgen Papier, Karton, Grüngut, Metall oder Christbäume abgeholt werden (Kehricht nicht)", Settings.wasteNotes) { Settings.wasteNotes = it }
+                areas?.let { all ->
+                    val places = all.map { it.place }.distinct()
+                    if (place == null) Choice("Gemeinde", places + "Abbrechen", onPick = { i -> if (i < places.size) place = places[i] else areas = null }, onDismiss = { areas = null })
+                    else {
+                        val list = all.filter { it.place == place }
+                        if (list.size == 1) { val a = list[0]; Settings.wasteArea = a.id; Settings.wasteAreaName = if (a.name == a.place) a.place else "${a.place}, ${a.name}"; label = Settings.wasteAreaName; ch.rolfwalker.hauszentrale.home.Waste.reload(); ch.rolfwalker.hauszentrale.home.HouseMonitor.refreshNow(weatherToo = true); areas = null; place = null }
+                        else Choice("Sammelgebiet in $place", list.map { it.name } + "Abbrechen", onPick = { i ->
+                            if (i < list.size) { val a = list[i]; Settings.wasteArea = a.id; Settings.wasteAreaName = if (a.name == a.place) a.place else "${a.place}, ${a.name}"; label = Settings.wasteAreaName; ch.rolfwalker.hauszentrale.home.Waste.reload(); ch.rolfwalker.hauszentrale.home.HouseMonitor.refreshNow(weatherToo = true) }
+                            areas = null; place = null
+                        }, onDismiss = { areas = null; place = null })
+                    }
+                }
+            }
+
             if (tv) Group("Bildschirmschoner") {
                 val active = remember { runCatching { AndroidSettings.Secure.getString(ctx.contentResolver, "screensaver_components").orEmpty() }.getOrDefault("").contains(ctx.packageName) }
                 Text(

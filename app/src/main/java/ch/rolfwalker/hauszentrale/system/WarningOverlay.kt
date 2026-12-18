@@ -83,6 +83,12 @@ object WarningOverlay {
         place(ctx, 8_000) { build(ctx, "ZUHAUSE", now, "$name ist heimgekommen", "", "Wer daheim ist: Home-Taste → Netzwerk", Color.rgb(74, 210, 140), Color.rgb(160, 235, 195), 8_000) }
     }
 
+    /** The evening before a collection: green card, 15 seconds. */
+    fun waste(ctx: Context, kinds: String, area: String) {
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        place(ctx, 15_000) { build(ctx, "ABFUHR MORGEN", now, kinds, "Sammelkalender ZAKU · $area", "Alle Termine: Home-Taste → Abfuhr oben", Color.rgb(120, 200, 110), Color.rgb(185, 230, 175), 15_000) }
+    }
+
     /** An aircraft worth a look: teal card, 10 seconds. */
     fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false) {
         if (!Settings.overlay) return

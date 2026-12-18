@@ -96,6 +96,13 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Spacer(Modifier.width(7.dp))
                 Text("Hauszentrale", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text.copy(alpha = 0.85f))
                 Spacer(Modifier.weight(1f))
+                val pickups by ch.rolfwalker.hauszentrale.home.Waste.state.collectAsStateWithLifecycle()
+                var wasteOpen by remember { mutableStateOf(false) }
+                wasteSoon(pickups)?.let { p ->
+                    Focusable({ wasteOpen = true }, shape = RoundedCornerShape(50), focusScale = 1.06f) { WastePill(p) }
+                    Spacer(Modifier.width(10.dp))
+                }
+                if (wasteOpen) WasteDialog { wasteOpen = false }
                 if (travel.activeWarnings.isNotEmpty()) {
                     Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { WarnPill(travel) }
                     Spacer(Modifier.width(10.dp))

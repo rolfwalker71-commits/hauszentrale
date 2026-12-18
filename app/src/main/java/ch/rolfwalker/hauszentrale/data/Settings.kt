@@ -64,7 +64,8 @@ object Settings {
         gotthardAlertMin = p.getInt("gotthardAlertMin", 30)
         people = p.getString("people", "")!!.split(',').filter { it.isNotBlank() }
         presenceNotes = p.getBoolean("presenceNotes", true)
-        wasteStreet = p.getString("wasteStreet", "")!!
+        wasteArea = p.getInt("wasteArea", 295)
+        wasteAreaName = p.getString("wasteAreaName", "Altdorf")!!
         wasteNotes = p.getBoolean("wasteNotes", true)
     }
 
@@ -144,8 +145,9 @@ object Settings {
     var people by prefList("people")
     /** TV: note when someone comes home. */
     var presenceNotes by prefB("presenceNotes", true)
-    /** Waste calendar: street (some collections depend on the street); empty = whole place. */
-    var wasteStreet by pref("wasteStreet", "")
+    /** Waste calendar (ZAKU Sammelkalender): collection area id (295 = Altdorf), 0 = off. */
+    var wasteArea by prefI("wasteArea", 295)
+    var wasteAreaName by pref("wasteAreaName", "Altdorf")
     /** TV: note the evening before a collection. */
     var wasteNotes by prefB("wasteNotes", true)
 
