@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -164,36 +165,35 @@ private fun BirthdayTile(b: Birthday, today: LocalDate, focused: Boolean) {
 @Composable
 fun ClockBirthdays(st: Birthdays.State, modifier: Modifier = Modifier) {
     val today = LocalDate.now()
-    val soon = remember(st, today) { Birthdays.upcoming(4, today).filter { it.daysUntil(today) <= 14 } }
+    val soon = remember(st, today) { Birthdays.upcoming(20, today).filter { it.daysUntil(today) <= 14 } }
     if (soon.isEmpty()) return
     val now = soon.filter { it.daysUntil(today) == 0 }
-    val later = soon.filter { it.daysUntil(today) > 0 }.take(if (now.isEmpty()) 3 else 2)
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        // today: bigger, framed in pink, with a cake
+    val later = soon.filter { it.daysUntil(today) > 0 }
+    // narrow: about as wide as the clock, never across the screen
+    Column(modifier.widthIn(max = 300.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (now.isNotEmpty()) Row(
-            Modifier.background(Pink.copy(alpha = 0.16f), RoundedCornerShape(50)).border(2.dp, Pink, RoundedCornerShape(50))
-                .padding(start = 10.dp, end = 14.dp, top = 3.dp, bottom = 3.dp),
+            Modifier.background(Pink.copy(alpha = 0.16f), RoundedCornerShape(50)).border(1.5.dp, Pink, RoundedCornerShape(50))
+                .padding(start = 8.dp, end = 10.dp, top = 1.dp, bottom = 1.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("🎂", fontSize = 20.sp)
-            Spacer(Modifier.width(8.dp))
-            Text(now.joinToString(" & ") { it.name }, fontFamily = Grotesk, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                "  " + (now.singleOrNull()?.turns(today)?.let { "wird $it · " } ?: "") + "heute",
-                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFAB9D2), maxLines = 1,
-            )
+            Text("🎂", fontSize = 13.sp)
+            Spacer(Modifier.width(5.dp))
+            val names = now.singleOrNull()?.let { b -> b.name + (b.turns(today)?.let { " wird $it" } ?: "") }
+                ?: (now.take(2).joinToString(", ") { it.name.substringBefore(' ') } + if (now.size > 2) " +${now.size - 2}" else "")
+            Text(names, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(" · heute", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFAB9D2), maxLines = 1)
         }
-        if (later.isNotEmpty()) Row(
-            Modifier.background(Color(0x26000000), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            later.forEach { b ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.Icon(Icons.Outlined.Cake, null, tint = Color(0xFFFAB9D2), modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text(b.name + (b.turns(today)?.let { " $it" } ?: ""), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1)
-                    Text(" · " + birthdayWhen(b, today), fontSize = 11.sp, color = Hz.text.copy(alpha = 0.65f), maxLines = 1)
+        if (later.isNotEmpty() && (now.isEmpty() || later.first().daysUntil(today) <= 7)) {
+            val first = later.first()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (now.isEmpty()) {
+                    androidx.compose.material3.Icon(Icons.Outlined.Cake, null, tint = Color(0xFFFAB9D2), modifier = Modifier.size(11.dp))
+                    Spacer(Modifier.width(4.dp))
                 }
+                Text(
+                    first.name + " · " + birthdayWhen(first, today) + if (later.size > 1) "  +${later.size - 1}" else "",
+                    fontSize = 10.5.sp, color = Hz.text.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
