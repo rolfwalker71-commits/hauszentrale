@@ -105,7 +105,7 @@ fun HzField(
                         else -> false
                     }
                 }
-                .onFocusChanged { if (!it.isFocused && editing) editing = false },
+                .onFocusChanged { if (!it.isFocused && editing) { editing = false; keyboard?.hide() } },
             singleLine = true, readOnly = !editing,
             label = { Text(label) },
             placeholder = placeholder?.let { { Text(it) } },

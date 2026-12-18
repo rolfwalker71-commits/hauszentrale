@@ -18,7 +18,10 @@ object Device {
         ctx?.let { AndroidSettings.Global.getString(it.contentResolver, AndroidSettings.Global.DEVICE_NAME) }
     }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.replace(Regex("[\\s|,]+"), " ")?.take(40) ?: android.os.Build.MODEL
 
-    fun isTv(ctx: Context): Boolean =
+    /** Debug builds only: the TV layout on a tablet emulator (`am start … --ez forceTv true`). */
+    @Volatile var forceTv = false
+
+    fun isTv(ctx: Context): Boolean = forceTv ||
         (ctx.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
             ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
 

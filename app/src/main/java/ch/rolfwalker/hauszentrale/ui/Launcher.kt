@@ -31,6 +31,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -107,20 +110,6 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { WarnPill(travel) }
                     Spacer(Modifier.width(10.dp))
                 }
-                if (ch.rolfwalker.hauszentrale.data.Settings.travelStations.isNotEmpty() || travel.trafficConfigured) {
-                    Focusable({ nav(Screen.Travel) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { TravelPill(travel) }
-                    Spacer(Modifier.width(10.dp))
-                }
-                val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
-                if (hockey.configured) {
-                    Focusable({ nav(Screen.Hockey) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { HockeyPill(hockey) }
-                    Spacer(Modifier.width(10.dp))
-                }
-                val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
-                if (shop.configured) {
-                    Focusable({ nav(Screen.Shopping) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { ShoppingPill(shop) }
-                    Spacer(Modifier.width(10.dp))
-                }
                 if (flights.configured) {
                     Focusable({ nav(Screen.Flights) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { FlightPill(flights) }
                     Spacer(Modifier.width(10.dp))
@@ -192,18 +181,29 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Text("Dein Zuhause", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.weight(1f))
                 Text("aktualisiert ${Fmt.time(house.updatedAt)}", fontSize = 9.sp, color = Hz.text.copy(alpha = 0.55f))
             }
-            Row(Modifier.fillMaxWidth().height(132.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Focusable({ nav(if (house.proxmox.configured) Screen.Proxmox else Screen.Settings) }, Modifier.weight(1f).fillMaxSize()) { f ->
-                    ProxmoxCard(house, f, Modifier.fillMaxSize())
-                }
-                Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, Modifier.weight(1f).fillMaxSize()) { f ->
-                    SynologyCard(house, f, Modifier.fillMaxSize())
-                }
-                Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, Modifier.weight(1f).fillMaxSize()) { f ->
-                    RobotCard(house, f, Modifier.fillMaxSize())
-                }
-                Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, Modifier.weight(1f).fillMaxSize()) { f ->
-                    NetworkCard(house, f, Modifier.fillMaxSize())
+            // Unterwegs, Hockey and Einkauf first; the Homelab cards follow and are reached by scrolling right
+            val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
+            val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
+            val showTravel = ch.rolfwalker.hauszentrale.data.Settings.travelStations.isNotEmpty() || travel.trafficConfigured
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(132.dp)) {
+                val cardW = (maxWidth - 14.dp * 3) / 4
+                Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val m = Modifier.width(cardW).fillMaxHeight()
+                    if (showTravel) Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) }
+                    if (hockey.configured) Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) }
+                    if (shop.configured) Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) }
+                    Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f ->
+                        RobotCard(house, f, Modifier.fillMaxSize())
+                    }
+                    Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, m) { f ->
+                        NetworkCard(house, f, Modifier.fillMaxSize())
+                    }
+                    Focusable({ nav(if (house.proxmox.configured) Screen.Proxmox else Screen.Settings) }, m) { f ->
+                        ProxmoxCard(house, f, Modifier.fillMaxSize())
+                    }
+                    Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, m) { f ->
+                        SynologyCard(house, f, Modifier.fillMaxSize())
+                    }
                 }
             }
         }

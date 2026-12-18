@@ -69,7 +69,7 @@ internal fun lineColor(d: Departure) = when (d.category) {
 }
 
 @Composable
-private fun rememberMinute(): Long {
+internal fun rememberMinute(): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
     return now

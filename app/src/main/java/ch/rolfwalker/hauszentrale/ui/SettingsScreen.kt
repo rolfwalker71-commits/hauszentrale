@@ -26,6 +26,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,7 +73,18 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
         null -> {}
     }
     Page("Einstellungen", onBack, tv) {
-        Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        // TV: up and down go through the page in order. The arrow search by position skipped the narrow buttons
+        // under a field (Speichern, Anmelden, Hinzufügen) and jumped to the next wide row instead.
+        val linear = if (tv) Modifier.onPreviewKeyEvent { e ->
+            if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (e.key) {
+                androidx.compose.ui.input.key.Key.DirectionDown -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Next)
+                androidx.compose.ui.input.key.Key.DirectionUp -> focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Previous)
+                else -> false
+            }
+        } else Modifier
+        Column(linear.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Group("Zugangsdaten übertragen") {
                 Text(if (tv) "Am Handy eintippen statt mit der Fernbedienung: Die Verbindungen vom Handy oder von einer eingerichteten Box übernehmen, verschlüsselt im WLAN, mit Prüfcode. «An andere Box senden» gibt alles an weitere Boxen weiter, auch Anzeige, Einblendungen, Lieblings-Apps und gekoppelte Handys." else "Die hier eingetragenen Verbindungen verschlüsselt an die Hauszentrale auf dem Fernseher senden.", fontSize = 10.5.sp, color = Hz.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
