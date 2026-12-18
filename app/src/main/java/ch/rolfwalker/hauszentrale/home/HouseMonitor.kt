@@ -143,7 +143,13 @@ object HouseMonitor {
     fun refreshRobot() { scope.launch { pollRobot() } }
 
     /** Card on the TV when the robot changes what it does; not for the first status after start, nor for "unknown". */
-    private fun noteRobot(before: RobotState?, r: RobotStatus) {
+    private fun noteRobot(current: RobotState?, r: RobotStatus) {
+        if (!::app.isInitialized) return
+        // the last state survives restarts and updates, so a change during one is still reported
+        val prefs = app.getSharedPreferences("robotNote", Context.MODE_PRIVATE)
+        val before = current ?: prefs.getString("state", null)?.let { n -> RobotState.entries.firstOrNull { it.name == n } }
+        if (r.state != RobotState.UNKNOWN) prefs.edit().putString("state", r.state.name).apply()
+        android.util.Log.i("HzRobot", "Zustand ${before?.name} -> ${r.state.name}")
         if (before == null || before == r.state || r.state == RobotState.UNKNOWN || before == RobotState.UNKNOWN) return
         // quiet transitions in the station (Lädt ↔ In der Station ↔ Bereit ↔ Schläft)
         val idle = setOf(RobotState.CHARGING, RobotState.DOCKED, RobotState.STANDBY, RobotState.SLEEP)
@@ -156,6 +162,7 @@ object HouseMonitor {
             r.battery?.let { "Akku $it %" },
             r.errors.firstOrNull()?.let { Eufy.errorText(it) },
         ).joinToString(" · ")
+        android.util.Log.i("HzRobot", "Einblendung: ${r.state.label}")
         ch.rolfwalker.hauszentrale.system.WarningOverlay.robot(app, r.name, r.state.label, detail, r.state == RobotState.FAULT)
     }
 
