@@ -147,7 +147,7 @@ fun SendScreen(tv: Boolean, onBack: () -> Unit) {
                 Text(if (tv) "Auf der neuen Box: Hauszentrale → Einstellungen → «Übernehmen» öffnen. Danach erscheint sie hier. Mehrere Boxen nacheinander, jede mit eigenem Prüfcode." else "Am Fernseher: Hauszentrale → Einstellungen → «Übernehmen» öffnen. Danach erscheint er hier.", fontSize = 12.sp, color = Hz.muted)
                 if (found.isEmpty()) Text("Suche im Netzwerk …", fontSize = 13.sp, color = Hz.faint)
                 found.forEach { (n, h, p) -> ActionButton(if (n in done) "✓ $n (eingerichtet)" else n, { if (!busy) connect(h, p) }, Modifier.fillMaxWidth(), primary = n !in done) }
-                OutlinedTextField(manual, { manual = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Adresse von Hand (IP:Port)") })
+                HzField("Adresse von Hand (IP:Port)", manual, { manual = it })
                 ActionButton("Verbinden", {
                     val host = manual.substringBeforeLast(':').trim(); val port = manual.substringAfterLast(':').trim().toIntOrNull()
                     if (host.isNotBlank() && port != null && !busy) connect(host, port) else status = "Adresse im Format 192.168.5.29:41234"

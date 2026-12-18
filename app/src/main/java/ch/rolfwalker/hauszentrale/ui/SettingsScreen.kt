@@ -158,16 +158,8 @@ private fun Toggle(title: String, sub: String?, value: Boolean, onChange: (Boole
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit, secret: Boolean = false, placeholder: String? = null) {
-    OutlinedTextField(
-        value, onChange, Modifier.fillMaxWidth(), singleLine = true,
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it) } },
-        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(keyboardType = if (secret) KeyboardType.Password else KeyboardType.Uri),
-        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Hz.accent, unfocusedBorderColor = Color(0xFF3A4452)),
-    )
-}
+private fun Field(label: String, value: String, onChange: (String) -> Unit, secret: Boolean = false, placeholder: String? = null) =
+    HzField(label, value, onChange, secret = secret, placeholder = placeholder)
 
 /** Result of a connection test, including the certificate question. */
 private sealed interface Test {
