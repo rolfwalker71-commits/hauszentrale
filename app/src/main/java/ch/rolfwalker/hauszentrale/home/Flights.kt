@@ -1,0 +1,315 @@
+package ch.rolfwalker.hauszentrale.home
+
+import android.content.Context
+import ch.rolfwalker.hauszentrale.data.Secrets
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.net.Http
+import ch.rolfwalker.hauszentrale.system.WarningOverlay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.util.concurrent.TimeUnit
+
+/** One aircraft from the Überflug server, metric. */
+data class Plane(
+    val hex: String,
+    val callsign: String?,
+    val flight: String?,
+    val reg: String?,
+    val type: String?,
+    val typeName: String?,
+    val lat: Double,
+    val lon: Double,
+    val altM: Double?,
+    val onGround: Boolean,
+    val speedKmh: Double?,
+    val track: Double?,
+    val vrateMs: Double?,
+    val squawk: String?,
+    val category: String?,
+    val military: Boolean,
+    val emergency: String?,
+    val distKm: Double,
+    val bearing: Double,
+    val airline: String?,
+    val airlineIcao: String?,
+    val airlineColor: Long?,
+    val from: String?,
+    val to: String?,
+    val fromName: String?,
+    val toName: String?,
+) {
+    /** How people say it: LX 1612, else the callsign or the registration. */
+    val label: String get() = flight?.takeIf { it.isNotBlank() } ?: callsign?.takeIf { it.isNotBlank() } ?: reg ?: hex.uppercase()
+    val route: String? get() = if (from != null || to != null) "${from ?: "?"} → ${to ?: "?"}" else null
+    val rega: Boolean get() = airlineIcao == "RGA" || callsign?.startsWith("RGA") == true || callsign?.startsWith("SAZ") == true || callsign?.startsWith("REGA") == true
+    val helicopter: Boolean get() = category == "A7"
+    val alarm: Boolean get() = emergency != null || squawk == "7500" || squawk == "7600" || squawk == "7700"
+    val rare: Boolean get() = type in RARE
+
+    /** Why this one is worth a note, or null. */
+    val special: String? get() = when {
+        alarm -> "Notfall" + (squawk?.takeIf { it in setOf("7500", "7600", "7700") }?.let { " (Squawk $it)" } ?: "")
+        rega -> "Rega"
+        military -> "Militär"
+        rare -> "Seltener Typ"
+        else -> null
+    }
+
+    companion object {
+        val RARE = setOf("A388", "B748", "B744", "A124", "A225", "AN22", "A400", "C17", "C5M", "B52", "CONC", "DC3", "JU52", "DC6", "L049", "A3ST", "A337", "BLCF", "B703", "IL76", "IL62", "SR71", "U2")
+    }
+}
+
+data class FlightState(
+    val configured: Boolean = false,
+    val planes: List<Plane> = emptyList(),
+    /** When the server fetched the data (ms since epoch). */
+    val at: Long = 0,
+    val radiusKm: Double = 50.0,
+    val live: Boolean = false,
+    val error: String? = null,
+    /** Recent positions per aircraft (lat, lon), oldest first, for short trails. */
+    val trails: Map<String, List<Pair<Double, Double>>> = emptyMap(),
+    val homeLat: Double = 0.0,
+    val homeLon: Double = 0.0,
+)
+
+/**
+ * Aircraft around the house, from the own Überflug server (Docker): a live socket while a screen shows them
+ * (5 s), otherwise its latest background snapshot every minute (for the notes over running apps).
+ */
+object Flights {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val _state = MutableStateFlow(FlightState())
+    val state: StateFlow<FlightState> = _state
+    private lateinit var app: Context
+
+    private var liveUsers = 0
+    private var viewUsers = 0
+    private var bgUsers = 0
+    /** The home screen found the server's background data stale (mode "on demand"): it goes live instead. */
+    private var staleFallback = false
+    private var socket: WebSocket? = null
+    private var pollJob: Job? = null
+    private var pollEvery = 0L
+    private var retryJob: Job? = null
+    private val noted = LinkedHashMap<String, Long>()
+
+    val configured: Boolean get() = Settings.flightServer.isNotBlank() && Secrets.has(Secrets.FLIGHT_TOKEN)
+
+    private val client by lazy { Http.client.newBuilder().pingInterval(25, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build() }
+
+    fun init(ctx: Context) { app = ctx.applicationContext; _state.value = FlightState(configured = configured) }
+
+    fun normalize(input: String): String {
+        val t = input.trim().trimEnd('/')
+        return if (t.isEmpty() || t.startsWith("http://") || t.startsWith("https://")) t else "https://$t"
+    }
+
+    private fun request(path: String): Request.Builder? {
+        val token = Secrets.get(Secrets.FLIGHT_TOKEN) ?: return null
+        val base = Settings.flightServer.ifBlank { return null }
+        return Request.Builder().url(base + path).header("Authorization", "Bearer $token").header("User-Agent", Http.USER_AGENT)
+    }
+
+    // --- who needs the data ---------------------------------------------------------------------------------
+
+    /** The flight screen: live every 5 s. */
+    @Synchronized fun acquireLive() { liveUsers++; update() }
+    @Synchronized fun releaseLive() { liveUsers = (liveUsers - 1).coerceAtLeast(0); update() }
+
+    /** The home screen: the server's own background data every 20 s (no extra requests to the sources). */
+    @Synchronized fun acquireView() { viewUsers++; update() }
+    @Synchronized fun releaseView() { viewUsers = (viewUsers - 1).coerceAtLeast(0); if (viewUsers == 0) staleFallback = false; update() }
+
+    /** The monitor service: the server's background data once a minute, for the notes. */
+    @Synchronized fun acquire() { bgUsers++; update() }
+    @Synchronized fun release() { bgUsers = (bgUsers - 1).coerceAtLeast(0); update() }
+
+    /** After the settings changed. */
+    @Synchronized fun restart() {
+        socket?.close(1000, null); socket = null
+        pollJob?.cancel(); pollJob = null
+        retryJob?.cancel(); retryJob = null
+        staleFallback = false
+        _state.value = FlightState(configured = configured)
+        update()
+    }
+
+    @Synchronized private fun update() {
+        val wantLive = configured && (liveUsers > 0 || (viewUsers > 0 && staleFallback))
+        if (wantLive && socket == null && retryJob?.isActive != true) openSocket()
+        if (!wantLive) { socket?.close(1000, null); socket = null; retryJob?.cancel(); retryJob = null }
+        val every = when {
+            !configured || wantLive -> 0L
+            viewUsers > 0 -> 20_000L
+            bgUsers > 0 -> 60_000L
+            else -> 0L
+        }
+        if (every != pollEvery || (every > 0 && pollJob?.isActive != true)) {
+            pollJob?.cancel(); pollJob = null; pollEvery = every
+            if (every > 0) pollJob = scope.launch { while (isActive) { pollNow(); delay(every) } }
+        }
+        if (!wantLive && _state.value.live) _state.value = _state.value.copy(live = false)
+    }
+
+    // --- live socket ----------------------------------------------------------------------------------------
+
+    private fun openSocket() {
+        val req = request("/api/live")?.let { b ->
+            val url = Settings.flightServer.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://") + "/api/live"
+            b.url(url).build()
+        } ?: return
+        socket = client.newWebSocket(req, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send("""{"watch":"home"}""")
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val msg = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return
+                if (msg.s("type") == "snapshot") msg.o("snapshot")?.let { take(it, live = true) }
+            }
+
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(1000, null)
+                if (code == 1008) fail(webSocket, "Der Zugangsschlüssel stimmt nicht", retry = false)
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                fail(webSocket, if (response?.code == 401) "Der Zugangsschlüssel stimmt nicht" else "Server nicht erreichbar (${t.message ?: t.javaClass.simpleName})", retry = response?.code != 401)
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (code != 1000) fail(webSocket, "Verbindung getrennt", retry = true)
+            }
+        })
+    }
+
+    @Synchronized private fun fail(ws: WebSocket, text: String, retry: Boolean) {
+        if (socket !== ws) return
+        socket = null
+        _state.value = _state.value.copy(error = text, live = false)
+        if (retry) retryJob = scope.launch { delay(15_000); synchronized(this@Flights) { retryJob = null; update() } }
+    }
+
+    // --- background snapshot --------------------------------------------------------------------------------
+
+    suspend fun pollNow() {
+        val req = request("/api/now")?.build() ?: return
+        runCatching {
+            kotlinx.coroutines.withContext(Dispatchers.IO) {
+                client.newCall(req).execute().use { r ->
+                    when {
+                        r.code == 401 -> error("Der Zugangsschlüssel stimmt nicht")
+                        r.code == 503 -> null
+                        !r.isSuccessful -> error("Der Server antwortet mit ${r.code}")
+                        else -> json.parseToJsonElement(r.body.string()).jsonObject
+                    }
+                }
+            }
+        }.onSuccess { o -> o?.let { take(it, live = false) } }
+            .onFailure { _state.value = _state.value.copy(error = it.message ?: "Fehler") }
+    }
+
+    /** One look, for the settings test: number of aircraft or an error. */
+    suspend fun test(): String {
+        val req = request("/api/config")?.build() ?: error("Adresse und Schlüssel fehlen")
+        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+            client.newCall(req).execute().use { r ->
+                when {
+                    r.code == 401 -> error("Der Zugangsschlüssel stimmt nicht")
+                    !r.isSuccessful -> error("Der Server antwortet mit ${r.code}")
+                    else -> {
+                        val o = json.parseToJsonElement(r.body.string()).jsonObject
+                        val mode = if (o.s("mode") == "always") "holt laufend" else "holt nur bei Bedarf"
+                        "Verbunden · Überflug ${o.s("version") ?: ""} · Umkreis ${o.d("radiusKm")?.toInt() ?: "?"} km · $mode"
+                    }
+                }
+            }
+        }
+    }
+
+    // --- parsing --------------------------------------------------------------------------------------------
+
+    private fun take(snap: JsonObject, live: Boolean) {
+        val at = snap.l("at") ?: System.currentTimeMillis()
+        val radius = snap.o("target").d("radiusKm") ?: _state.value.radiusKm
+        val planes = snap.a("aircraft")?.mapNotNull { runCatching { plane(it.jsonObject) }.getOrNull() }.orEmpty().sortedBy { it.distKm }
+        val old = _state.value.trails
+        val trails = planes.associate { p ->
+            val prev = old[p.hex].orEmpty()
+            val next = if (prev.lastOrNull() == (p.lat to p.lon)) prev else prev + (p.lat to p.lon)
+            p.hex to next.takeLast(if (live) 24 else 4)
+        }
+        val stale = !live && System.currentTimeMillis() - at > 4 * 60_000
+        if (stale && viewUsers > 0 && !staleFallback) synchronized(this) { staleFallback = true; update() }
+        if (stale && staleFallback) return
+        val target = snap.o("target")
+        _state.value = FlightState(true, if (stale) emptyList() else planes, at, radius, live, null, trails, target.d("lat") ?: 0.0, target.d("lon") ?: 0.0)
+        if (!stale) note(planes)
+    }
+
+    private fun plane(o: JsonObject): Plane? {
+        val info = o.o("info")
+        val airline = info.o("airline")
+        fun place(p: JsonObject?) = p?.let { it.s("iata") ?: it.s("icao") }
+        return Plane(
+            hex = o.s("hex") ?: return null,
+            callsign = o.s("callsign")?.trim(),
+            flight = info.s("flight"),
+            reg = o.s("reg"),
+            type = o.s("type"),
+            typeName = info.s("typeName") ?: o.s("desc"),
+            lat = o.d("lat") ?: return null,
+            lon = o.d("lon") ?: return null,
+            altM = o.d("altM"),
+            onGround = o.b("onGround") ?: false,
+            speedKmh = o.d("speedKmh"),
+            track = o.d("track"),
+            vrateMs = o.d("vrateMs"),
+            squawk = o.s("squawk"),
+            category = o.s("category"),
+            military = o.b("military") ?: false,
+            emergency = o.s("emergency")?.takeIf { it != "none" },
+            distKm = o.d("distKm") ?: 0.0,
+            bearing = o.d("bearing") ?: 0.0,
+            airline = airline.s("short") ?: airline.s("name"),
+            airlineIcao = airline.s("icao"),
+            airlineColor = airline.s("color")?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { 0xFF000000 or it },
+            from = place(info.o("from")),
+            to = place(info.o("to")),
+            fromName = info.o("from").let { it.s("city") ?: it.s("name") },
+            toName = info.o("to").let { it.s("city") ?: it.s("name") },
+        )
+    }
+
+    // --- notes over running apps ----------------------------------------------------------------------------
+
+    private fun note(planes: List<Plane>) {
+        if (!::app.isInitialized || !Settings.overlay) return
+        val now = System.currentTimeMillis()
+        noted.entries.removeAll { now - it.value > 45 * 60_000 }
+        val pick = planes.firstOrNull { p ->
+            p.hex !in noted && !p.onGround && (
+                (Settings.flightSpecial && p.special != null) ||
+                    (Settings.flightOverhead && p.distKm <= 2.5 && (p.altM ?: 99_999.0) < 6_000)
+                )
+        } ?: return
+        noted[pick.hex] = now
+        // on the home screen the aircraft is in view anyway; the card is for films and other apps on the TV
+        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && !ch.rolfwalker.hauszentrale.system.Alerts.launcherVisible && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) WarningOverlay.flight(app, pick)
+    }
+}

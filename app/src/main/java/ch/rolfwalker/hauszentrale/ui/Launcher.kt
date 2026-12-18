@@ -1,6 +1,6 @@
 package ch.rolfwalker.hauszentrale.ui
 
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -72,6 +72,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
     LaunchedEffect(favorites.isNotEmpty()) { if (favorites.isNotEmpty()) runCatching { firstTile.requestFocus() } }
 
     val landscape = ch.rolfwalker.hauszentrale.data.Settings.landscape
+    val flights by ch.rolfwalker.hauszentrale.home.Flights.state.collectAsStateWithLifecycle()
     Box(
         Modifier.fillMaxSize().background(Hz.ground).drawBehind {
             val w = size.width; val h = size.height
@@ -83,6 +84,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
     ) {
         if (landscape) {
             LandscapeBackground(house.weather)
+            if (ch.rolfwalker.hauszentrale.data.Settings.flightSky) SkyPlanes(flights)
             Box(Modifier.fillMaxSize().drawBehind {
                 drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.30f), Color.Transparent), Offset(size.width * 0.16f, size.height * 0.02f), size.width * 0.4f))
             })
@@ -94,6 +96,10 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Spacer(Modifier.width(7.dp))
                 Text("Hauszentrale", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text.copy(alpha = 0.85f))
                 Spacer(Modifier.weight(1f))
+                if (flights.configured) {
+                    Focusable({ nav(Screen.Flights) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { FlightPill(flights) }
+                    Spacer(Modifier.width(10.dp))
+                }
                 val n = house.alerts.size
                 val anyConfigured = house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured
                 if (anyConfigured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50), focusScale = 1.06f) {

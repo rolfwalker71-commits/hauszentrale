@@ -46,8 +46,9 @@ class MainActivity : ComponentActivity() {
                 val apps by AppRepo.apps.collectAsStateWithLifecycle()
                 LifecycleResumeEffect(Unit) {
                     HouseMonitor.acquire()
+                    ch.rolfwalker.hauszentrale.home.Flights.acquireView()
                     Alerts.launcherVisible = true
-                    onPauseOrDispose { HouseMonitor.release(); Alerts.launcherVisible = false }
+                    onPauseOrDispose { HouseMonitor.release(); ch.rolfwalker.hauszentrale.home.Flights.releaseView(); Alerts.launcherVisible = false }
                 }
                 val favorites = remember(apps, Settings.favorites) { AppRepo.favorites(apps) }
                 val nav: (Screen) -> Unit = { stack.add(it) }
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Network -> NetworkScreen(house, tv, back)
                     Screen.Robot -> RobotScreen(house, tv, back)
                     Screen.Weather -> ch.rolfwalker.hauszentrale.ui.WeatherScreen(house, tv, back)
+                    Screen.Flights -> ch.rolfwalker.hauszentrale.ui.FlightScreen(tv, back)
                 }
                 LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
             }

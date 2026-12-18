@@ -76,4 +76,15 @@ object Fmt {
         s < 86400 -> "${s / 3600} h"
         else -> "${s / 86400} Tage"
     }
+
+    private val chNum = java.text.NumberFormat.getIntegerInstance(java.util.Locale.forLanguageTag("de-CH"))
+    /** 10’970 m (36’000 ft); feet rounded to hundreds like on the radio. */
+    fun altitude(m: Double) = "${chNum.format(Math.round(m / 10.0) * 10)} m (${chNum.format(Math.round(m / 0.3048 / 100.0) * 100)} ft)"
+    /** 3,4 km (2,1 mi) */
+    fun km(v: Double): String {
+        val f = java.text.NumberFormat.getNumberInstance(java.util.Locale.forLanguageTag("de-CH")).apply { maximumFractionDigits = 1; minimumFractionDigits = if (v < 10) 1 else 0 }
+        if (v >= 10) f.maximumFractionDigits = 0
+        return "${f.format(v)} km (${f.format(v / 1.609344)} mi)"
+    }
+    fun speed(kmh: Double) = "${chNum.format(Math.round(kmh))} km/h (${chNum.format(Math.round(kmh / 1.609344))} mph)"
 }

@@ -17,6 +17,7 @@ object Secrets {
     const val SYNOLOGY_PASSWORD = "synologyPassword"
     const val FRITZ_PASSWORD = "fritzPassword"
     const val EUFY_PASSWORD = "eufyPassword"
+    const val FLIGHT_TOKEN = "flightToken"
 
     private const val ALIAS = "ch.rolfwalker.hauszentrale.secrets"
     private lateinit var prefs: SharedPreferences

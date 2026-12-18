@@ -1,0 +1,355 @@
+package ch.rolfwalker.hauszentrale.ui
+
+import android.content.Context
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Flight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ch.rolfwalker.hauszentrale.home.FlightState
+import ch.rolfwalker.hauszentrale.home.Flights
+import ch.rolfwalker.hauszentrale.home.Plane
+import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
+import ch.rolfwalker.hauszentrale.ui.theme.Hz
+import kotlinx.coroutines.delay
+import kotlin.math.atan
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/** Geometry shared by the sky over the landscape and the radar. */
+object SkyGeo {
+    // the landscape pictures: 1920 × 1080, 32 px per degree both ways, centre 168,5°, horizon (0°) on row 669,
+    // seen from 900 m above Altdorf (ground 462 m)
+    const val IMG_W = 1920f
+    const val IMG_H = 1080f
+    const val PX_PER_DEG = 32f
+    const val AZ_LEFT = 138.5
+    const val HORIZON = 669f
+    const val EYE_LAT = 46.874
+    const val EYE_LON = 8.64
+    const val EYE_ALT = 1362.0
+    private const val R = 6_371_000.0
+
+    @Volatile private var skyline: ShortArray? = null
+
+    /** Topmost mountain row per picture column (from the same terrain the pictures were made of). */
+    fun skyline(ctx: Context): ShortArray? = skyline ?: runCatching {
+        ctx.assets.open("backgrounds/skyline.bin").use { s ->
+            val b = s.readBytes()
+            ShortArray(b.size / 2) { i -> ((b[2 * i].toInt() shl 8) or (b[2 * i + 1].toInt() and 0xFF)).toShort() }
+        }
+    }.getOrNull()?.also { skyline = it }
+
+    /** Where the aircraft is now: its last position moved on along its track (at most 90 s). */
+    fun now(p: Plane, seconds: Double): Pair<Double, Double> {
+        val v = p.speedKmh; val t = p.track
+        if (p.onGround || v == null || t == null || seconds <= 0) return p.lat to p.lon
+        val m = v / 3.6 * seconds.coerceAtMost(90.0)
+        val r = Math.toRadians(t)
+        return (p.lat + m * cos(r) / 111_320.0) to (p.lon + m * sin(r) / (111_320.0 * cos(Math.toRadians(p.lat))))
+    }
+
+    /** Distance (m) and bearing (degrees) from a point. */
+    fun from(lat0: Double, lon0: Double, lat: Double, lon: Double): Pair<Double, Double> {
+        val dy = (lat - lat0) * 111_320.0
+        val dx = (lon - lon0) * 111_320.0 * cos(Math.toRadians(lat0))
+        return sqrt(dx * dx + dy * dy) to ((Math.toDegrees(atan2(dx, dy)) + 360) % 360)
+    }
+
+    /** Position in the landscape picture (pixels), or null when outside the view. */
+    fun inPicture(lat: Double, lon: Double, altM: Double): Offset? {
+        val (d, az) = from(EYE_LAT, EYE_LON, lat, lon)
+        if (d < 400) return null
+        val elev = Math.toDegrees(atan((altM - EYE_ALT - d * d / (2 * R) * 0.87) / d))
+        val x = ((az - AZ_LEFT) * PX_PER_DEG).toFloat()
+        // exact near the mountains (so they hide what is behind them), above 8° squeezed into the ~20° of sky the picture shows
+        val shown = if (elev <= 8) elev else 8 + 11.5 * (1 - kotlin.math.exp(-(elev - 8) / 25))
+        val y = (HORIZON - shown * PX_PER_DEG).toFloat()
+        return if (x in 0f..IMG_W && y in 0f..IMG_H) Offset(x, y) else null
+    }
+}
+
+/** Ticks once a second while shown, for the moving aircraft. */
+@Composable
+private fun rememberNow(): Long {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    return now
+}
+
+fun planeColor(p: Plane): Color = when {
+    p.alarm -> Color(0xFFFF5A50)
+    p.rega -> Color(0xFFFF4D4D)
+    p.military -> Color(0xFFB7C97A)
+    p.rare -> Hz.accent
+    else -> Color.White
+}
+
+/** Simple aircraft silhouette pointing up (north), about 2 × [s] wide. */
+private fun DrawScope.planeGlyph(c: Offset, angleDeg: Float, s: Float, color: Color) {
+    val path = Path().apply {
+        moveTo(0f, -s); lineTo(0.18f * s, -0.45f * s); lineTo(s, 0.1f * s); lineTo(s, 0.28f * s); lineTo(0.18f * s, 0.05f * s)
+        lineTo(0.12f * s, 0.62f * s); lineTo(0.42f * s, 0.85f * s); lineTo(0.42f * s, 0.98f * s); lineTo(0f, 0.86f * s)
+        lineTo(-0.42f * s, 0.98f * s); lineTo(-0.42f * s, 0.85f * s); lineTo(-0.12f * s, 0.62f * s); lineTo(-0.18f * s, 0.05f * s)
+        lineTo(-s, 0.28f * s); lineTo(-s, 0.1f * s); lineTo(-0.18f * s, -0.45f * s); close()
+    }
+    translate(c.x, c.y) { rotate(angleDeg, Offset.Zero) { drawPath(path, Color.Black.copy(alpha = 0.35f), style = Stroke(s * 0.35f)); drawPath(path, color) } }
+}
+
+private fun shortAlt(m: Double) = "${Math.round(m / 100.0) * 100}".let { if (it.length > 3) it.dropLast(3) + "’" + it.takeLast(3) else it } + " m"
+
+/**
+ * Aircraft drawn into the mountain landscape where you would see them (picture scaled like ContentScale.Crop);
+ * the ones behind the mountains are left out.
+ */
+@Composable
+fun SkyPlanes(state: FlightState, modifier: Modifier = Modifier) {
+    if (state.planes.isEmpty()) return
+    val ctx = LocalContext.current
+    val skyline = remember { SkyGeo.skyline(ctx) }
+    val now = rememberNow()
+    val tm = rememberTextMeasurer()
+    val style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.88f))
+    val sub = TextStyle(fontSize = 8.sp, color = Color.White.copy(alpha = 0.62f))
+    Canvas(modifier.fillMaxSize()) {
+        val scale = maxOf(size.width / SkyGeo.IMG_W, size.height / SkyGeo.IMG_H)
+        val ox = (size.width - SkyGeo.IMG_W * scale) / 2; val oy = (size.height - SkyGeo.IMG_H * scale) / 2
+        val secs = (now - state.at) / 1000.0
+        state.planes.filter { !it.onGround && it.altM != null }.take(30).forEach { p ->
+            val (lat, lon) = SkyGeo.now(p, secs)
+            val img = SkyGeo.inPicture(lat, lon, p.altM!!) ?: return@forEach
+            val ridge = skyline?.getOrNull(img.x.toInt().coerceIn(0, 1919))?.toFloat() ?: SkyGeo.HORIZON
+            if (img.y >= ridge - 4) return@forEach
+            val at = Offset(ox + img.x * scale, oy + img.y * scale)
+            // direction on screen: where it will be in 20 s
+            val (la2, lo2) = SkyGeo.now(p, secs + 20)
+            val next = SkyGeo.inPicture(la2, lo2, p.altM + (p.vrateMs ?: 0.0) * 20)
+            val ang = next?.let { Math.toDegrees(atan2((it.x - img.x).toDouble(), -(it.y - img.y).toDouble())).toFloat() } ?: 90f
+            val col = planeColor(p)
+            drawCircle(col.copy(alpha = 0.18f), 10.dp.toPx(), at)
+            planeGlyph(at, ang, 6.dp.toPx(), col)
+            val t1 = tm.measure(p.label, style)
+            val t2 = tm.measure(listOfNotNull(shortAlt(p.altM), p.special ?: p.to?.let { "→ $it" }).joinToString(" · "), sub)
+            val tx = (at.x + 10.dp.toPx()).coerceAtMost(size.width - t1.size.width - 4)
+            drawText(t1, topLeft = Offset(tx, at.y - t1.size.height + 2))
+            drawText(t2, topLeft = Offset(tx, at.y + 1))
+        }
+    }
+}
+
+/** Live while the flight screen is open. */
+@Composable
+fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
+    DisposableEffect(Unit) { Flights.acquireLive(); onDispose { Flights.releaseLive() } }
+    val st by Flights.state.collectAsStateWithLifecycle()
+    var selected by remember { mutableStateOf<String?>(null) }
+    val now = rememberNow()
+    Page("Flüge über dem Haus", onBack, tv) {
+        if (!st.configured) { Text("Noch nicht eingerichtet: Einstellungen → Flüge (Adresse und Schlüssel des Überflug-Servers).", fontSize = 13.sp, color = Hz.muted); return@Page }
+        val head = when {
+            st.error != null && st.planes.isEmpty() -> st.error!!
+            st.at == 0L -> "Verbinde …"
+            else -> "${st.planes.size} Flugzeuge im Umkreis von ${st.radiusKm.toInt()} km · " + if (st.live) "live" else "Stand ${java.time.Instant.ofEpochMilli(st.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
+        }
+        Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted)
+        Spacer(Modifier.height(8.dp))
+        val list: @Composable (Modifier) -> Unit = { m ->
+            LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(st.planes, key = { it.hex }) { p ->
+                    Focusable({ selected = if (selected == p.hex) null else p.hex }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f, onFocus = { if (it && tv) selected = p.hex }) { f ->
+                        PlaneRow(p, f || selected == p.hex)
+                    }
+                }
+            }
+        }
+        if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Radar(st, selected, now, Modifier.fillMaxHeight().aspectRatio(1f))
+            list(Modifier.weight(1f).fillMaxHeight())
+        } else BoxWithConstraints(Modifier.fillMaxSize()) {
+            val radarH = minOf(maxWidth, maxHeight * 0.5f)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Radar(st, selected, now, Modifier.fillMaxWidth().height(radarH))
+                list(Modifier.fillMaxWidth().weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaneRow(p: Plane, focused: Boolean) {
+    Row(
+        Modifier.fillMaxWidth().background(if (focused) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val c = p.airlineColor?.let { Color(it) } ?: planeColor(p).copy(alpha = 0.7f)
+        Box(Modifier.size(width = 4.dp, height = 34.dp).background(c, RoundedCornerShape(2.dp)))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(p.label, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Hz.text)
+                p.airline?.takeIf { it != p.label }?.let { Text("  $it", fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                p.special?.let {
+                    Spacer(Modifier.width(6.dp))
+                    Text(it, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = planeColor(p), modifier = Modifier.border(1.dp, planeColor(p).copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+                }
+            }
+            val route = listOfNotNull(p.fromName, p.toName).takeIf { it.size == 2 }?.joinToString(" → ") ?: p.route
+            Text(listOfNotNull(route, p.typeName ?: p.type).joinToString(" · ").ifBlank { p.reg ?: "" }, fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(if (p.onGround) "am Boden" else p.altM?.let { Fmt.altitude(it) } ?: "–", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+            Text(Fmt.km(p.distKm) + " " + compass(p.bearing) + (p.vrateMs?.let { if (it > 2) " ↑" else if (it < -2) " ↓" else "" } ?: ""), fontSize = 10.sp, color = Hz.muted)
+        }
+    }
+}
+
+private fun compass(b: Double) = listOf("N", "NO", "O", "SO", "S", "SW", "W", "NW")[(((b + 22.5) % 360) / 45).toInt()]
+
+/** Top-down view: house in the middle, north up, rings, the direction the landscape looks to, short trails. */
+@Composable
+private fun Radar(st: FlightState, selected: String?, now: Long, modifier: Modifier) {
+    val tm = rememberTextMeasurer()
+    val label = TextStyle(fontSize = 9.sp, color = Hz.faint)
+    val plane = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+    Canvas(modifier.background(Hz.glass, RoundedCornerShape(16.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
+        val c = Offset(size.width / 2, size.height / 2)
+        val r = minOf(size.width, size.height) / 2 - 18.dp.toPx()
+        val km = st.radiusKm.coerceAtLeast(5.0)
+        val homeLat = if (st.homeLat != 0.0) st.homeLat else SkyGeo.EYE_LAT
+        val homeLon = if (st.homeLon != 0.0) st.homeLon else SkyGeo.EYE_LON
+        fun pos(lat: Double, lon: Double): Offset {
+            val (d, b) = SkyGeo.from(homeLat, homeLon, lat, lon)
+            val k = (d / 1000 / km * r).toFloat(); val a = Math.toRadians(b)
+            return Offset(c.x + k * sin(a).toFloat(), c.y - k * cos(a).toFloat())
+        }
+        // the view of the landscape (Bristen)
+        drawArc(Hz.teal.copy(alpha = 0.10f), (SkyGeo.AZ_LEFT - 90).toFloat(), 60f, true, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r))
+        listOf(10.0, 25.0, km).distinct().filter { it <= km }.forEach { ring ->
+            val rr = (ring / km * r).toFloat()
+            drawCircle(Color.White.copy(alpha = 0.12f), rr, c, style = Stroke(1.dp.toPx(), pathEffect = if (ring == km) null else PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))
+            val t = tm.measure("${ring.toInt()} km", label)
+            drawText(t, topLeft = Offset(c.x + 4, c.y - rr + 2))
+        }
+        listOf("N" to 0.0, "O" to 90.0, "S" to 180.0, "W" to 270.0).forEach { (n, b) ->
+            val t = tm.measure(n, label.copy(fontWeight = FontWeight.SemiBold))
+            val a = Math.toRadians(b); val rr = r + 9.dp.toPx()
+            drawText(t, topLeft = Offset(c.x + rr * sin(a).toFloat() - t.size.width / 2, c.y - rr * cos(a).toFloat() - t.size.height / 2))
+        }
+        drawCircle(Hz.accent, 4.dp.toPx(), c)
+        drawCircle(Hz.accent.copy(alpha = 0.3f), 9.dp.toPx(), c, style = Stroke(1.dp.toPx()))
+
+        val secs = (now - st.at) / 1000.0
+        st.planes.forEach { p ->
+            val trail = st.trails[p.hex].orEmpty()
+            val col = planeColor(p)
+            if (trail.size > 1) {
+                val path = Path()
+                trail.forEachIndexed { i, (la, lo) -> val o = pos(la, lo); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+                drawPath(path, col.copy(alpha = 0.35f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
+            }
+            val (la, lo) = SkyGeo.now(p, secs)
+            val o = pos(la, lo)
+            if ((o - c).getDistance() > r + 6) return@forEach
+            val sel = p.hex == selected
+            if (sel) drawCircle(Hz.accent, 12.dp.toPx(), o, style = Stroke(2.dp.toPx()))
+            planeGlyph(o, (p.track ?: 0.0).toFloat(), (if (sel) 7f else 5.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col)
+            if (sel || p.special != null || p.distKm < km * 0.35) {
+                val t = tm.measure(p.label, plane)
+                drawText(t, topLeft = Offset(o.x + 9.dp.toPx(), o.y - t.size.height / 2))
+            }
+        }
+    }
+}
+
+/** Header pill on the TV: number of aircraft, the nearest one; opens the flight screen. */
+@Composable
+fun FlightPill(st: FlightState) {
+    val near = st.planes.firstOrNull { !it.onGround }
+    val sp = st.planes.firstOrNull { it.special != null }
+    Row(
+        Modifier.background(Color(0x14FFFFFF), RoundedCornerShape(50)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Flight, null, tint = sp?.let { planeColor(it) } ?: Hz.teal, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        val text = when {
+            st.at == 0L -> "Flüge"
+            st.planes.isEmpty() -> "Keine Flüge"
+            sp != null -> "${st.planes.size} Flüge · ${sp.special} ${sp.label}"
+            near != null -> "${st.planes.size} Flüge · ${near.label} ${Fmt.km(near.distKm).substringBefore(" (")}"
+            else -> "${st.planes.size} Flüge"
+        }
+        Text(text, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1)
+    }
+}
+
+/** Phone and tablet: card with the nearest aircraft. */
+@Composable
+fun FlightCard(st: FlightState, focused: Boolean, modifier: Modifier = Modifier) {
+    GlassCard(modifier, focused) {
+        CardHeader(Icons.Outlined.Flight, "Über dem Haus", tag = if (st.at > 0) "${st.planes.size}" else null)
+        val list = st.planes.filter { !it.onGround }.take(3)
+        when {
+            st.error != null && st.planes.isEmpty() -> Text(st.error ?: "", fontSize = 11.sp, color = Hz.warnText, maxLines = 2)
+            st.at == 0L -> Text("Wird geladen …", fontSize = 11.sp, color = Hz.muted)
+            list.isEmpty() -> Text("Gerade kein Flugzeug in der Nähe", fontSize = 11.sp, color = Hz.muted)
+            else -> list.forEach { p ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(p.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = planeColor(p).takeIf { p.special != null } ?: Hz.text, modifier = Modifier.width(76.dp), maxLines = 1)
+                    Text(p.route ?: p.typeName ?: p.type ?: "", fontSize = 11.sp, color = Hz.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(Fmt.km(p.distKm).substringBefore(" ("), fontSize = 11.sp, color = Hz.text)
+                }
+            }
+        }
+    }
+}

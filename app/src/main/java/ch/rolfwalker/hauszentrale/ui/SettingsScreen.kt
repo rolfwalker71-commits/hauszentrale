@@ -82,6 +82,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             FritzSettings()
             EufySettings()
             WeatherSettings()
+            FlightSettings(tv)
 
             Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten rechts, verschwindet nach 12 Sekunden", Settings.overlay) { Settings.overlay = it }
@@ -260,6 +261,36 @@ private fun SynologySettings() {
             run()
         }, primary = true)
         TestResult(test) { fp -> Settings.synologyFingerprint = fp; run() }
+    }
+}
+
+@Composable
+private fun FlightSettings(tv: Boolean) {
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(Settings.flightServer) }
+    var key by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+
+    Group("Flüge (Überflug-Server)") {
+        Text("Flugzeuge rund ums Haus vom eigenen Überflug-Container. Adresse und Zugangsschlüssel wie in der Überflug-App.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Adresse", url, { url = it }, placeholder = "https://ueberflug.example.ch")
+        Field("Zugangsschlüssel", key, { key = it }, secret = true, placeholder = if (Secrets.has(Secrets.FLIGHT_TOKEN)) "gespeichert (leer lassen = behalten)" else null)
+        ActionButton("Speichern und testen", {
+            Settings.flightServer = ch.rolfwalker.hauszentrale.home.Flights.normalize(url); url = Settings.flightServer
+            if (key.isNotBlank()) { Secrets.set(Secrets.FLIGHT_TOKEN, key.trim()); key = "" }
+            ch.rolfwalker.hauszentrale.home.Flights.restart()
+            scope.launch {
+                test = Test.Running
+                test = runCatching { ch.rolfwalker.hauszentrale.home.Flights.test() }.fold({ Test.Ok(it) }, { Test.Fail(it.message ?: "Fehler") })
+            }
+        }, primary = true)
+        TestResult(test) {}
+        Toggle("Flugzeuge in der Berglandschaft", "Dort am Himmel, wo du sie sehen würdest (hinter den Bergen ausgeblendet)", Settings.flightSky) { Settings.flightSky = it }
+        if (tv) {
+            Toggle("Besondere Flüge einblenden", "Rega, Militär, Notfälle und seltene Typen wie A380 oder Antonov, über laufenden Apps", Settings.flightSpecial) { Settings.flightSpecial = it }
+            Toggle("Jeden Überflug einblenden", "Flugzeuge näher als 2,5 km (1,6 mi) und tiefer als 6000 m (19’700 ft)", Settings.flightOverhead) { Settings.flightOverhead = it }
+            Text("Die Einblendungen brauchen im Überflug-Server den Modus «laufend». Im Modus «bei Bedarf» holt er nur, solange eine Ansicht offen ist.", fontSize = 10.5.sp, color = Hz.muted)
+        }
     }
 }
 

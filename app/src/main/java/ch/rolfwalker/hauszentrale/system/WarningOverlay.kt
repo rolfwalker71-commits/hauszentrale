@@ -44,6 +44,20 @@ object WarningOverlay {
         place(ctx, 9_000) { build(ctx, app.uppercase(), now, title.ifBlank { app }, text, "vom $from", Color.rgb(90, 160, 255), Color.rgb(160, 200, 255), 9_000) }
     }
 
+    /** An aircraft worth a look: teal card, 10 seconds. */
+    fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val label = p.special?.uppercase() ?: "ÜBER DEM HAUS"
+        val title = listOfNotNull(p.label, p.airline?.takeIf { it != p.label }).joinToString(" · ")
+        val detail = listOfNotNull(
+            p.route?.let { r -> listOfNotNull(p.fromName, p.toName).takeIf { it.size == 2 }?.joinToString(" → ") ?: r },
+            p.typeName ?: p.type,
+            listOfNotNull(p.altM?.let { ch.rolfwalker.hauszentrale.ui.Fmt.altitude(it) }, ch.rolfwalker.hauszentrale.ui.Fmt.km(p.distKm) + " entfernt").joinToString(" · "),
+        ).joinToString("\n")
+        place(ctx, 10_000) { build(ctx, label, now, title, detail, "Live: Home-Taste → Flüge", if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), 10_000) }
+    }
+
     private fun place(ctx: Context, ms: Long, make: () -> View) = main.post {
         val wm = ctx.getSystemService(WindowManager::class.java)
         current?.let { runCatching { wm.removeView(it) } }

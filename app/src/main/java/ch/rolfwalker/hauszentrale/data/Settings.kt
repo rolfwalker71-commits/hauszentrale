@@ -47,6 +47,10 @@ object Settings {
         forwardEnabled = p.getBoolean("forwardEnabled", false)
         forwardPrivate = p.getBoolean("forwardPrivate", false)
         forwardApps = p.getStringSet("forwardApps", emptySet())!!.toSet()
+        flightServer = p.getString("flightServer", "")!!
+        flightSpecial = p.getBoolean("flightSpecial", true)
+        flightOverhead = p.getBoolean("flightOverhead", false)
+        flightSky = p.getBoolean("flightSky", true)
         expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
     }
 
@@ -91,6 +95,15 @@ object Settings {
     var forwardEnabled by prefB("forwardEnabled", false)
     var forwardPrivate by prefB("forwardPrivate", false)
     var forwardApps by prefSet("forwardApps")
+
+    /** Überflug server (Docker) for the aircraft around the house; its access key is in [Secrets]. */
+    var flightServer by pref("flightServer", "")
+    /** Note over running apps for Rega, military, emergencies and rare types. */
+    var flightSpecial by prefB("flightSpecial", true)
+    /** Note for every aircraft right over the house (closer than 2,5 km, lower than 6000 m). */
+    var flightOverhead by prefB("flightOverhead", false)
+    /** Aircraft drawn into the mountain landscape where they really are. */
+    var flightSky by prefB("flightSky", true)
 
     /** Guests (`node/vmid`) seen running; a stopped one in this set raises a warning until acknowledged. */
     var expectedRunning by prefSet("expectedRunning")
