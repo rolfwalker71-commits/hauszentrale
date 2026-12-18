@@ -67,7 +67,8 @@ private val Yellow = Color(0xFFFFD75A)
 private val Board = Color(0xE60D1016)
 
 /** One card on the right: symbol, title, a big value and one line of plain text. */
-private data class Note(val icon: ImageVector, val title: String, val value: String?, val text: String, val color: Color)
+private data class Note(val icon: ImageVector, val title: String, val value: String?, val text: String, val color: Color,
+    val teams: Pair<ch.rolfwalker.hauszentrale.home.HTeam, ch.rolfwalker.hauszentrale.home.HTeam>? = null)
 
 /**
  * Screensaver in railway-station style: the mountain landscape of the hour and weather, a flip clock, a departure
@@ -103,6 +104,7 @@ fun ScreensaverContent() {
                 else if (g.finished) g.periods.joinToString("  ") { "${it.first}:${it.second}" }.ifBlank { "Schlussresultat" }
                 else (if (g.isHome) "gegen " + g.away.team.name else "in " + g.home.team.name),
                 if (g.live) Hz.accent else Hz.blue,
+                teams = g.home.team to g.away.team,
             ))
         }
         if (travel.trafficConfigured && travel.trafficAt > 0) {
@@ -212,7 +214,9 @@ private fun NoteCard(n: Note) {
         Modifier.fillMaxWidth().background(Color(0xC70E121A), RoundedCornerShape(12.dp)).border(1.dp, n.color.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(34.dp).background(n.color.copy(alpha = 0.16f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+        if (n.teams != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            TeamLogo(n.teams.first, 36.dp); Spacer(Modifier.width(4.dp)); TeamLogo(n.teams.second, 36.dp)
+        } else Box(Modifier.size(34.dp).background(n.color.copy(alpha = 0.16f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
             Icon(n.icon, null, tint = n.color, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(11.dp))

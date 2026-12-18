@@ -19,10 +19,10 @@ import java.security.MessageDigest
 
 /**
  * Airline logos (links from the Überflug server: Soaring Symbols, airline-logos on GitHub, data URIs), scaled to
- * 64 × 64 px: kept in memory (48, about 0,8 MB) and on disk in the cache folder, so each is fetched only once.
+ * 128 × 128 px (sharp on the TV start page as well): kept in memory (48, about 3 MB) and on disk in the cache folder, so each is fetched only once.
  */
 object Logos {
-    private const val PX = 64
+    private const val PX = 128
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val memory = LruCache<String, ImageBitmap>(48)
     private val busy = mutableSetOf<String>()
@@ -56,7 +56,7 @@ object Logos {
     }
 
     private fun load(url: String): Bitmap? {
-        val file = File(dir, MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + ".png")
+        val file = File(dir, MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + "-$PX.png")
         if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
         val bytes = when {
             url.startsWith("data:") -> Base64.decode(url.substringAfter("base64,"), Base64.DEFAULT)

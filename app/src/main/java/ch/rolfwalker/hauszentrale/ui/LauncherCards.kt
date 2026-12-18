@@ -80,14 +80,14 @@ fun TvHockeyCard(st: Hockey.State, focused: Boolean, modifier: Modifier) {
         CardHeader(Icons.Outlined.SportsHockey, st.team?.abbr?.let { "Hockey · $it" } ?: "Hockey", tag = st.rank?.let { "Rang $it" })
         if (g == null) { Text(st.error ?: if (st.updatedAt == 0L) "Wird geladen …" else "Kein Spiel angesetzt", fontSize = 11.sp, color = if (st.error != null) Hz.warnText else Hz.muted, maxLines = 2); return@TvCard }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TeamLogo(g.home.team, 36.dp)
+            TeamLogo(g.home.team, 50.dp)
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     if (g.live || g.finished) g.score ?: "0:0" else g.time ?: "–",
                     fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = if (g.live) Hz.accent else Hz.text, maxLines = 1,
                 )
             }
-            TeamLogo(g.away.team, 36.dp)
+            TeamLogo(g.away.team, 50.dp)
         }
         val line = when {
             g.live -> listOfNotNull(if (g.status == "intermission") "Pause" else "Live", g.period, g.clock).joinToString(" · ")
