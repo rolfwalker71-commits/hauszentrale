@@ -130,7 +130,7 @@ object Transfer {
             put("eufyEmail", Settings.eufyEmail)
             put("flightServer", Settings.flightServer)
             put("flightFavorites", Settings.flightFavorites.joinToString(","))
-            put("travelStations", Settings.travelStations.joinToString(",")); put("travelMinutes", Settings.travelMinutes.toString())
+            put("travelStations", Settings.travelStations.joinToString(";")); put("travelMinutes", Settings.travelMinutes.toString())
             put("warnPlz", Settings.warnPlz); put("trafficWatch", Settings.trafficWatch.joinToString(",")); put("people", Settings.people.joinToString(","))
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
@@ -152,7 +152,7 @@ object Transfer {
         str("eufyEmail")?.takeIf { it.isNotBlank() }?.let { Settings.eufyEmail = it }
         str("flightServer")?.takeIf { it.isNotBlank() }?.let { Settings.flightServer = it }
         str("flightFavorites")?.let { f -> Settings.flightFavorites = (Settings.flightFavorites + f.split(',').filter { it.isNotBlank() }).distinct() }
-        str("travelStations")?.takeIf { it.isNotBlank() }?.let { Settings.travelStations = it.split(',').filter { s -> s.isNotBlank() } }
+        str("travelStations")?.takeIf { it.isNotBlank() }?.let { Settings.travelStations = Settings.parseStations(it) }
         str("travelMinutes")?.toIntOrNull()?.let { Settings.travelMinutes = it }
         str("warnPlz")?.takeIf { it.length == 4 }?.let { Settings.warnPlz = it }
         str("trafficWatch")?.takeIf { it.isNotBlank() }?.let { Settings.trafficWatch = it.split(',').filter { s -> s.isNotBlank() } }

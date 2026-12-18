@@ -34,9 +34,18 @@ data class Departure(
     val to: String,
     val platform: String?,
     val cancelled: Boolean,
+    val name: String = "",          // journey number
+    val operator: String = "",
+    val live: Boolean = false,      // real-time data present
+    val occupancy: Int? = null,     // 2nd class: 1 low, 2 medium, 3 high
+    val stops: List<Stop> = emptyList(),  // from this station to the end
 ) {
     val real get() = at + delayMin * 60_000L
+    val key get() = "$line|$at|$to"
 }
+
+/** A stop on a journey: planned times plus the delay known for it. */
+data class Stop(val name: String, val arr: Long?, val dep: Long?, val delay: Int?, val platform: String?)
 
 data class Board(val station: String, val departures: List<Departure>, val error: String? = null)
 
@@ -135,7 +144,7 @@ object Travel {
     // --- departures --------------------------------------------------------------------------------------------
 
     suspend fun refreshBoards() = withContext(Dispatchers.IO) {
-        val boards = Settings.travelStations.take(3).map { st ->
+        val boards = Settings.travelStations.map { st ->
             runCatching { board(st) }.getOrElse { Board(st, _state.value.boards.firstOrNull { it.station == st }?.departures.orEmpty(), it.message ?: "Fehler") }
         }
         _state.value = _state.value.copy(boards = boards, boardsAt = System.currentTimeMillis())
@@ -164,6 +173,17 @@ object Travel {
                 at = ts * 1000, delayMin = stop.d("delay")?.toInt() ?: 0, line = line, category = cat,
                 to = d.s("to").orEmpty(), platform = stop.o("prognosis").s("platform") ?: stop.s("platform"),
                 cancelled = stop.b("cancelled") == true || d.b("cancelled") == true,
+                name = d.s("name").orEmpty(), operator = d.s("operator").orEmpty(),
+                live = stop.d("delay") != null || stop.o("prognosis").s("departure") != null,
+                occupancy = stop.o("prognosis").l("capacity2nd")?.toInt(),
+                stops = d.a("passList").orEmpty().mapNotNull { pe ->
+                    val p = pe.obj() ?: return@mapNotNull null
+                    Stop(
+                        p.o("station").s("name") ?: p.o("location").s("name") ?: return@mapNotNull null,
+                        p.l("arrivalTimestamp")?.times(1000), p.l("departureTimestamp")?.times(1000),
+                        p.d("delay")?.toInt(), p.o("prognosis").s("platform") ?: p.s("platform"),
+                    )
+                },
             )
         }
         return Board(name, deps)

@@ -56,7 +56,7 @@ object Settings {
         flightPrivate = p.getBoolean("flightPrivate", false)
         flightFavorites = p.getString("flightFavorites", "")!!.split(',').filter { it.isNotBlank() }
         expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
-        travelStations = p.getString("travelStations", "Altdorf UR")!!.split(',').filter { it.isNotBlank() }
+        travelStations = parseStations(p.getString("travelStations", "Altdorf UR")!!).let { if (it == listOf("Altdorf UR") && !p.getBoolean("stations3", false)) { val l = it + "Altdorf UR, hl. Kreuz/Spital"; p.edit().putString("travelStations", l.joinToString(";")).putBoolean("stations3", true).apply(); l } else it }
         travelMinutes = p.getInt("travelMinutes", 0)
         warnPlz = p.getString("warnPlz", "6460")!!
         warnOverlayLevel = p.getInt("warnOverlayLevel", 3)
@@ -129,7 +129,9 @@ object Settings {
     var flightFavorites by prefList("flightFavorites")
 
     /** Public transport: stations for the departure boards (transport.opendata.ch names, e.g. «Altdorf UR»). */
-    var travelStations by prefList("travelStations")
+    /** Stations are kept with ";" between them: names like "Altdorf UR, hl. Kreuz/Spital" contain commas. */
+    var travelStations by Delegate<List<String>>(emptyList(), { p.edit().putString("travelStations", it.joinToString(";")).putBoolean("stations3", true).apply() })
+    fun parseStations(v: String) = (if (';' in v) v.split(';') else if (v.contains(", ") && v.split(',').size == 2 && v.substringAfter(", ").firstOrNull()?.isLowerCase() == true) listOf(v) else v.split(',')).map { it.trim() }.filter { it.isNotBlank() }
     /** Minutes to walk to the station: departures sooner than that are greyed out. */
     var travelMinutes by prefI("travelMinutes", 0)
     /** MeteoSwiss warnings for this postcode (4 digits). */

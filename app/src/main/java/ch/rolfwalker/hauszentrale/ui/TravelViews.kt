@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.DirectionsBus
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Train
 import androidx.compose.material.icons.outlined.Warning
@@ -48,6 +49,15 @@ import ch.rolfwalker.hauszentrale.home.WeatherWarning
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 
 fun warnColor(level: Int) = when { level >= 4 -> Color(0xFFFF5A50); level == 3 -> Hz.warn; else -> Color(0xFFF0C83C) }
 
@@ -122,57 +132,169 @@ fun TravelScreen(tv: Boolean, onBack: () -> Unit) {
     val now = rememberMinute()
     val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
     androidx.activity.compose.BackHandler(onBack = onBack)
+    val boards = st.boards.ifEmpty { Settings.travelStations.map { Board(it, emptyList()) } }
+    // pages: one per station, then traffic and warnings
+    val titles = boards.map { it.station.substringAfter(", ").takeIf { n -> n != it.station } ?: it.station } + "Verkehr und Warnungen"
+    val pager = androidx.compose.foundation.pager.rememberPagerState { titles.size }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val firsts = remember(titles.size) { List(titles.size) { androidx.compose.ui.focus.FocusRequester() } }
+    var detail by remember { mutableStateOf<String?>(null) }
+    fun go(i: Int) {
+        if (i !in titles.indices) return
+        scope.launch { pager.animateScrollToPage(i); delay(60); runCatching { firsts[i].requestFocus() } }
+    }
+    LaunchedEffect(Unit) { if (tv) { delay(250); runCatching { firsts[0].requestFocus() } } }
     Page("Unterwegs", onBack, tv) {
-        if (tv) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                st.boards.ifEmpty { listOf(Board(Settings.travelStations.firstOrNull() ?: "Keine Haltestelle", emptyList())) }.forEach { Focusable({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1f) { _ -> BoardBox(it, now, tv, box.fillMaxWidth(), rows = if (st.boards.size > 1) 6 else 12) } }
+        // tabs: where am I, what is left and right
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            titles.forEachIndexed { i, t ->
+                val on = pager.currentPage == i
+                Text(
+                    t, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) Color.Black else Hz.text.copy(alpha = 0.8f), maxLines = 1,
+                    modifier = Modifier.background(if (on) Hz.accent else Color(0x14FFFFFF), RoundedCornerShape(50))
+                        .then(if (tv) Modifier else Modifier.androidxClickable { go(i) }).padding(horizontal = 12.dp, vertical = 5.dp),
+                )
             }
-            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Spacer(Modifier.weight(1f))
+            if (tv) Text("◀ ▶ Seite wechseln · OK zeigt die Verbindung", fontSize = 10.sp, color = Hz.muted)
+        }
+        androidx.compose.foundation.pager.HorizontalPager(
+            pager, Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { e ->
+                if (!tv || e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    androidx.compose.ui.input.key.Key.DirectionRight -> { go(pager.currentPage + 1); true }
+                    androidx.compose.ui.input.key.Key.DirectionLeft -> { go(pager.currentPage - 1); true }
+                    else -> false
+                }
+            },
+            pageSpacing = 16.dp, userScrollEnabled = !tv, verticalAlignment = Alignment.Top,
+        ) { page ->
+            if (page < boards.size) BoardPage(boards[page], now, tv, box, firsts[page]) { detail = it.key }
+            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(Modifier.focusRequester(firsts[page]).focusable()) {}
+                if (st.activeWarnings.isNotEmpty()) WarningsBox(st, box.fillMaxWidth())
                 TrafficBox(st, box.fillMaxWidth())
-                WarningsBox(st, box.fillMaxWidth())
+                if (st.activeWarnings.isEmpty()) WarningsBox(st, box.fillMaxWidth())
             }
-        } else Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (st.activeWarnings.isNotEmpty()) WarningsBox(st, box.fillMaxWidth())
-            st.boards.forEach { BoardBox(it, now, tv, box.fillMaxWidth(), rows = 8) }
-            TrafficBox(st, box.fillMaxWidth())
-            if (st.activeWarnings.isEmpty()) WarningsBox(st, box.fillMaxWidth())
         }
         Text("Fahrplan: transport.opendata.ch · Verkehr: ASTRA über opentransportdata.swiss · Warnungen: MeteoSchweiz", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
     }
+    detail?.let { k ->
+        val d = st.boards.flatMap { it.departures }.firstOrNull { it.key == k }
+        if (d == null) detail = null else JourneyDialog(d, boards.firstOrNull { b -> b.departures.any { it.key == k } }?.station.orEmpty(), now) { detail = null }
+    }
 }
 
+private fun Modifier.androidxClickable(onClick: () -> Unit) = this.then(Modifier.clickable(onClick = onClick))
+
 @Composable
-private fun BoardBox(b: Board, now: Long, tv: Boolean, modifier: Modifier, rows: Int) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Train, null, tint = Hz.blue, modifier = Modifier.size(16.dp))
+private fun BoardPage(b: Board, now: Long, tv: Boolean, box: Modifier, first: androidx.compose.ui.focus.FocusRequester, onOpen: (Departure) -> Unit) {
+    val list = b.departures.filter { it.real > now - 60_000 }
+    val reach = now + Settings.travelMinutes * 60_000L
+    Column(box.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
+            Icon(if (list.firstOrNull()?.category in setOf("B", "BUS", "NFB")) Icons.Outlined.DirectionsBus else Icons.Outlined.Train, null, tint = Hz.blue, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(7.dp))
             Text("Ab ${b.station}", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text, modifier = Modifier.weight(1f))
             if (Settings.travelMinutes > 0) Text("${Settings.travelMinutes}' zu Fuss", fontSize = 10.sp, color = Hz.muted)
         }
         b.error?.let { Text(it, fontSize = 11.sp, color = Hz.warnText) }
-        val list = b.departures.filter { it.real > now - 60_000 }.take(rows)
-        if (list.isEmpty() && b.error == null) Text("Wird geladen …", fontSize = 12.sp, color = Hz.muted)
-        val reach = now + Settings.travelMinutes * 60_000L
-        list.forEach { d ->
-            val gone = d.real < reach
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    d.line, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1,
-                    modifier = Modifier.width(if (tv) 58.dp else 54.dp).background(lineColor(d).copy(alpha = if (gone) 0.35f else 0.85f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
-                )
-                Spacer(Modifier.width(9.dp))
-                Text(Fmt.clock(d.at), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (gone) Hz.faint else Hz.text, modifier = Modifier.width(44.dp))
-                if (d.delayMin > 0) Text("+${d.delayMin}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Hz.warn, modifier = Modifier.width(30.dp)) else Spacer(Modifier.width(30.dp))
-                Text(
-                    d.to, fontSize = 13.sp, color = if (gone) Hz.faint else Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
-                    textDecoration = if (d.cancelled) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
-                )
-                d.platform?.let { Text("Gl. $it", fontSize = 10.sp, color = Hz.muted, modifier = Modifier.padding(horizontal = 6.dp)) }
-                Text(if (d.cancelled) "fällt aus" else countdown(d, now), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (d.cancelled) Hz.warn else if (gone) Hz.faint else Hz.okText, modifier = Modifier.width(56.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        if (list.isEmpty()) {
+            Text(if (b.error == null) "Wird geladen …" else "Keine Abfahrten", fontSize = 12.sp, color = Hz.muted)
+            Box(Modifier.focusRequester(first).focusable()) {}
+        }
+        list.forEachIndexed { i, d ->
+            Focusable({ onOpen(d) }, (if (i == 0) Modifier.focusRequester(first) else Modifier).fillMaxWidth(), shape = RoundedCornerShape(8.dp), focusScale = 1f) { f ->
+                DepartureRow(d, now, tv, d.real < reach, Modifier.background(if (f) Color(0x24FFFFFF) else Color.Transparent).padding(horizontal = 6.dp, vertical = 4.dp))
             }
         }
     }
+}
+
+@Composable
+private fun DepartureRow(d: Departure, now: Long, tv: Boolean, gone: Boolean, modifier: Modifier) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            d.line, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1,
+            modifier = Modifier.width(if (tv) 62.dp else 54.dp).background(lineColor(d).copy(alpha = if (gone) 0.35f else 0.85f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(Fmt.clock(d.at), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (gone) Hz.faint else Hz.text, modifier = Modifier.width(44.dp))
+        if (d.delayMin > 0) Text("+${d.delayMin}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Hz.warn, modifier = Modifier.width(30.dp)) else Spacer(Modifier.width(30.dp))
+        Text(
+            d.to, fontSize = 13.sp, color = if (gone) Hz.faint else Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+            textDecoration = if (d.cancelled) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+        )
+        if (d.live) Text("LIVE", fontSize = 8.sp, fontWeight = FontWeight.Bold, color = Hz.okText, modifier = Modifier.padding(horizontal = 4.dp))
+        d.platform?.let { Text((if (d.category in setOf("B", "BUS", "NFB")) "Kante " else "Gl. ") + it, fontSize = 10.sp, color = Hz.muted, modifier = Modifier.padding(horizontal = 6.dp)) }
+        Text(if (d.cancelled) "fällt aus" else countdown(d, now), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (d.cancelled) Hz.warn else if (gone) Hz.faint else Hz.okText, modifier = Modifier.width(56.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
+}
+
+/** One connection: live status and all stops with their times. */
+@Composable
+private fun JourneyDialog(d: Departure, from: String, now: Long, onDismiss: () -> Unit) {
+    val fr = remember { androidx.compose.ui.focus.FocusRequester() }
+    val scroll = rememberScrollState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.widthIn(max = 620.dp).fillMaxWidth(0.9f).fillMaxHeight(0.88f).background(Color(0xF2161B23), RoundedCornerShape(16.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp)).padding(18.dp)
+                .onPreviewKeyEvent { e ->
+                    // the stop list scrolls with up and down; the only button stays focused
+                    if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    when (e.key) {
+                        androidx.compose.ui.input.key.Key.DirectionDown -> { scope.launch { scroll.animateScrollBy(260f) }; true }
+                        androidx.compose.ui.input.key.Key.DirectionUp -> { scope.launch { scroll.animateScrollBy(-260f) }; true }
+                        else -> false
+                    }
+                },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(d.line, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.background(lineColor(d), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("→ ${d.to}", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val (txt, col) = when {
+                    d.cancelled -> "FÄLLT AUS" to Hz.warn
+                    !d.live -> "FAHRPLAN" to Hz.muted
+                    d.delayMin > 0 -> "LIVE +${d.delayMin}'" to Hz.warn
+                    else -> "LIVE pünktlich" to Hz.okText
+                }
+                Text(txt, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = col, modifier = Modifier.border(1.dp, col.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 3.dp))
+            }
+            Text(
+                listOfNotNull(
+                    "Ab $from ${Fmt.clock(d.at)}" + if (d.delayMin > 0) " (heute ${Fmt.clock(d.real)})" else "",
+                    d.platform?.let { if (d.category in setOf("B", "BUS", "NFB")) "Kante $it" else "Gleis $it" },
+                    if (!d.cancelled) countdown(d, now) else null,
+                    d.operator.takeIf { it.isNotBlank() },
+                    d.occupancy?.let { when (it) { 1 -> "wenig besetzt"; 2 -> "mittel besetzt"; 3 -> "stark besetzt"; else -> null } },
+                ).joinToString(" · "),
+                fontSize = 12.sp, color = Hz.muted,
+            )
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+                if (d.stops.isEmpty()) Text("Keine Halte bekannt.", fontSize = 12.sp, color = Hz.muted)
+                d.stops.forEachIndexed { i, s ->
+                    val t = s.dep ?: s.arr
+                    val passed = t != null && t + (s.delay ?: 0) * 60_000L < now
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                        Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) {
+                            Dot(if (i == 0) Hz.accent else if (i == d.stops.lastIndex) Hz.blue else if (passed) Hz.faint else Hz.text.copy(alpha = 0.7f), if (i == 0 || i == d.stops.lastIndex) 9.dp else 6.dp)
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(t?.let { Fmt.clock(it) } ?: "", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (passed) Hz.faint else Hz.text, modifier = Modifier.width(46.dp))
+                        Text((s.delay ?: 0).takeIf { it > 0 }?.let { "+$it" } ?: "", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Hz.warn, modifier = Modifier.width(32.dp))
+                        Text(s.name, fontSize = 13.sp, color = if (passed) Hz.faint else Hz.text, fontWeight = if (i == 0 || i == d.stops.lastIndex) FontWeight.Bold else FontWeight.Normal, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        s.platform?.let { Text((if (d.category in setOf("B", "BUS", "NFB")) "Kante " else "Gl. ") + it, fontSize = 10.sp, color = Hz.muted) }
+                    }
+                }
+            }
+            Text("Zeiten laut Fahrplan, Verspätung aus Echtzeitdaten, soweit vorhanden · ▲ ▼ blättert", fontSize = 9.5.sp, color = Hz.faint)
+            ActionButton("Schliessen", onDismiss, Modifier.focusRequester(fr), primary = true)
+        }
+    }
+    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
 }
 
 @Composable

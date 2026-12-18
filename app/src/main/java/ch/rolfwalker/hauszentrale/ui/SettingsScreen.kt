@@ -306,7 +306,9 @@ private fun SynologySettings() {
 @Composable
 private fun TravelSettings(tv: Boolean) {
     val scope = rememberCoroutineScope()
-    var stations by remember { mutableStateOf(Settings.travelStations.joinToString(", ")) }
+    var st1 by remember { mutableStateOf(Settings.travelStations.getOrNull(0).orEmpty()) }
+    var st2 by remember { mutableStateOf(Settings.travelStations.getOrNull(1).orEmpty()) }
+    var st3 by remember { mutableStateOf(Settings.travelStations.getOrNull(2).orEmpty()) }
     var walk by remember { mutableStateOf(Settings.travelMinutes.takeIf { it > 0 }?.toString().orEmpty()) }
     var plz by remember { mutableStateOf(Settings.warnPlz) }
     var watch by remember { mutableStateOf(Settings.trafficWatch.ifEmpty { Settings.DEFAULT_TRAFFIC_WATCH.split(',') }.joinToString(", ")) }
@@ -317,14 +319,16 @@ private fun TravelSettings(tv: Boolean) {
 
     Group("Unterwegs (ÖV, Gotthard, Warnungen)") {
         Text("Abfahrten, Verkehr am Gotthard und auf den Pässen, Unwetterwarnungen von MeteoSchweiz.", fontSize = 10.5.sp, color = Hz.muted)
-        Field("Haltestellen (mit Komma, höchstens 3)", stations, { stations = it }, placeholder = "Altdorf UR, Flüelen")
+        Field("Haltestelle 1", st1, { st1 = it }, placeholder = "Altdorf UR")
+        Field("Haltestelle 2", st2, { st2 = it }, placeholder = "Altdorf UR, hl. Kreuz/Spital")
+        Field("Haltestelle 3", st3, { st3 = it }, placeholder = "leer lassen = keine")
         Field("Minuten zu Fuss bis zur Haltestelle", walk, { walk = it.filter { c -> c.isDigit() }.take(2) }, placeholder = "0")
         Field("Postleitzahl für Warnungen", plz, { plz = it.filter { c -> c.isDigit() }.take(4) }, placeholder = "6460")
         Text("Verkehrsmeldungen kommen vom Bundesamt für Strassen über opentransportdata.swiss. Dafür braucht es einen Gratis-Schlüssel: dort registrieren, im API-Manager ein Abo für «Verkehrsmeldungen» lösen und den Schlüssel hier eintragen.", fontSize = 10.5.sp, color = Hz.muted)
         Field("Schlüssel opentransportdata.swiss", key, { key = it }, secret = true, placeholder = if (Secrets.has(Secrets.TRAFFIC_TOKEN)) "gespeichert (leer lassen = behalten)" else null)
         Field("Meldungen mit diesen Wörtern", watch, { watch = it })
         ActionButton("Speichern und testen", {
-            Settings.travelStations = stations.split(',').map { it.trim() }.filter { it.isNotBlank() }.take(3)
+            Settings.travelStations = listOf(st1, st2, st3).map { it.trim() }.filter { it.isNotBlank() }
             Settings.travelMinutes = walk.toIntOrNull() ?: 0
             if (plz.length == 4) Settings.warnPlz = plz
             Settings.trafficWatch = watch.split(',').map { it.trim() }.filter { it.isNotBlank() }
