@@ -20,6 +20,8 @@ object Secrets {
     const val FLIGHT_TOKEN = "flightToken"
     const val TRAFFIC_TOKEN = "trafficToken"
     const val GUEST_WIFI = "guestWifiPassword"
+    const val HOCKEY_KEY = "hockeyKey"
+    const val POSCHTE_TOKEN = "poschteToken"
 
     private const val ALIAS = "ch.rolfwalker.hauszentrale.secrets"
     private lateinit var prefs: SharedPreferences

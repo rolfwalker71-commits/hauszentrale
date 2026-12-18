@@ -30,6 +30,7 @@ class MonitorService : Service() {
         HouseMonitor.acquire()
         ch.rolfwalker.hauszentrale.home.Flights.acquire()
         ch.rolfwalker.hauszentrale.home.Travel.acquire()
+        if (Device.isTv(this)) { ch.rolfwalker.hauszentrale.home.Hockey.acquire(); ch.rolfwalker.hauszentrale.home.Poschte.acquire() }
         if (Device.isTv(this)) ch.rolfwalker.hauszentrale.sync.Notify.listen(this)
     }
 
@@ -39,6 +40,7 @@ class MonitorService : Service() {
         HouseMonitor.release()
         ch.rolfwalker.hauszentrale.home.Flights.release()
         ch.rolfwalker.hauszentrale.home.Travel.release()
+        if (Device.isTv(this)) { ch.rolfwalker.hauszentrale.home.Hockey.release(); ch.rolfwalker.hauszentrale.home.Poschte.release() }
         super.onDestroy()
     }
 

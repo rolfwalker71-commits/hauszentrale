@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.SportsHockey
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -79,6 +80,7 @@ fun ScreensaverContent() {
     val house by HouseMonitor.state.collectAsStateWithLifecycle()
     val travel by Travel.state.collectAsStateWithLifecycle()
     val pickups by Waste.state.collectAsStateWithLifecycle()
+    val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
     val pos = ((now / 120_000) % 9).toInt()
@@ -91,6 +93,18 @@ fun ScreensaverContent() {
         .filter { (d, _) -> d.real >= reach - 60_000 }.sortedBy { it.first.real }.take(5)
 
     val notes = buildList {
+        // a game of the team today, or running: first, it is what people want to know tonight
+        hockey.game?.takeIf { hockey.hot || it.date == java.time.LocalDate.now().toString() }?.let { g ->
+            add(Note(
+                Icons.Outlined.SportsHockey,
+                if (g.live) "Hockey live" else if (g.finished) "Hockey, Schluss" else "Hockey " + hockeyDay(g.date),
+                if (g.live || g.finished) "${g.home.team.abbr} ${g.score ?: "0:0"} ${g.away.team.abbr}" else g.time,
+                if (g.live) listOfNotNull(g.period, g.clock).joinToString(" · ").ifBlank { "läuft" }
+                else if (g.finished) g.periods.joinToString("  ") { "${it.first}:${it.second}" }.ifBlank { "Schlussresultat" }
+                else (if (g.isHome) "gegen " + g.away.team.name else "in " + g.home.team.name),
+                if (g.live) Hz.accent else Hz.blue,
+            ))
+        }
         if (travel.trafficConfigured && travel.trafficAt > 0) {
             val g = travel.gotthard
             add(

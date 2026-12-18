@@ -19,6 +19,8 @@ class App : Application() {
         ch.rolfwalker.hauszentrale.home.Eufy.init(this)
         ch.rolfwalker.hauszentrale.home.Flights.init(this)
         ch.rolfwalker.hauszentrale.home.Travel.init(this)
+        ch.rolfwalker.hauszentrale.home.Hockey.init(this)
+        ch.rolfwalker.hauszentrale.home.Poschte.init(this)
         ch.rolfwalker.hauszentrale.net.Logos.init(this)
         ch.rolfwalker.hauszentrale.home.RobotMaps.init(this)
         // On the TV the monitor runs all the time (warning card over films); on phones only if switched on.

@@ -68,6 +68,12 @@ object Settings {
         wasteArea = p.getInt("wasteArea", 295)
         wasteAreaName = p.getString("wasteAreaName", "Altdorf")!!
         wasteNotes = p.getBoolean("wasteNotes", true)
+        atcUrl = p.getString("atcUrl", "")!!
+        atcAuto = p.getBoolean("atcAuto", true)
+        hockeyUrl = p.getString("hockeyUrl", "https://hockeyapp.rolfwalker.ch")!!
+        hockeyTeam = p.getString("hockeyTeam", "101152")!!
+        hockeyGoals = p.getBoolean("hockeyGoals", true)
+        poschteUrl = p.getString("poschteUrl", "https://poschte.rolfwalker.ch")!!
     }
 
     var proxmoxUrl by pref("proxmoxUrl", "")
@@ -132,6 +138,10 @@ object Settings {
     var atcUrl by pref("atcUrl", "")
     /** The radio starts by itself when the flight view opens. */
     var atcAuto by prefB("atcAuto", true)
+    var hockeyUrl by pref("hockeyUrl", "https://hockeyapp.rolfwalker.ch")
+    var hockeyTeam by pref("hockeyTeam", "101152")
+    var hockeyGoals by prefB("hockeyGoals", true)
+    var poschteUrl by pref("poschteUrl", "https://poschte.rolfwalker.ch")
 
     /** Public transport: stations for the departure boards (transport.opendata.ch names, e.g. «Altdorf UR»). */
     /** Stations are kept with ";" between them: names like "Altdorf UR, hl. Kreuz/Spital" contain commas. */

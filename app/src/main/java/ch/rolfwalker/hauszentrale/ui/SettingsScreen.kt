@@ -26,6 +26,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +85,8 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             WeatherSettings()
             FlightSettings(tv)
             TravelSettings(tv)
+            HockeySettings(tv)
+            PoschteSettings()
 
             Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten rechts, verschwindet nach 12 Sekunden", Settings.overlay) { Settings.overlay = it }
@@ -603,5 +606,71 @@ private fun NotifyPhoneSettings() {
             }
         }
         if (paired) ActionButton("Testmeldung senden", { ch.rolfwalker.hauszentrale.sync.Notify.send(ctx, "Hauszentrale", "Testmeldung", "So erscheint eine Benachrichtigung vom Handy auf dem Fernseher.") })
+    }
+}
+
+@Composable
+private fun HockeySettings(tv: Boolean) {
+    val scope = rememberCoroutineScope()
+    var url by remember { mutableStateOf(Settings.hockeyUrl) }
+    var team by remember { mutableStateOf(Settings.hockeyTeam) }
+    var key by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+    Group("Hockey") {
+        Text("Spiele, Live-Stand und Tabelle deines Teams aus deiner Hockey-App. Dort unter Mehr → Scriptable Widgets ein Widget erzeugen: Im Script steht oben der CONFIG-Block mit api, team und key. Den ganzen Block oder nur den key hier einfügen (am Handy einfügen und an den Fernseher senden geht am einfachsten). Der Schlüssel gilt nur für die Widget-Daten und lässt sich in der Hockey-App unter Geräte abmelden.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Adresse", url, { url = it })
+        Field("Team-ID", team, { team = it.filter { c -> c.isDigit() }.take(9) })
+        Field("Widget-Schlüssel oder CONFIG-Block", key, { key = it }, secret = true, placeholder = if (Secrets.has(Secrets.HOCKEY_KEY)) "gespeichert (leer lassen = behalten)" else null)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ActionButton("Speichern und testen", {
+                val raw = key.trim()
+                fun field(name: String) = Regex("\"$name\"\\s*:\\s*\"([^\"]+)\"").find(raw)?.groupValues?.get(1)
+                val k = if (raw.contains("\"key\"")) field("key") else raw.takeIf { it.isNotBlank() }
+                field("api")?.takeIf { it.startsWith("https://") }?.let { url = it }
+                field("team")?.let { team = it }
+                Settings.hockeyUrl = url.trim().trimEnd('/'); Settings.hockeyTeam = team.trim()
+                if (!k.isNullOrBlank()) Secrets.set(Secrets.HOCKEY_KEY, k)
+                key = ""
+                ch.rolfwalker.hauszentrale.home.Hockey.restart()
+                scope.launch {
+                    test = Test.Running
+                    val err = ch.rolfwalker.hauszentrale.home.Hockey.refresh()
+                    val st = ch.rolfwalker.hauszentrale.home.Hockey.state.value
+                    test = if (err != null) Test.Fail(err) else Test.Ok("Verbunden · ${st.team?.name ?: "Team"}" + (hockeyLine(st)?.let { " · $it" } ?: ""))
+                }
+            }, primary = true)
+            if (Secrets.has(Secrets.HOCKEY_KEY)) ActionButton("Entfernen", { Secrets.set(Secrets.HOCKEY_KEY, ""); ch.rolfwalker.hauszentrale.home.Hockey.restart(); test = Test.Ok("Hockey ausgeschaltet") })
+        }
+        TestResult(test) {}
+        if (tv) Toggle("Tore einblenden", "Karte unten rechts bei jedem Tor, auch über laufenden Apps", Settings.hockeyGoals) { Settings.hockeyGoals = it }
+    }
+}
+
+@Composable
+private fun PoschteSettings() {
+    val scope = rememberCoroutineScope()
+    var invite by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+    val st by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
+    Group("Einkaufsliste (Poschte!)") {
+        if (st.configured) {
+            Text("Angemeldet bei ${Settings.poschteUrl.removePrefix("https://")}" + (st.me?.let { " als $it" } ?: "") + ". Die Liste wird nur angezeigt, abhaken geht weiter in Poschte!", fontSize = 12.sp, color = Hz.text)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Neu laden", { scope.launch { test = Test.Running; test = ch.rolfwalker.hauszentrale.home.Poschte.refresh()?.let { Test.Fail(it) } ?: Test.Ok("${ch.rolfwalker.hauszentrale.home.Poschte.state.value.open} Artikel offen") } })
+                ActionButton("Abmelden", { ch.rolfwalker.hauszentrale.home.Poschte.disconnect(); test = Test.Ok("Abgemeldet. In Poschte! unter Einstellungen → Geräte kannst du die Box auch dort entfernen.") })
+            }
+        } else {
+            Text("In Poschte! unter Einstellungen «Weiteres Gerät anmelden» wählen und den Link hier einfügen (am Handy einfügen und an den Fernseher senden geht am einfachsten). Die Box bekommt damit ein eigenes Gerät in deinem Konto, das du in Poschte! jederzeit wieder entfernen kannst.", fontSize = 10.5.sp, color = Hz.muted)
+            Field("Einladungs-Link", invite, { invite = it }, placeholder = "https://poschte.rolfwalker.ch/join#…")
+            ActionButton("Anmelden", {
+                scope.launch {
+                    test = Test.Running
+                    val err = ch.rolfwalker.hauszentrale.home.Poschte.connect(invite, "Hauszentrale " + ch.rolfwalker.hauszentrale.system.Device.name())
+                    test = if (err != null) Test.Fail(err) else Test.Ok("Angemeldet · ${ch.rolfwalker.hauszentrale.home.Poschte.state.value.open} Artikel offen")
+                    if (err == null) invite = ""
+                }
+            }, primary = true)
+        }
+        TestResult(test) {}
     }
 }

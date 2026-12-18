@@ -111,6 +111,16 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Travel) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { TravelPill(travel) }
                     Spacer(Modifier.width(10.dp))
                 }
+                val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
+                if (hockey.configured) {
+                    Focusable({ nav(Screen.Hockey) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { HockeyPill(hockey) }
+                    Spacer(Modifier.width(10.dp))
+                }
+                val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
+                if (shop.configured) {
+                    Focusable({ nav(Screen.Shopping) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { ShoppingPill(shop) }
+                    Spacer(Modifier.width(10.dp))
+                }
                 if (flights.configured) {
                     Focusable({ nav(Screen.Flights) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { FlightPill(flights) }
                     Spacer(Modifier.width(10.dp))

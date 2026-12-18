@@ -56,9 +56,9 @@ object Transfer {
     private val settingKeys = listOf(
         "proxmoxUrl", "proxmoxTokenId", "proxmoxFingerprint", "synologyUrl", "synologyUser", "synologyFingerprint",
         "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer", "flightFavorites",
-        "travelStations", "travelMinutes", "warnPlz", "trafficWatch", "people", "guestSsid",
+        "travelStations", "travelMinutes", "warnPlz", "trafficWatch", "people", "guestSsid", "hockeyUrl", "hockeyTeam", "poschteUrl",
     )
-    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI)
+    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_KEY, Secrets.POSCHTE_TOKEN)
 
     /** What a payload contains, in words, for the confirmation. */
     fun describe(p: JsonObject): List<String> {
@@ -71,6 +71,8 @@ object Transfer {
             if (str("eufyEmail").isNotBlank()) add("Eufy: ${str("eufyEmail")}" + if (Secrets.EUFY_PASSWORD in k) " mit Passwort" else "")
             if (str("flightServer").isNotBlank()) add("Flüge: ${str("flightServer")}" + (if (Secrets.FLIGHT_TOKEN in k) " mit Schlüssel" else "") + str("flightFavorites").takeIf { it.isNotBlank() }?.let { " · Favoriten $it" }.orEmpty())
             if (str("weatherName").isNotBlank()) add("Wetter: ${str("weatherName")}")
+            if (Secrets.HOCKEY_KEY in k) add("Hockey: ${str("hockeyUrl")} · Team ${str("hockeyTeam")} mit Widget-Schlüssel")
+            if (Secrets.POSCHTE_TOKEN in k) add("Poschte!: ${str("poschteUrl")} angemeldet")
             if (str("travelStations").isNotBlank() || Secrets.TRAFFIC_TOKEN in k) add("Unterwegs: ${str("travelStations").ifBlank { "keine Haltestelle" }} · Warnungen ${str("warnPlz")}" + if (Secrets.TRAFFIC_TOKEN in k) " · Verkehr mit Schlüssel" else "")
             p["box"]?.jsonObject?.let { b ->
                 val fav = (b["favorites"] as? JsonPrimitive)?.contentOrNull.orEmpty().split(',').count { it.isNotBlank() }
@@ -132,6 +134,7 @@ object Transfer {
             put("flightFavorites", Settings.flightFavorites.joinToString(","))
             put("travelStations", Settings.travelStations.joinToString(";")); put("travelMinutes", Settings.travelMinutes.toString())
             put("warnPlz", Settings.warnPlz); put("trafficWatch", Settings.trafficWatch.joinToString(",")); put("people", Settings.people.joinToString(",")); put("guestSsid", Settings.guestSsid)
+            put("hockeyUrl", Settings.hockeyUrl); put("hockeyTeam", Settings.hockeyTeam); put("poschteUrl", Settings.poschteUrl)
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
         put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
@@ -157,6 +160,9 @@ object Transfer {
         str("warnPlz")?.takeIf { it.length == 4 }?.let { Settings.warnPlz = it }
         str("trafficWatch")?.takeIf { it.isNotBlank() }?.let { Settings.trafficWatch = it.split(',').filter { s -> s.isNotBlank() } }
         str("guestSsid")?.let { Settings.guestSsid = it }
+        str("hockeyUrl")?.takeIf { it.startsWith("https://") }?.let { Settings.hockeyUrl = it }
+        str("hockeyTeam")?.takeIf { it.isNotBlank() }?.let { Settings.hockeyTeam = it }
+        str("poschteUrl")?.takeIf { it.startsWith("https://") }?.let { Settings.poschteUrl = it }
         str("people")?.takeIf { it.isNotBlank() }?.let { Settings.people = it.split(',').filter { s -> s.isNotBlank() } }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }
@@ -164,6 +170,7 @@ object Transfer {
         p["box"]?.jsonObject?.let { applyBox(it) }
         p["secrets"]?.jsonObject?.forEach { (id, v) -> if (id in secretIds) (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { Secrets.set(id, it) } }
         Synology.logout(); Eufy.forget(); Flights.restart(); Travel.restart()
+        ch.rolfwalker.hauszentrale.home.Hockey.restart(); ch.rolfwalker.hauszentrale.home.Poschte.restart()
         HouseMonitor.refreshNow(weatherToo = true); HouseMonitor.refreshNetwork(); HouseMonitor.refreshRobot()
     }
 

@@ -103,6 +103,20 @@ object WarningOverlay {
         place(ctx, if (favorite) 15_000 else 10_000) { build(ctx, label, now, title, detail, "Live: Home-Taste → Flüge", if (favorite) Color.rgb(242, 165, 65) else if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (favorite) Color.rgb(255, 205, 140) else if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), if (favorite) 15_000 else 10_000) }
     }
 
+    /** A goal in a game of the favourite hockey team: orange for our goal, grey-blue for theirs, 12 seconds. */
+    fun hockeyGoal(ctx: Context, g: ch.rolfwalker.hauszentrale.home.HGame, ev: ch.rolfwalker.hauszentrale.home.HEvent?, ours: Boolean) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val title = "${g.home.team.abbr} ${g.home.score ?: 0} : ${g.away.score ?: 0} ${g.away.team.abbr}"
+        val detail = listOfNotNull(
+            ev?.player?.let { p -> "Tor: $p" + (ev.team?.let { " ($it)" } ?: "") },
+            listOfNotNull(ev?.period?.let { "$it Drittel" } ?: g.period, ev?.time).joinToString(", ").takeIf { it.isNotBlank() },
+        ).joinToString("\n")
+        val warn = if (ours) Color.rgb(242, 165, 65) else Color.rgb(120, 140, 170)
+        val text = if (ours) Color.rgb(255, 205, 140) else Color.rgb(190, 205, 225)
+        place(ctx, 12_000) { build(ctx, if (ours) "TOR!" else "GEGENTOR", now, title, detail, "Live: Home-Taste → Hockey", warn, text, 12_000) }
+    }
+
     /**
      * An announcement from a phone («Essen ist fertig»): large card at the top centre, 20 seconds. Shown even when
      * warnings over films are switched off, since someone sent it on purpose.
