@@ -116,7 +116,8 @@ fun RobotMapBox(r: RobotStatus, tv: Boolean, sel: List<Int>, toggle: ((Int) -> U
         val im = img
         if (map == null || im == null) {
             Text(
-                "Noch keine Karte. Der Roboter sendet seine Karte nur, während er putzt: Beim nächsten Putzen erscheint sie hier live und bleibt danach gespeichert.",
+                if (st.live) "Der Roboter putzt, die Verbindung steht. Seinen ganzen Grundriss schickt er nur ab und zu, oft erst nach einigen Minuten (z. B. nach dem Mopp-Waschen). Dann erscheint er hier und bleibt gespeichert."
+                else "Noch keine Karte. Der Roboter sendet seinen Grundriss nur, während er putzt, und nicht gleich zu Beginn: Sobald er ihn schickt, erscheint er hier live und bleibt danach gespeichert.",
                 fontSize = 12.sp, color = Hz.muted,
             )
             return@Column
