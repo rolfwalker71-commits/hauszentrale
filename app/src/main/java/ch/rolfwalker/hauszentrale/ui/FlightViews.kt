@@ -498,9 +498,11 @@ fun FlightPill(st: FlightState) {
         Modifier.background(Color(0x14FFFFFF), RoundedCornerShape(50)).border(1.dp, Color(0x30FFFFFF), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Outlined.Flight, null, tint = sp?.let { planeColor(it) } ?: Hz.teal, modifier = Modifier.size(13.dp))
+        Icon(Icons.Outlined.Flight, null, tint = Hz.teal, modifier = Modifier.size(13.dp))
         Spacer(Modifier.width(6.dp))
+        // the start page only links to the flights; the aircraft themselves are shown in the flight view
         val text = when {
+            true -> "Flüge"
             st.at == 0L -> "Flüge"
             st.planes.isEmpty() -> "Keine Flüge"
             sp != null -> "${st.planes.size} Flüge · ${sp.special} ${sp.label}"

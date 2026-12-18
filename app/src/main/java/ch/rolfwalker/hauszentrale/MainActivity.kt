@@ -46,10 +46,9 @@ class MainActivity : ComponentActivity() {
                 val apps by AppRepo.apps.collectAsStateWithLifecycle()
                 LifecycleResumeEffect(Unit) {
                     HouseMonitor.acquire()
-                    ch.rolfwalker.hauszentrale.home.Flights.acquireView()
                     ch.rolfwalker.hauszentrale.home.Travel.acquireView()
                     Alerts.launcherVisible = true
-                    onPauseOrDispose { HouseMonitor.release(); ch.rolfwalker.hauszentrale.home.Flights.releaseView(); ch.rolfwalker.hauszentrale.home.Travel.releaseView(); Alerts.launcherVisible = false }
+                    onPauseOrDispose { HouseMonitor.release(); ch.rolfwalker.hauszentrale.home.Travel.releaseView(); Alerts.launcherVisible = false }
                 }
                 val favorites = remember(apps, Settings.favorites) { AppRepo.favorites(apps) }
                 val nav: (Screen) -> Unit = { stack.add(it) }

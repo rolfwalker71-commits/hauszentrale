@@ -47,7 +47,6 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
     val flights by ch.rolfwalker.hauszentrale.home.Flights.state.collectAsStateWithLifecycle()
     val travel by ch.rolfwalker.hauszentrale.home.Travel.state.collectAsStateWithLifecycle()
     if (landscape) LandscapeBackground(house.weather)
-    if (landscape && ch.rolfwalker.hauszentrale.data.Settings.flightSky) SkyPlanes(flights)
     BoxWithConstraints(
         Modifier.fillMaxSize().then(if (landscape) Modifier.background(Hz.ground.copy(alpha = 0.35f)) else Modifier.background(Hz.ground)).drawBehind {
             if (landscape) return@drawBehind

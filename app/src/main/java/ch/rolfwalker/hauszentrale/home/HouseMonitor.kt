@@ -133,12 +133,31 @@ object HouseMonitor {
             { robotFailures = 0; Part(it, null, true, now) },
             { robotFailures++; Part(_state.value.robot.data, it.message ?: "Eufy nicht erreichbar", true, _state.value.robot.at) },
         )
+        val before = _state.value.robot.data?.state
         publish(_state.value.copy(robot = part))
+        part.data?.let { noteRobot(before, it) }
         // while the robot works, listen to its map stream (live map; the last one stays for later)
         if (part.data?.state in activeStates) RobotMaps.listen(3)
     }
 
     fun refreshRobot() { scope.launch { pollRobot() } }
+
+    /** Card on the TV when the robot changes what it does; not for the first status after start, nor for "unknown". */
+    private fun noteRobot(before: RobotState?, r: RobotStatus) {
+        if (before == null || before == r.state || r.state == RobotState.UNKNOWN || before == RobotState.UNKNOWN) return
+        // quiet transitions in the station (Lädt ↔ In der Station ↔ Bereit ↔ Schläft)
+        val idle = setOf(RobotState.CHARGING, RobotState.DOCKED, RobotState.STANDBY, RobotState.SLEEP)
+        if (before in idle && r.state in idle) return
+        if (!::app.isInitialized || !Settings.robotNotes || !Settings.overlay) return
+        if (app.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK).not()) return
+        if (!ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) return
+        val detail = listOfNotNull(
+            "vorher: ${before.label}",
+            r.battery?.let { "Akku $it %" },
+            r.errors.firstOrNull()?.let { Eufy.errorText(it) },
+        ).joinToString(" · ")
+        ch.rolfwalker.hauszentrale.system.WarningOverlay.robot(app, r.name, r.state.label, detail, r.state == RobotState.FAULT)
+    }
 
     fun robotCommand(cmd: RobotCommand, arg: Int = 0, rooms: List<Int> = emptyList()) {
         scope.launch {

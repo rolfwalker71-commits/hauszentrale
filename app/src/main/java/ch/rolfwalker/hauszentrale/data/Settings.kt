@@ -41,6 +41,7 @@ object Settings {
         flipClock = p.getBoolean("flipClock", true)
         landscape = p.getBoolean("landscape", true)
         notifyShow = p.getBoolean("notifyShow", true)
+        robotNotes = p.getBoolean("robotNotes", true)
         notifyHost = p.getString("notifyHost", "")!!
         notifyTvName = p.getString("notifyTvName", "")!!
         notifyDeviceId = p.getString("notifyDeviceId", "")!!
@@ -97,6 +98,8 @@ object Settings {
     var landscape by prefB("landscape", true)
     /** TV: show notifications from paired phones. */
     var notifyShow by prefB("notifyShow", true)
+    /** TV: show a card when the robot changes what it does (putzt, wäscht Mopp, …). */
+    var robotNotes by prefB("robotNotes", true)
     /** Phone: address of the paired TV, its own id, forwarding switches and chosen apps. */
     var notifyHost by pref("notifyHost", "")
     var notifyTvName by pref("notifyTvName", "")

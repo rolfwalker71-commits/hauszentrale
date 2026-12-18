@@ -68,6 +68,15 @@ object WarningOverlay {
         place(ctx, 12_000) { build(ctx, "VERKEHR", now, title, m.text.take(220), "Details: Home-Taste → Unterwegs", Color.rgb(255, 138, 61), Color.rgb(255, 190, 140), 12_000) }
     }
 
+    /** The robot does something new: blue card (red for a fault), 8 seconds. */
+    fun robot(ctx: Context, name: String, state: String, detail: String, fault: Boolean) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val c = if (fault) Color.rgb(255, 90, 80) else Color.rgb(96, 165, 250)
+        val ct = if (fault) Color.rgb(255, 170, 160) else Color.rgb(170, 205, 255)
+        place(ctx, 8_000) { build(ctx, "WISCHROBOTER", now, "$name: $state", detail, "Details: Home-Taste → Wischroboter", c, ct, 8_000) }
+    }
+
     /** An aircraft worth a look: teal card, 10 seconds. */
     fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false) {
         if (!Settings.overlay) return

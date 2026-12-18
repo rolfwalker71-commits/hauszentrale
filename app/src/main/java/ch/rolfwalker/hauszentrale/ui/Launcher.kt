@@ -85,7 +85,6 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
     ) {
         if (landscape) {
             LandscapeBackground(house.weather)
-            if (ch.rolfwalker.hauszentrale.data.Settings.flightSky) SkyPlanes(flights)
             Box(Modifier.fillMaxSize().drawBehind {
                 drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.30f), Color.Transparent), Offset(size.width * 0.16f, size.height * 0.02f), size.width * 0.4f))
             })
@@ -121,8 +120,9 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
             }
 
             // hero: selected app, clock, weather
-            Row(Modifier.padding(top = 4.dp).height(200.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.padding(top = 4.dp).height(200.dp).fillMaxWidth()) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     Text("AUSGEWÄHLT", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = Hz.text.copy(alpha = 0.65f))
                     Text(
                         selected?.label ?: "Hauszentrale", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 54.sp, lineHeight = 54.sp,
@@ -137,10 +137,13 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                         ActionButton("App-Info", { AppRepo.openInfo(ctx, selected.packageName) })
                     }
                 }
-                Spacer(Modifier.width(20.dp))
-                if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(112.dp) else AnalogClock(168.dp)
-                Spacer(Modifier.width(14.dp))
+                Spacer(Modifier.weight(1f))
                 Focusable({ nav(Screen.Weather) }, Modifier.width(250.dp), focusScale = 1.03f) { WeatherCard(house.weather, Modifier.fillMaxWidth(), compact = true) }
+            }
+            // the clock in the middle of the screen
+            Box(Modifier.align(Alignment.Center)) {
+                if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(112.dp) else AnalogClock(168.dp)
+            }
             }
 
             // favourite apps

@@ -86,7 +86,7 @@ object Transfer {
     fun preview(pairNotify: Boolean = false, box: Boolean = false): List<String> = describe(payload(pairNotify, box))
 
     private val boxFlags = listOf(
-        "landscape", "flipClock", "stationClock", "overlay", "notifyShow", "sound", "vibration", "notifications", "homeOverride",
+        "landscape", "flipClock", "stationClock", "overlay", "notifyShow", "sound", "vibration", "notifications", "homeOverride", "robotNotes",
         "flightSpecial", "flightOverhead", "flightSky", "flightPrivate",
     )
 
@@ -109,7 +109,7 @@ object Transfer {
         fun int(k: String) = (b[k] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
         fun str(k: String) = (b[k] as? JsonPrimitive)?.contentOrNull
         flag("landscape")?.let { Settings.landscape = it }; flag("flipClock")?.let { Settings.flipClock = it }; flag("stationClock")?.let { Settings.stationClock = it }
-        flag("overlay")?.let { Settings.overlay = it }; flag("notifyShow")?.let { Settings.notifyShow = it }; flag("sound")?.let { Settings.sound = it }
+        flag("overlay")?.let { Settings.overlay = it }; flag("robotNotes")?.let { Settings.robotNotes = it }; flag("notifyShow")?.let { Settings.notifyShow = it }; flag("sound")?.let { Settings.sound = it }
         flag("vibration")?.let { Settings.vibration = it }; flag("notifications")?.let { Settings.notifications = it }; flag("homeOverride")?.let { Settings.homeOverride = it }
         flag("flightSpecial")?.let { Settings.flightSpecial = it }; flag("flightOverhead")?.let { Settings.flightOverhead = it }
         flag("flightSky")?.let { Settings.flightSky = it }; flag("flightPrivate")?.let { Settings.flightPrivate = it }

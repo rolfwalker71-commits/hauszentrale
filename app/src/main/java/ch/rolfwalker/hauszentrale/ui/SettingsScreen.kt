@@ -87,6 +87,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
 
             Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten rechts, verschwindet nach 12 Sekunden", Settings.overlay) { Settings.overlay = it }
+                if (tv) Toggle("Wischroboter-Status einblenden", "Wenn er etwas Neues tut: putzt, wäscht Mopp, fährt zur Station, lädt …", Settings.robotNotes) { Settings.robotNotes = it }
                 if (tv) {
                     var testInfo by remember { mutableStateOf(false) }
                     ActionButton("Test-Einblendung in 10 Sekunden", { ch.rolfwalker.hauszentrale.system.WarningOverlay.test(ctx, 10_000); testInfo = true })
@@ -359,7 +360,6 @@ private fun FlightSettings(tv: Boolean) {
             }
         }
         Toggle("Privatflüge anzeigen", "Aus: nur Linienflüge, Rega, Militär und Notfälle", Settings.flightPrivate) { Settings.flightPrivate = it; ch.rolfwalker.hauszentrale.home.Flights.restart() }
-        Toggle("Flugzeuge in der Berglandschaft", "Dort am Himmel, wo du sie sehen würdest (hinter den Bergen ausgeblendet)", Settings.flightSky) { Settings.flightSky = it }
         if (tv) {
             Toggle("Besondere Flüge einblenden", "Rega, Militär, Notfälle und seltene Typen wie A380 oder Antonov, über laufenden Apps", Settings.flightSpecial) { Settings.flightSpecial = it }
             Toggle("Jeden Überflug einblenden", "Flugzeuge näher als 2,5 km (1,6 mi) und tiefer als 6000 m (19’700 ft)", Settings.flightOverhead) { Settings.flightOverhead = it }
