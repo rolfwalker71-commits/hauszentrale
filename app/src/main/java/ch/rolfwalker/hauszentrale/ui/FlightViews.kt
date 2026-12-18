@@ -136,7 +136,7 @@ fun planeColor(p: Plane): Color = when {
 }
 
 /** Simple aircraft silhouette pointing up (north), about 2 × [s] wide. */
-private fun DrawScope.planeGlyph(c: Offset, angleDeg: Float, s: Float, color: Color) {
+internal fun DrawScope.drawPlane(c: Offset, angleDeg: Float, s: Float, color: Color) {
     val path = Path().apply {
         moveTo(0f, -s); lineTo(0.18f * s, -0.45f * s); lineTo(s, 0.1f * s); lineTo(s, 0.28f * s); lineTo(0.18f * s, 0.05f * s)
         lineTo(0.12f * s, 0.62f * s); lineTo(0.42f * s, 0.85f * s); lineTo(0.42f * s, 0.98f * s); lineTo(0f, 0.86f * s)
@@ -177,7 +177,7 @@ fun SkyPlanes(state: FlightState, modifier: Modifier = Modifier) {
             val ang = next?.let { Math.toDegrees(atan2((it.x - img.x).toDouble(), -(it.y - img.y).toDouble())).toFloat() } ?: 90f
             val col = planeColor(p)
             drawCircle(col.copy(alpha = 0.18f), 10.dp.toPx(), at)
-            planeGlyph(at, ang, 6.dp.toPx(), col)
+            drawPlane(at, ang, 6.dp.toPx(), col)
             val t1 = tm.measure(p.label, style)
             val t2 = tm.measure(listOfNotNull(shortAlt(p.altM), p.special ?: p.to?.let { "→ $it" }).joinToString(" · "), sub)
             val tx = (at.x + 10.dp.toPx()).coerceAtMost(size.width - t1.size.width - 4)
@@ -193,6 +193,8 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
     DisposableEffect(Unit) { Flights.acquireLive(); onDispose { Flights.releaseLive() } }
     val st by Flights.state.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<String?>(null) }
+    var mapMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    var zoom by remember { mutableStateOf(1f) }
     val now = rememberNow()
     Page("Flüge über dem Haus", onBack, tv) {
         if (!st.configured) { Text("Noch nicht eingerichtet: Einstellungen → Flüge (Adresse und Schlüssel des Überflug-Servers).", fontSize = 13.sp, color = Hz.muted); return@Page }
@@ -201,7 +203,12 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             st.at == 0L -> "Verbinde …"
             else -> "${st.planes.size} Flugzeuge im Umkreis von ${st.radiusKm.toInt()} km · " + if (st.live) "live" else "Stand ${java.time.Instant.ofEpochMilli(st.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
         }
-        Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted, modifier = Modifier.weight(1f))
+            ActionButton("Karte", { mapMode = true }, primary = mapMode)
+            ActionButton("Radar", { mapMode = false }, primary = !mapMode)
+            if (mapMode) ActionButton(if (zoom > 1f) "Ganzes Gebiet" else "Näher", { zoom = if (zoom > 1f) 1f else 2.5f })
+        }
         Spacer(Modifier.height(8.dp))
         val list: @Composable (Modifier) -> Unit = { m ->
             LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -212,13 +219,14 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
                 }
             }
         }
+        val view: @Composable (Modifier) -> Unit = { m -> if (mapMode) FlightMap(st, selected, now, zoom, m) else Radar(st, selected, now, m) }
         if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Radar(st, selected, now, Modifier.fillMaxHeight().aspectRatio(1f))
+            view(if (mapMode) Modifier.weight(1.25f).fillMaxHeight() else Modifier.fillMaxHeight().aspectRatio(1f))
             list(Modifier.weight(1f).fillMaxHeight())
         } else BoxWithConstraints(Modifier.fillMaxSize()) {
-            val radarH = minOf(maxWidth, maxHeight * 0.5f)
+            val viewH = if (mapMode) maxHeight * 0.55f else minOf(maxWidth, maxHeight * 0.5f)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Radar(st, selected, now, Modifier.fillMaxWidth().height(radarH))
+                view(Modifier.fillMaxWidth().height(viewH))
                 list(Modifier.fillMaxWidth().weight(1f))
             }
         }
@@ -302,7 +310,7 @@ private fun Radar(st: FlightState, selected: String?, now: Long, modifier: Modif
             if ((o - c).getDistance() > r + 6) return@forEach
             val sel = p.hex == selected
             if (sel) drawCircle(Hz.accent, 12.dp.toPx(), o, style = Stroke(2.dp.toPx()))
-            planeGlyph(o, (p.track ?: 0.0).toFloat(), (if (sel) 7f else 5.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col)
+            drawPlane(o, (p.track ?: 0.0).toFloat(), (if (sel) 7f else 5.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col)
             if (sel || p.special != null || p.distKm < km * 0.35) {
                 val t = tm.measure(p.label, plane)
                 drawText(t, topLeft = Offset(o.x + 9.dp.toPx(), o.y - t.size.height / 2))
