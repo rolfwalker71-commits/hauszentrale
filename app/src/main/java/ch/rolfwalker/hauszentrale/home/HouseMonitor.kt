@@ -96,6 +96,7 @@ object HouseMonitor {
         )
         val traffic = part.data?.takeIf { part.error == null }?.let { (_state.value.traffic + (it.downRate to it.upRate)).takeLast(60) } ?: _state.value.traffic
         publish(_state.value.copy(network = part, traffic = traffic))
+        if (::app.isInitialized) part.data?.takeIf { part.error == null }?.let { runCatching { Presence.update(app, it.hosts, it.hostsAt) } }
     }
 
     /** WAN rate samples (epoch ms, down, up) of the last minutes, for the live traffic curve. Separate from [state] so it can tick every second cheaply. */

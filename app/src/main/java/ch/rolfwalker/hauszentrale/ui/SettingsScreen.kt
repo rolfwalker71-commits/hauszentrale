@@ -88,6 +88,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten rechts, verschwindet nach 12 Sekunden", Settings.overlay) { Settings.overlay = it }
                 if (tv) Toggle("Wischroboter-Status einblenden", "Wenn er etwas Neues tut: putzt, wäscht Mopp, fährt zur Station, lädt …", Settings.robotNotes) { Settings.robotNotes = it }
+                if (tv) Toggle("Heimkommen melden", "Wenn eine Person aus «Wer ist daheim» (Seite Netzwerk) heimkommt", Settings.presenceNotes) { Settings.presenceNotes = it }
                 if (tv) {
                     var testInfo by remember { mutableStateOf(false) }
                     ActionButton("Test-Einblendung in 10 Sekunden", { ch.rolfwalker.hauszentrale.system.WarningOverlay.test(ctx, 10_000); testInfo = true })

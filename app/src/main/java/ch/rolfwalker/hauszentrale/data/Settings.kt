@@ -62,6 +62,10 @@ object Settings {
         warnOverlayLevel = p.getInt("warnOverlayLevel", 3)
         trafficWatch = p.getString("trafficWatch", DEFAULT_TRAFFIC_WATCH)!!.split(',').map { it.trim() }.filter { it.isNotBlank() }
         gotthardAlertMin = p.getInt("gotthardAlertMin", 30)
+        people = p.getString("people", "")!!.split(',').filter { it.isNotBlank() }
+        presenceNotes = p.getBoolean("presenceNotes", true)
+        wasteStreet = p.getString("wasteStreet", "")!!
+        wasteNotes = p.getBoolean("wasteNotes", true)
     }
 
     var proxmoxUrl by pref("proxmoxUrl", "")
@@ -135,6 +139,15 @@ object Settings {
     var trafficWatch by prefList("trafficWatch")
     /** TV: note when the delay at the Gotthard reaches this many minutes (0 = never). */
     var gotthardAlertMin by prefI("gotthardAlertMin", 30)
+
+    /** Who is at home: devices of the Fritzbox list per person, as "Name|MAC". */
+    var people by prefList("people")
+    /** TV: note when someone comes home. */
+    var presenceNotes by prefB("presenceNotes", true)
+    /** Waste calendar: street (some collections depend on the street); empty = whole place. */
+    var wasteStreet by pref("wasteStreet", "")
+    /** TV: note the evening before a collection. */
+    var wasteNotes by prefB("wasteNotes", true)
 
     const val DEFAULT_TRAFFIC_WATCH = "Gotthard,Göschenen,Erstfeld,Amsteg,Wassen,Seelisberg,Flüelen,Altdorf,Klausen,Susten,Furka,Oberalp,Uri"
 

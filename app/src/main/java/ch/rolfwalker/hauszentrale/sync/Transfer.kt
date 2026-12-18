@@ -56,7 +56,7 @@ object Transfer {
     private val settingKeys = listOf(
         "proxmoxUrl", "proxmoxTokenId", "proxmoxFingerprint", "synologyUrl", "synologyUser", "synologyFingerprint",
         "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer", "flightFavorites",
-        "travelStations", "travelMinutes", "warnPlz", "trafficWatch",
+        "travelStations", "travelMinutes", "warnPlz", "trafficWatch", "people",
     )
     private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN)
 
@@ -86,7 +86,7 @@ object Transfer {
     fun preview(pairNotify: Boolean = false, box: Boolean = false): List<String> = describe(payload(pairNotify, box))
 
     private val boxFlags = listOf(
-        "landscape", "flipClock", "stationClock", "overlay", "notifyShow", "sound", "vibration", "notifications", "homeOverride", "robotNotes",
+        "landscape", "flipClock", "stationClock", "overlay", "notifyShow", "sound", "vibration", "notifications", "homeOverride", "robotNotes", "presenceNotes", "wasteNotes",
         "flightSpecial", "flightOverhead", "flightSky", "flightPrivate",
     )
 
@@ -96,6 +96,7 @@ object Transfer {
             put("landscape", Settings.landscape); put("flipClock", Settings.flipClock); put("stationClock", Settings.stationClock)
             put("overlay", Settings.overlay); put("notifyShow", Settings.notifyShow); put("sound", Settings.sound); put("vibration", Settings.vibration)
             put("notifications", Settings.notifications); put("homeOverride", Settings.homeOverride)
+            put("robotNotes", Settings.robotNotes); put("presenceNotes", Settings.presenceNotes); put("wasteNotes", Settings.wasteNotes)
             put("flightSpecial", Settings.flightSpecial); put("flightOverhead", Settings.flightOverhead); put("flightSky", Settings.flightSky); put("flightPrivate", Settings.flightPrivate)
         })
         put("storageWarnPercent", Settings.storageWarnPercent); put("warnOverlayLevel", Settings.warnOverlayLevel); put("gotthardAlertMin", Settings.gotthardAlertMin)
@@ -109,7 +110,7 @@ object Transfer {
         fun int(k: String) = (b[k] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
         fun str(k: String) = (b[k] as? JsonPrimitive)?.contentOrNull
         flag("landscape")?.let { Settings.landscape = it }; flag("flipClock")?.let { Settings.flipClock = it }; flag("stationClock")?.let { Settings.stationClock = it }
-        flag("overlay")?.let { Settings.overlay = it }; flag("robotNotes")?.let { Settings.robotNotes = it }; flag("notifyShow")?.let { Settings.notifyShow = it }; flag("sound")?.let { Settings.sound = it }
+        flag("overlay")?.let { Settings.overlay = it }; flag("robotNotes")?.let { Settings.robotNotes = it }; flag("presenceNotes")?.let { Settings.presenceNotes = it }; flag("wasteNotes")?.let { Settings.wasteNotes = it }; flag("notifyShow")?.let { Settings.notifyShow = it }; flag("sound")?.let { Settings.sound = it }
         flag("vibration")?.let { Settings.vibration = it }; flag("notifications")?.let { Settings.notifications = it }; flag("homeOverride")?.let { Settings.homeOverride = it }
         flag("flightSpecial")?.let { Settings.flightSpecial = it }; flag("flightOverhead")?.let { Settings.flightOverhead = it }
         flag("flightSky")?.let { Settings.flightSky = it }; flag("flightPrivate")?.let { Settings.flightPrivate = it }
@@ -130,7 +131,7 @@ object Transfer {
             put("flightServer", Settings.flightServer)
             put("flightFavorites", Settings.flightFavorites.joinToString(","))
             put("travelStations", Settings.travelStations.joinToString(",")); put("travelMinutes", Settings.travelMinutes.toString())
-            put("warnPlz", Settings.warnPlz); put("trafficWatch", Settings.trafficWatch.joinToString(","))
+            put("warnPlz", Settings.warnPlz); put("trafficWatch", Settings.trafficWatch.joinToString(",")); put("people", Settings.people.joinToString(","))
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
         put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
@@ -155,6 +156,7 @@ object Transfer {
         str("travelMinutes")?.toIntOrNull()?.let { Settings.travelMinutes = it }
         str("warnPlz")?.takeIf { it.length == 4 }?.let { Settings.warnPlz = it }
         str("trafficWatch")?.takeIf { it.isNotBlank() }?.let { Settings.trafficWatch = it.split(',').filter { s -> s.isNotBlank() } }
+        str("people")?.takeIf { it.isNotBlank() }?.let { Settings.people = it.split(',').filter { s -> s.isNotBlank() } }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }
         p["notify"]?.jsonObject?.let { Notify.pair(it) }

@@ -111,6 +111,11 @@ fun NetworkCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
                     Text("↑ ${Fmt.mbit((liveLast?.up ?: n.upRate))} Mbit/s", fontSize = 10.sp, color = Hz.violet, maxLines = 1, modifier = Modifier.weight(1f))
                     Text("${n.hosts.count { it.active }} Geräte", fontSize = 10.sp, color = Hz.muted, maxLines = 1)
                 }
+                val people by ch.rolfwalker.hauszentrale.home.Presence.state.collectAsState()
+                if (people.isNotEmpty()) {
+                    val home = people.filter { it.home }
+                    Text(if (home.isEmpty()) "Niemand daheim" else "Daheim: " + home.joinToString(", ") { it.name }, fontSize = 10.5.sp, color = if (home.isEmpty()) Hz.muted else Hz.okText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                }
             }
         }
     }
@@ -124,6 +129,8 @@ fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     var confirm by remember { mutableStateOf<Boolean?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var showAll by remember { mutableStateOf(false) }
+    var assign by remember { mutableStateOf<ch.rolfwalker.hauszentrale.home.NetHost?>(null) }
+    val people by ch.rolfwalker.hauszentrale.home.Presence.state.collectAsState()
     Page("Netzwerk", onBack, tv) {
         if (n == null) { Text(p.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
         error?.let { Text(it, color = Hz.warnText, fontSize = 12.sp) }
@@ -168,16 +175,35 @@ fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 }
                 if (guest != null) Focusable({ confirm = !guest }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f) { row(it) } else row(false)
             }
+            item {
+                Column(Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Wer ist daheim", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+                    if (people.isEmpty()) Text("Unten ein Handy wählen und einer Person zuordnen. Ist eines ihrer Geräte im WLAN, gilt sie als daheim" + (if (tv) "; heimkommen wird auf dem Fernseher gemeldet." else "."), fontSize = 11.sp, color = Hz.muted)
+                    people.forEach { pp ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Dot(if (pp.home) Hz.ok else Hz.faint, 8.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(pp.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (pp.home) Hz.text else Hz.muted, modifier = Modifier.weight(1f))
+                            Text((if (pp.home) "daheim seit " else "weg seit ") + sinceText(pp.since), fontSize = 11.5.sp, color = if (pp.home) Hz.okText else Hz.muted)
+                        }
+                    }
+                    if (people.isNotEmpty()) Text("Weg gilt erst nach rund 10 Minuten ohne Gerät im WLAN. Stand alle 5 Minuten.", fontSize = 10.sp, color = Hz.faint)
+                }
+            }
             val active = n.hosts.filter { it.active }
             item {
                 Text("Geräte im Netz: ${active.size} aktiv · ${n.hosts.size} bekannt" + (if (n.hostsAt > 0) " · Stand ${Fmt.ago(n.hostsAt)}" else ""), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted, modifier = Modifier.padding(top = 8.dp))
             }
             items(if (showAll) n.hosts else active, key = { it.mac + it.ip + it.name }) { h ->
-                Row(Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Dot(if (h.active) Hz.ok else Hz.faint)
-                    Spacer(Modifier.width(8.dp))
-                    Text(h.name, fontSize = 13.sp, color = if (h.active) Hz.text else Hz.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOf(h.ip.ifBlank { "–" }, if (h.wifi) "WLAN" else "LAN").joinToString(" · "), fontSize = 11.sp, color = Hz.muted)
+                val owner = remember(people, h.mac) { ch.rolfwalker.hauszentrale.home.Presence.owner(h.mac) }
+                Focusable({ if (h.mac.isNotBlank()) assign = h }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp), focusScale = 1.01f) { f ->
+                    Row(Modifier.fillMaxWidth().background(if (f) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Dot(if (h.active) Hz.ok else Hz.faint)
+                        Spacer(Modifier.width(8.dp))
+                        Text(h.name, fontSize = 13.sp, color = if (h.active) Hz.text else Hz.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        owner?.let { Text(it, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.okText, modifier = Modifier.padding(end = 10.dp)) }
+                        Text(listOf(h.ip.ifBlank { "–" }, if (h.wifi) "WLAN" else "LAN").joinToString(" · "), fontSize = 11.sp, color = Hz.muted)
+                    }
                 }
             }
             item {
@@ -188,10 +214,48 @@ fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
             }
         }
     }
+    assign?.let { h -> AssignDialog(h, onDone = { assign = null; HouseMonitor.refreshNetwork() }) }
     confirm?.let { on ->
         Choice(if (on) "Gäste-WLAN einschalten?" else "Gäste-WLAN ausschalten?", listOf(if (on) "Einschalten" else "Ausschalten", "Abbrechen"), onPick = { i ->
             if (i == 0) HouseMonitor.setGuestWifi(on) { error = it }
             confirm = null
         }, onDismiss = { confirm = null })
+    }
+}
+
+private fun sinceText(ms: Long): String {
+    val t = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+    return if (t.toLocalDate() == java.time.LocalDate.now()) Fmt.time(t) else t.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM. HH:mm"))
+}
+
+/** Gives a device of the Fritzbox list to a person, a new one, or nobody. */
+@Composable
+private fun AssignDialog(h: ch.rolfwalker.hauszentrale.home.NetHost, onDone: () -> Unit) {
+    val names = remember { ch.rolfwalker.hauszentrale.home.Presence.assignments().keys.sorted() }
+    val owner = remember { ch.rolfwalker.hauszentrale.home.Presence.owner(h.mac) }
+    var naming by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    if (!naming) {
+        val options = names.map { if (it == owner) "✓ $it" else it } + listOf("Neue Person …") + (if (owner != null) listOf("Niemandem zuordnen") else emptyList()) + listOf("Abbrechen")
+        Choice("Wem gehört «${h.name}»?", options, onPick = { i ->
+            when {
+                i < names.size -> { ch.rolfwalker.hauszentrale.home.Presence.assign(h.mac, names[i]); onDone() }
+                options[i] == "Neue Person …" -> naming = true
+                options[i] == "Niemandem zuordnen" -> { ch.rolfwalker.hauszentrale.home.Presence.assign(h.mac, null); onDone() }
+                else -> onDone()
+            }
+        }, onDismiss = onDone)
+    } else androidx.compose.ui.window.Dialog(onDismissRequest = onDone) {
+        Column(
+            Modifier.width(340.dp).background(Color(0xF2161B23), RoundedCornerShape(16.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Name der Person", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text)
+            HzField("Name", name, { name = it.take(30) }, keyboardType = androidx.compose.ui.text.input.KeyboardType.Text)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Speichern", { if (name.isNotBlank()) { ch.rolfwalker.hauszentrale.home.Presence.assign(h.mac, name); onDone() } }, primary = true)
+                ActionButton("Abbrechen", onDone)
+            }
+        }
     }
 }
