@@ -196,7 +196,6 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     val m = Modifier.width(cardW).fillMaxHeight()
                     if (showTravel) Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) }
-                    if (agenda.configured && ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) Focusable({ nav(Screen.Agenda) }, m) { f -> TvShiftCard(agenda, f, Modifier.fillMaxSize()) }
                     if (hockey.configured) Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) }
                     if (shop.configured) Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) }
                     Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f ->
@@ -211,6 +210,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, m) { f ->
                         SynologyCard(house, f, Modifier.fillMaxSize())
                     }
+                    if (agenda.configured && ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) Focusable({ nav(Screen.Agenda) }, m) { f -> TvShiftCard(agenda, f, Modifier.fillMaxSize()) }
                 }
             }
         }

@@ -43,6 +43,7 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("demoAgenda", false) == true) ch.rolfwalker.hauszentrale.home.Agenda.demo()
         val tv = Device.isTv(this)
         if (intent?.getStringExtra("screen") == "alerts") stack.add(Screen.Alerts)
+        if (BuildConfig.DEBUG) intent?.getStringExtra("debugScreen")?.let { n -> Screen.entries.firstOrNull { it.name == n }?.let { stack.add(it) } }
         lifecycleScope.launch { AppRepo.load(this@MainActivity) }
         setContent {
             HauszentraleTheme {

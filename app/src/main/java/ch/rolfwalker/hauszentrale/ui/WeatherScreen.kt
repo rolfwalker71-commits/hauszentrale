@@ -60,25 +60,26 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
             else { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
             HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8)
             Text("Nächste Tage", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
-            w.days.forEach { d ->
-                InfoRow(tv) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(Fmt.dayShort(d.date) + " " + d.date.format(DateTimeFormatter.ofPattern("dd.MM.")), fontSize = 12.sp, color = Hz.text, modifier = Modifier.width(78.dp))
-                        Icon(skyIcon(d.sky), null, tint = skyTint(d.sky), modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(d.text, fontSize = 12.sp, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1)
-                        Text("${Fmt.deg(d.max)} / ${Fmt.deg(d.min)}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.width(70.dp))
-                        Text(
-                            listOfNotNull(
-                                d.rainChance?.let { "Regen $it %" + (d.rainSum?.takeIf { s -> s >= 0.1 }?.let { s -> " · ${n(s, 1)} mm" } ?: "") },
-                                d.gustMax?.let { "Böen ${Math.round(it)} km/h" },
-                                d.uvMax?.let { "UV ${n(it)}" },
-                            ).joinToString(" · "),
-                            fontSize = 11.sp, color = Hz.muted,
-                        )
+            TileRows(tv, w.days.map { d ->
+                1 to @Composable {
+                    Tile(tv) {
+                        Text(Fmt.dayShort(d.date) + " " + d.date.format(DateTimeFormatter.ofPattern("dd.MM.")), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(skyIcon(d.sky), null, tint = skyTint(d.sky), modifier = Modifier.size(30.dp))
+                            Spacer(Modifier.width(9.dp))
+                            BigNumber(Fmt.deg(d.max), size = 22)
+                            Text(" / " + Fmt.deg(d.min), fontSize = 13.sp, color = Hz.muted)
+                        }
+                        TileLine(d.text, Hz.text)
+                        TileLine(listOfNotNull(
+                            d.rainChance?.let { "Regen $it %" + (d.rainSum?.takeIf { s -> s >= 0.1 }?.let { s -> " · ${n(s, 1)} mm" } ?: "") },
+                            d.gustMax?.let { "Böen ${Math.round(it)} km/h" },
+                        ).joinToString(" · "), lines = 2)
+                        d.uvMax?.let { TileLine("UV ${n(it)}", Hz.faint) }
                     }
                 }
-            }
+            })
+            MountainSection(tv)
             Text("Daten: Open-Meteo. Föhn aus dem Druckunterschied Lugano–Zürich (ab 4 hPa möglich, ab 6 hPa Föhn, ab 10 hPa stark).", fontSize = 10.sp, color = Hz.faint)
         }
     }
