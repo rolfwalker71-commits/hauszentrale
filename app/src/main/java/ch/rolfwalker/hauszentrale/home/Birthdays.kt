@@ -65,7 +65,8 @@ object Birthdays {
             prefs.getString("data", null)?.let { _state.value = State(true, decode(it), null, prefs.getLong("at", 0)) }
         }
         val today = LocalDate.now().toString()
-        if (prefs.getString("day", "") != today || _state.value.updatedAt == 0L) {
+        if (forceReload || prefs.getString("day", "") != today || _state.value.updatedAt == 0L) {
+            forceReload = false
             if (refresh(ctx) == null) prefs.edit().putString("day", today).apply()
         }
         note(ctx, prefs)
@@ -95,6 +96,10 @@ object Birthdays {
 
     /** Test of one account for the settings: number of contacts with a birthday, or an exception. */
     suspend fun test(url: String, user: String, pass: String): Int = withContext(Dispatchers.IO) { load(url, user, pass).size }
+
+    /** After settings came in from another device: load again at the next tick. */
+    fun reload() { loaded = false; forceReload = true }
+    @Volatile private var forceReload = false
 
     fun reset(ctx: Context) {
         loaded = false
