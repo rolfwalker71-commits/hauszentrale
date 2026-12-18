@@ -36,6 +36,8 @@ import ch.rolfwalker.hauszentrale.ui.theme.Hz
 fun TileGrid(tv: Boolean, content: LazyGridScope.() -> Unit) = LazyVerticalGrid(
     GridCells.Adaptive(if (tv) 196.dp else 150.dp),
     Modifier.fillMaxSize(),
+    // room for the focus zoom and ring, so the outer tiles are not cut off
+    contentPadding = androidx.compose.foundation.layout.PaddingValues(if (tv) 8.dp else 4.dp),
     horizontalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 8.dp),
     verticalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 8.dp),
     content = content,
