@@ -58,7 +58,7 @@ object Transfer {
         "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer", "flightFavorites",
         "travelStations", "travelMinutes", "warnPlz", "trafficWatch", "people", "guestSsid", "hockeyUrl", "hockeyTeam", "poschteUrl",
     )
-    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_KEY, Secrets.POSCHTE_TOKEN)
+    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_DEVICE, Secrets.POSCHTE_TOKEN)
 
     /** What a payload contains, in words, for the confirmation. */
     fun describe(p: JsonObject): List<String> {
@@ -71,7 +71,7 @@ object Transfer {
             if (str("eufyEmail").isNotBlank()) add("Eufy: ${str("eufyEmail")}" + if (Secrets.EUFY_PASSWORD in k) " mit Passwort" else "")
             if (str("flightServer").isNotBlank()) add("Flüge: ${str("flightServer")}" + (if (Secrets.FLIGHT_TOKEN in k) " mit Schlüssel" else "") + str("flightFavorites").takeIf { it.isNotBlank() }?.let { " · Favoriten $it" }.orEmpty())
             if (str("weatherName").isNotBlank()) add("Wetter: ${str("weatherName")}")
-            if (Secrets.HOCKEY_KEY in k) add("Hockey: ${str("hockeyUrl")} · Team ${str("hockeyTeam")} mit Widget-Schlüssel")
+            if (Secrets.HOCKEY_DEVICE in k) add("Hockey: ${str("hockeyUrl")} · Team ${str("hockeyTeam")} angemeldet")
             if (Secrets.POSCHTE_TOKEN in k) add("Poschte!: ${str("poschteUrl")} angemeldet")
             if (str("travelStations").isNotBlank() || Secrets.TRAFFIC_TOKEN in k) add("Unterwegs: ${str("travelStations").ifBlank { "keine Haltestelle" }} · Warnungen ${str("warnPlz")}" + if (Secrets.TRAFFIC_TOKEN in k) " · Verkehr mit Schlüssel" else "")
             p["box"]?.jsonObject?.let { b ->

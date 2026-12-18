@@ -612,37 +612,54 @@ private fun NotifyPhoneSettings() {
 @Composable
 private fun HockeySettings(tv: Boolean) {
     val scope = rememberCoroutineScope()
+    val hockey = ch.rolfwalker.hauszentrale.home.Hockey
     var url by remember { mutableStateOf(Settings.hockeyUrl) }
-    var team by remember { mutableStateOf(Settings.hockeyTeam) }
-    var key by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("Hauszentrale " + ch.rolfwalker.hauszentrale.system.Device.name()) }
+    var pin by remember { mutableStateOf("") }
     var test by remember { mutableStateOf<Test?>(null) }
+    var loggedIn by remember { mutableStateOf(Secrets.has(Secrets.HOCKEY_DEVICE)) }
+    var teams by remember { mutableStateOf<List<Pair<String, String>>?>(null) }
+    var teamName by remember { mutableStateOf<String?>(null) }
+    val st by hockey.state.collectAsStateWithLifecycle()
+
+    fun check() = scope.launch {
+        test = Test.Running
+        hockey.restart()
+        val err = hockey.refresh()
+        val now = hockey.state.value
+        test = if (err != null) Test.Fail(err) else Test.Ok("Verbunden · ${now.team?.name ?: "Team"}" + (hockeyLine(now)?.let { " · $it" } ?: ""))
+    }
+
     Group("Hockey") {
-        Text("Spiele, Live-Stand und Tabelle deines Teams aus deiner Hockey-App. Dort unter Mehr → Scriptable Widgets ein Widget erzeugen: Im Script steht oben der CONFIG-Block mit api, team und key. Den ganzen Block oder nur den key hier einfügen (am Handy einfügen und an den Fernseher senden geht am einfachsten). Der Schlüssel gilt nur für die Widget-Daten und lässt sich in der Hockey-App unter Geräte abmelden.", fontSize = 10.5.sp, color = Hz.muted)
-        Field("Adresse", url, { url = it })
-        Field("Team-ID", team, { team = it.filter { c -> c.isDigit() }.take(9) })
-        Field("Widget-Schlüssel oder CONFIG-Block", key, { key = it }, secret = true, placeholder = if (Secrets.has(Secrets.HOCKEY_KEY)) "gespeichert (leer lassen = behalten)" else null)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ActionButton("Speichern und testen", {
-                val raw = key.trim()
-                fun field(name: String) = Regex("\"$name\"\\s*:\\s*\"([^\"]+)\"").find(raw)?.groupValues?.get(1)
-                val k = if (raw.contains("\"key\"")) field("key") else raw.takeIf { it.isNotBlank() }
-                field("api")?.takeIf { it.startsWith("https://") }?.let { url = it }
-                field("team")?.let { team = it }
-                Settings.hockeyUrl = url.trim().trimEnd('/'); Settings.hockeyTeam = team.trim()
-                if (!k.isNullOrBlank()) Secrets.set(Secrets.HOCKEY_KEY, k)
-                key = ""
-                ch.rolfwalker.hauszentrale.home.Hockey.restart()
+        if (!loggedIn) {
+            Text("Spiele, Live-Stand, Tabelle und Tore deines Teams aus deiner Hockey-App. Anmelden wie in der App auf dem Handy: mit einem Namen für diese Box und dem PIN. Die Hauszentrale behält nur das Geräte-Cookie, nicht den PIN; in der Hockey-App erscheint die Box unter Mehr → Geräte und lässt sich dort abmelden.", fontSize = 10.5.sp, color = Hz.muted)
+            Field("Adresse", url, { url = it })
+            Field("Name dieses Geräts", name, { name = it })
+            Field("PIN", pin, { pin = it }, secret = true)
+            ActionButton("Anmelden", {
                 scope.launch {
                     test = Test.Running
-                    val err = ch.rolfwalker.hauszentrale.home.Hockey.refresh()
-                    val st = ch.rolfwalker.hauszentrale.home.Hockey.state.value
-                    test = if (err != null) Test.Fail(err) else Test.Ok("Verbunden · ${st.team?.name ?: "Team"}" + (hockeyLine(st)?.let { " · $it" } ?: ""))
+                    val err = hockey.login(url, name, pin)
+                    pin = ""
+                    if (err != null) test = Test.Fail(err) else { loggedIn = true; check() }
                 }
             }, primary = true)
-            if (Secrets.has(Secrets.HOCKEY_KEY)) ActionButton("Entfernen", { Secrets.set(Secrets.HOCKEY_KEY, ""); ch.rolfwalker.hauszentrale.home.Hockey.restart(); test = Test.Ok("Hockey ausgeschaltet") })
+        } else {
+            Text("Angemeldet bei ${Settings.hockeyUrl.removePrefix("https://")} · Team: ${teamName ?: st.team?.name ?: Settings.hockeyTeam}", fontSize = 12.sp, color = Hz.text)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Team wählen", { scope.launch { runCatching { hockey.teams() }.onSuccess { teams = it }.onFailure { test = Test.Fail(it.message ?: "Fehler") } } }, primary = true)
+                ActionButton("Testen", { check() })
+                ActionButton("Abmelden", { hockey.logout(); loggedIn = false; test = Test.Ok("Abgemeldet. In der Hockey-App unter Mehr → Geräte kannst du die Box auch dort entfernen.") })
+            }
         }
         TestResult(test) {}
         if (tv) Toggle("Tore einblenden", "Karte unten rechts bei jedem Tor, auch über laufenden Apps", Settings.hockeyGoals) { Settings.hockeyGoals = it }
+        teams?.let { all ->
+            Choice("Team", all.map { it.second } + "Abbrechen", onPick = { i ->
+                if (i < all.size) { Settings.hockeyTeam = all[i].first; teamName = all[i].second; check() }
+                teams = null
+            }, onDismiss = { teams = null })
+        }
     }
 }
 

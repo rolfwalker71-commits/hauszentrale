@@ -20,7 +20,8 @@ object Secrets {
     const val FLIGHT_TOKEN = "flightToken"
     const val TRAFFIC_TOKEN = "trafficToken"
     const val GUEST_WIFI = "guestWifiPassword"
-    const val HOCKEY_KEY = "hockeyKey"
+    /** Device cookie `hk_device` of the hockey app, from a login with name and PIN (the PIN itself is not kept). */
+    const val HOCKEY_DEVICE = "hockeyDevice"
     const val POSCHTE_TOKEN = "poschteToken"
 
     private const val ALIAS = "ch.rolfwalker.hauszentrale.secrets"

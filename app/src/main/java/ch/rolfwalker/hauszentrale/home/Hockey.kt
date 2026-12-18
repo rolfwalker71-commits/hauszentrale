@@ -15,6 +15,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 
 data class HTeam(val id: String, val abbr: String, val name: String, val logo: String?, val color: Long?)
@@ -36,7 +37,7 @@ data class HStanding(val rank: Int, val id: String, val abbr: String, val logo: 
 
 /**
  * The favourite hockey team from Rolf's own hockey app (hockeyapp.rolfwalker.ch): the «gameday» widget view model,
- * read with a widget key made in that app (Widgets → Scriptable). Every 5 minutes, every 30 seconds around a game.
+ * read with the device cookie of a login with name and PIN, as the hockey app on the phone does. Every 5 minutes, every 30 seconds around a game.
  */
 object Hockey {
     data class State(
@@ -69,7 +70,7 @@ object Hockey {
 
     fun init(ctx: Context) { app = ctx.applicationContext; _state.value = State(configured = configured()) }
 
-    fun configured() = Settings.hockeyUrl.startsWith("https://") && Settings.hockeyTeam.isNotBlank() && Secrets.has(Secrets.HOCKEY_KEY)
+    fun configured() = Settings.hockeyUrl.startsWith("https://") && Settings.hockeyTeam.isNotBlank() && Secrets.has(Secrets.HOCKEY_DEVICE)
 
     @Synchronized fun acquireView() { users++; update(); scope.launch { refresh() } }
     @Synchronized fun releaseView() { users = (users - 1).coerceAtLeast(0); update() }
@@ -103,12 +104,12 @@ object Hockey {
     private fun load() {
         val base = Settings.hockeyUrl.trimEnd('/')
         val url = "$base/api/widget/team/${Settings.hockeyTeam}/gameday".toHttpUrlOrNull()?.newBuilder()
-            ?.addQueryParameter("v", "2")?.addQueryParameter("key", Secrets.get(Secrets.HOCKEY_KEY))?.build()
+            ?.addQueryParameter("v", "2")?.build()
             ?: error("Adresse ungültig")
-        val body = Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build()).execute().use { r ->
+        val body = Http.client.newCall(authed(Request.Builder().url(url)).build()).execute().use { r ->
             when (r.code) {
                 200 -> r.body.string()
-                401 -> error("Widget-Schlüssel nicht gültig")
+                401 -> error("Abgemeldet: in den Einstellungen neu anmelden (PIN geändert oder Gerät entfernt?)")
                 404 -> error("Team nicht gefunden")
                 429 -> error("Zu viele Anfragen")
                 else -> error("Server antwortet ${r.code}")
@@ -119,6 +120,45 @@ object Hockey {
         goalNote(st)
     }
 
+
+    private const val COOKIE = "hk_device"
+
+    private fun authed(b: Request.Builder) = b.header("User-Agent", Http.USER_AGENT)
+        .header("Cookie", "$COOKIE=" + (Secrets.get(Secrets.HOCKEY_DEVICE) ?: error("Nicht angemeldet")))
+
+    /**
+     * Signs in like the hockey app does: display name plus the shared PIN give a device cookie, which the server
+     * lists under Mehr → Geräte. Only the cookie is kept (Keystore), never the PIN. Returns an error text or null.
+     */
+    suspend fun login(url: String, name: String, pin: String): String? = withContext(Dispatchers.IO) {
+        val base = url.trim().trimEnd('/')
+        if (!base.startsWith("https://")) return@withContext "Nur https-Adressen"
+        runCatching {
+            val body = kotlinx.serialization.json.buildJsonObject { put("name", kotlinx.serialization.json.JsonPrimitive(name.trim())); put("pin", kotlinx.serialization.json.JsonPrimitive(pin.trim())) }.toString()
+            val req = Request.Builder().url("$base/api/auth/login").header("User-Agent", Http.USER_AGENT)
+                .post(okhttp3.RequestBody.create("application/json".toMediaType(), body)).build()
+            val token = Http.client.newCall(req).execute().use { r ->
+                val text = r.body.string()
+                if (!r.isSuccessful) error(runCatching { json.parseToJsonElement(text).obj().s("error") ?: json.parseToJsonElement(text).obj().o("error").s("message") }.getOrNull() ?: "Server antwortet ${r.code}")
+                r.headers("Set-Cookie").firstOrNull { it.startsWith("$COOKIE=") }?.substringAfter('=')?.substringBefore(';')?.takeIf { it.isNotBlank() }
+                    ?: error("Anmeldung ohne Geräte-Cookie (ist der PIN-Schutz auf dem Server aus?)")
+            }
+            Settings.hockeyUrl = base
+            Secrets.set(Secrets.HOCKEY_DEVICE, token)
+            null
+        }.getOrElse { it.message ?: "Fehler" }
+    }
+
+    fun logout() { Secrets.set(Secrets.HOCKEY_DEVICE, ""); restart() }
+
+    /** All teams of the league, for picking the favourite: id to name. */
+    suspend fun teams(): List<Pair<String, String>> = withContext(Dispatchers.IO) {
+        val body = Http.client.newCall(authed(Request.Builder().url("${Settings.hockeyUrl.trimEnd('/')}/api/teams")).build()).execute().use { r ->
+            if (!r.isSuccessful) error(if (r.code == 401) "Nicht angemeldet" else "Server antwortet ${r.code}")
+            r.body.string()
+        }
+        json.parseToJsonElement(body).obj().a("data")?.mapNotNull { e -> e.obj()?.let { o -> (o.s("id") ?: return@mapNotNull null) to (o.s("name") ?: o.s("abbreviation") ?: "?") } }.orEmpty().sortedBy { it.second }
+    }
 
     /** The «gameday» view model as state (also used by the unit test). */
     internal fun parse(body: String): State {
