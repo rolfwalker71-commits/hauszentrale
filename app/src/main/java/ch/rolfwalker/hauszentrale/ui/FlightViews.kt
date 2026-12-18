@@ -239,8 +239,7 @@ private fun PlaneRow(p: Plane, focused: Boolean) {
         Modifier.fillMaxWidth().background(if (focused) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val c = p.airlineColor?.let { Color(it) } ?: planeColor(p).copy(alpha = 0.7f)
-        Box(Modifier.size(width = 4.dp, height = 34.dp).background(c, RoundedCornerShape(2.dp)))
+        AirlineBadge(p, 34.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -256,7 +255,34 @@ private fun PlaneRow(p: Plane, focused: Boolean) {
         }
         Column(horizontalAlignment = Alignment.End) {
             Text(if (p.onGround) "am Boden" else p.altM?.let { Fmt.altitude(it) } ?: "–", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+            if (!p.onGround) listOfNotNull(p.track?.let { "Kurs ${Math.round(it) % 360}°" }, p.speedKmh?.let { Fmt.speed(it) }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                Text(it, fontSize = 10.sp, color = Hz.muted)
+            }
             Text(Fmt.km(p.distKm) + " " + compass(p.bearing) + (p.vrateMs?.let { if (it > 2) " ↑" else if (it < -2) " ↓" else "" } ?: ""), fontSize = 10.sp, color = Hz.muted)
+        }
+    }
+}
+
+/**
+ * Official airline logo on a white disc (most are drawn for a light background); while it loads or when there is
+ * none, the airline's initials in its colour; for flights without an airline (private, military, Rega) a plane.
+ */
+@Composable
+fun AirlineBadge(p: Plane, size: androidx.compose.ui.unit.Dp) {
+    val version by ch.rolfwalker.hauszentrale.net.Logos.version.collectAsStateWithLifecycle()
+    val logo = remember(p.airlineLogo, version) { ch.rolfwalker.hauszentrale.net.Logos.get(p.airlineLogo) }
+    val brand = p.airlineColor?.let { Color(it) }
+    Box(
+        Modifier.size(size).background(
+            when { logo != null -> Color.White; brand != null -> brand; else -> Color(0x26FFFFFF) },
+            androidx.compose.foundation.shape.CircleShape,
+        ),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            logo != null -> androidx.compose.foundation.Image(logo, p.airline, Modifier.size(size * 0.72f), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+            p.airlineIcao != null -> Text(p.airlineIcao.take(2), fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold, color = Color.White)
+            else -> Icon(Icons.Outlined.Flight, null, tint = planeColor(p), modifier = Modifier.size(size * 0.6f))
         }
     }
 }
@@ -353,6 +379,8 @@ fun FlightCard(st: FlightState, focused: Boolean, modifier: Modifier = Modifier)
             list.isEmpty() -> Text("Gerade kein Flugzeug in der Nähe", fontSize = 11.sp, color = Hz.muted)
             else -> list.forEach { p ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    AirlineBadge(p, 18.dp)
+                    Spacer(Modifier.width(6.dp))
                     Text(p.label, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = planeColor(p).takeIf { p.special != null } ?: Hz.text, modifier = Modifier.width(76.dp), maxLines = 1)
                     Text(p.route ?: p.typeName ?: p.type ?: "", fontSize = 11.sp, color = Hz.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(Fmt.km(p.distKm).substringBefore(" ("), fontSize = 11.sp, color = Hz.text)

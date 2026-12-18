@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,6 +99,8 @@ fun FlightMap(st: FlightState, selected: String?, now: Long, zoom: Float, modifi
     val peak = TextStyle(fontSize = 8.5.sp, color = Color(0xFFE8DCC0).copy(alpha = 0.6f))
     val planeName = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
     val planeSub = TextStyle(fontSize = 8.sp, color = Hz.muted)
+    val initials = TextStyle(fontSize = 7.sp, fontWeight = FontWeight.Bold, color = Color.White)
+    val logoVersion by ch.rolfwalker.hauszentrale.net.Logos.version.collectAsStateWithLifecycle()
     Canvas(modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF161C22)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
         val homeLat = if (st.homeLat != 0.0) st.homeLat else SkyGeo.EYE_LAT
         val homeLon = if (st.homeLon != 0.0) st.homeLon else SkyGeo.EYE_LON
@@ -158,10 +162,41 @@ fun FlightMap(st: FlightState, selected: String?, now: Long, zoom: Float, modifi
             if (isSel) drawCircle(Hz.accent, 13.dp.toPx(), o, style = Stroke(2.dp.toPx()))
             drawPlane(o, (p.track ?: 0.0).toFloat(), (if (isSel) 7.5f else 6f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col)
             if (!crowded || isSel || p.special != null) {
+                // label: logo disc, flight and altitude on a dark card next to the aircraft
+                logoVersion.let { }
                 val t1 = tm.measure(p.label, planeName)
-                drawText(t1, topLeft = Offset(o.x + 10.dp.toPx(), o.y - t1.size.height + 1))
                 val sub = if (p.onGround) "am Boden" else p.altM?.let { (Math.round(it / 100.0) * 100).toString().let { s -> if (s.length > 3) s.dropLast(3) + "’" + s.takeLast(3) else s } + " m" }
-                sub?.let { drawText(tm.measure(it, planeSub), topLeft = Offset(o.x + 10.dp.toPx(), o.y)) }
+                val t2 = sub?.let { tm.measure(it, planeSub) }
+                val motion = listOfNotNull(p.track?.let { "${Math.round(it) % 360}°" }, p.speedKmh?.takeIf { !p.onGround }?.let { "${Math.round(it)} km/h" }).joinToString(" · ")
+                val t3 = motion.takeIf { it.isNotEmpty() }?.let { tm.measure(it, planeSub) }
+                val pad = 4.dp.toPx(); val d = 20.dp.toPx()
+                val hasBadge = p.airlineLogo != null || p.airlineIcao != null
+                val textW = maxOf(t1.size.width, t2?.size?.width ?: 0, t3?.size?.width ?: 0)
+                val textH = t1.size.height + (t2?.size?.height ?: 0) + (t3?.size?.height ?: 0)
+                val w = pad + (if (hasBadge) d + 5.dp.toPx() else 0f) + textW + pad + 2.dp.toPx()
+                val hgt = maxOf(d, textH.toFloat()) + 2 * pad
+                val left = (o.x + 11.dp.toPx()).coerceAtMost(size.width - w - 2)
+                val top = o.y - hgt / 2
+                drawRoundRect(Color(0xE6131820), Offset(left, top), androidx.compose.ui.geometry.Size(w, hgt), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+                drawRoundRect(if (p.special != null || isSel) col.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.14f), Offset(left, top), androidx.compose.ui.geometry.Size(w, hgt), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
+                var tx = left + pad
+                if (hasBadge) {
+                    val cc = Offset(left + pad + d / 2, o.y)
+                    val logo = ch.rolfwalker.hauszentrale.net.Logos.get(p.airlineLogo)
+                    if (logo != null) {
+                        drawCircle(Color.White, d / 2, cc)
+                        val ls = (d * 0.74f).toInt()
+                        drawImage(logo, dstOffset = androidx.compose.ui.unit.IntOffset((cc.x - ls / 2).toInt(), (cc.y - ls / 2).toInt()), dstSize = androidx.compose.ui.unit.IntSize(ls, ls))
+                    } else {
+                        drawCircle(p.airlineColor?.let { Color(it) } ?: Color(0xFF3A4452), d / 2, cc)
+                        p.airlineIcao?.let { val ti = tm.measure(it.take(2), initials); drawText(ti, topLeft = Offset(cc.x - ti.size.width / 2, cc.y - ti.size.height / 2)) }
+                    }
+                    tx += d + 5.dp.toPx()
+                }
+                val ty = o.y - textH / 2f
+                drawText(t1, topLeft = Offset(tx, ty))
+                t2?.let { drawText(it, topLeft = Offset(tx, ty + t1.size.height)) }
+                t3?.let { drawText(it, topLeft = Offset(tx, ty + t1.size.height + (t2?.size?.height ?: 0))) }
             }
         }
         drawText(tm.measure("Relief: AWS Terrain Tiles (Mapzen) · Flugdaten: eigener Überflug-Server", TextStyle(fontSize = 7.5.sp, color = Color.White.copy(alpha = 0.35f))), topLeft = Offset(8.dp.toPx(), size.height - 14.dp.toPx()))
