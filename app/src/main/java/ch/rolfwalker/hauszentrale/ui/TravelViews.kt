@@ -61,7 +61,7 @@ import androidx.compose.ui.input.key.type
 
 fun warnColor(level: Int) = when { level >= 4 -> Color(0xFFFF5A50); level == 3 -> Hz.warn; else -> Color(0xFFF0C83C) }
 
-private fun lineColor(d: Departure) = when (d.category) {
+internal fun lineColor(d: Departure) = when (d.category) {
     "S", "SN" -> Color(0xFF5B9BFF)
     "B", "BUS", "NFB" -> Color(0xFFF2A541)
     "IR", "IC", "ICE", "EC", "RE", "PE", "EXT" -> Color(0xFFFF5A50)
