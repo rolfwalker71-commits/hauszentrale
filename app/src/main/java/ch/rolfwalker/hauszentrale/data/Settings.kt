@@ -73,6 +73,8 @@ object Settings {
         hockeyUrl = p.getString("hockeyUrl", "https://hockeyapp.rolfwalker.ch")!!
         hockeyTeam = p.getString("hockeyTeam", "101152")!!
         hockeyGoals = p.getBoolean("hockeyGoals", true)
+        hockeyPenalties = p.getBoolean("hockeyPenalties", true)
+        hockeyStatus = p.getBoolean("hockeyStatus", true)
         poschteUrl = p.getString("poschteUrl", "https://poschte.rolfwalker.ch")!!
     }
 
@@ -141,6 +143,8 @@ object Settings {
     var hockeyUrl by pref("hockeyUrl", "https://hockeyapp.rolfwalker.ch")
     var hockeyTeam by pref("hockeyTeam", "101152")
     var hockeyGoals by prefB("hockeyGoals", true)
+    var hockeyPenalties by prefB("hockeyPenalties", true)
+    var hockeyStatus by prefB("hockeyStatus", true)
     var poschteUrl by pref("poschteUrl", "https://poschte.rolfwalker.ch")
 
     /** Public transport: stations for the departure boards (transport.opendata.ch names, e.g. «Altdorf UR»). */

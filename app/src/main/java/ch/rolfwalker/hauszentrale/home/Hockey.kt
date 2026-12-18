@@ -66,7 +66,6 @@ object Hockey {
     private var job: Job? = null
     private var users = 0
     private var bgUsers = 0
-    private var lastScore: Pair<String, String>? = null   // game id to score, for goal notes
 
     fun init(ctx: Context) { app = ctx.applicationContext; _state.value = State(configured = configured()) }
 
@@ -78,7 +77,7 @@ object Hockey {
     @Synchronized fun release() { bgUsers = (bgUsers - 1).coerceAtLeast(0); update() }
 
     fun restart() {
-        lastScore = null
+        HockeyDetail.reset(); HockeyDetail.clear()
         _state.value = State(configured = configured())
         synchronized(this) { job?.cancel(); job = null; update() }
     }
@@ -116,14 +115,19 @@ object Hockey {
             }
         }
         val st = parse(body)
+        val before = _state.value.game
         _state.value = st
-        goalNote(st)
+        // events of a running game (and of one that has just ended) for the notifications and the open page
+        val g = st.game
+        val full = if (g != null && (g.live || (g.finished && before?.id == g.id && before.live))) runCatching { HockeyDetail.game(g.id) }.getOrNull() else null
+        HockeyDetail.notify(app, st, full?.events)
+        if (users > 0) runCatching { HockeyDetail.loadPage(st) }
     }
 
 
     private const val COOKIE = "hk_device"
 
-    private fun authed(b: Request.Builder) = b.header("User-Agent", Http.USER_AGENT)
+    internal fun authed(b: Request.Builder) = b.header("User-Agent", Http.USER_AGENT)
         .header("Cookie", "$COOKIE=" + (Secrets.get(Secrets.HOCKEY_DEVICE) ?: error("Nicht angemeldet")))
 
     /**
@@ -177,20 +181,6 @@ object Hockey {
             form = o.a("form")?.mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }.orEmpty(),
             updatedAt = System.currentTimeMillis(),
         )
-    }
-
-    /** A goal in a running game of the team: a card over whatever runs on the TV. */
-    private fun goalNote(st: State) {
-        val g = st.game ?: return
-        val score = g.score ?: return
-        val prev = lastScore
-        lastScore = g.id to score
-        if (prev == null || prev.first != g.id || prev.second == score || !g.live) return
-        if (!Settings.hockeyGoals || !ch.rolfwalker.hauszentrale.system.Device.isTv(app)) return
-        val ev = g.lastEvent?.takeIf { it.type == "goal" }
-        val ours = ev?.team?.let { it == st.team?.abbr }
-            ?: run { val (h, a) = prev.second.split(':').map { it.toIntOrNull() ?: 0 }; if (g.isHome) (g.home.score ?: 0) > h else (g.away.score ?: 0) > a }
-        ch.rolfwalker.hauszentrale.system.WarningOverlay.hockeyGoal(app, g, ev, ours)
     }
 
     private fun team(o: kotlinx.serialization.json.JsonObject) = HTeam(

@@ -16,6 +16,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.res.ResourcesCompat
 import ch.rolfwalker.hauszentrale.R
 import ch.rolfwalker.hauszentrale.data.Settings
@@ -24,7 +25,7 @@ import ch.rolfwalker.hauszentrale.home.Source
 import java.time.format.DateTimeFormatter
 
 /**
- * Warning card at the bottom right over whatever runs on the TV. Plain views (no Compose in a service window),
+ * Warning card at the top right over whatever runs on the TV. Plain views (no Compose in a service window),
  * not focusable, so the remote keeps controlling the film. Disappears by itself after 12 seconds.
  */
 object WarningOverlay {
@@ -103,18 +104,17 @@ object WarningOverlay {
         place(ctx, if (favorite) 15_000 else 10_000) { build(ctx, label, now, title, detail, "Live: Home-Taste → Flüge", if (favorite) Color.rgb(242, 165, 65) else if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (favorite) Color.rgb(255, 205, 140) else if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), if (favorite) 15_000 else 10_000) }
     }
 
-    /** A goal in a game of the favourite hockey team: orange for our goal, grey-blue for theirs, 12 seconds. */
-    fun hockeyGoal(ctx: Context, g: ch.rolfwalker.hauszentrale.home.HGame, ev: ch.rolfwalker.hauszentrale.home.HEvent?, ours: Boolean) {
+    /**
+     * The favourite hockey team: goal, penalty, face-off, intermission, final score. Team logos on the left,
+     * orange for good news (our goal, a win), grey-blue otherwise.
+     */
+    fun hockey(ctx: Context, label: String, title: String, detail: String, good: Boolean, teams: List<ch.rolfwalker.hauszentrale.home.HTeam>, ms: Long) {
         if (!Settings.overlay) return
         val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        val title = "${g.home.team.abbr} ${g.home.score ?: 0} : ${g.away.score ?: 0} ${g.away.team.abbr}"
-        val detail = listOfNotNull(
-            ev?.player?.let { p -> "Tor: $p" + (ev.team?.let { " ($it)" } ?: "") },
-            listOfNotNull(ev?.period?.let { "$it Drittel" } ?: g.period, ev?.time).joinToString(", ").takeIf { it.isNotBlank() },
-        ).joinToString("\n")
-        val warn = if (ours) Color.rgb(242, 165, 65) else Color.rgb(120, 140, 170)
-        val text = if (ours) Color.rgb(255, 205, 140) else Color.rgb(190, 205, 225)
-        place(ctx, 12_000) { build(ctx, if (ours) "TOR!" else "GEGENTOR", now, title, detail, "Live: Home-Taste → Hockey", warn, text, 12_000) }
+        val logos = teams.mapNotNull { t -> runCatching { ch.rolfwalker.hauszentrale.net.Logos.get(t.logo)?.asAndroidBitmap() }.getOrNull() }
+        val warn = if (good) Color.rgb(242, 165, 65) else Color.rgb(120, 140, 170)
+        val text = if (good) Color.rgb(255, 205, 140) else Color.rgb(190, 205, 225)
+        place(ctx, ms) { build(ctx, label, now, title, detail, "Details: Home-Taste → Hockey", warn, text, ms, logos = logos) }
     }
 
     /**
@@ -135,9 +135,17 @@ object WarningOverlay {
         val v = current ?: return
         current = null
         runCatching { ctx.getSystemService(WindowManager::class.java).removeView(v) }
+        next()
     }
 
-    private fun place(ctx: Context, ms: Long, width: Int = 330, top: Boolean = false, make: () -> View) = main.post {
+    private val queue = ArrayDeque<Pair<Long, () -> Unit>>()
+
+    /** Cards come one after the other: a new one waits (up to three) while another is on screen. */
+    private fun place(ctx: Context, ms: Long, width: Int = 330, top: Boolean = false, make: () -> View): Boolean = main.post {
+        if (current != null && !top) {
+            if (queue.size < 3) queue.addLast(ms to { place(ctx, ms, width, false, make) })
+            return@post
+        }
         val wm = ctx.getSystemService(WindowManager::class.java)
         current?.let { runCatching { wm.removeView(it) } }
         val view = make()
@@ -148,18 +156,21 @@ object WarningOverlay {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
+            // announcements at the top centre, everything else at the top right
             if (top) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(ctx, 40) }
-            else { gravity = Gravity.BOTTOM or Gravity.END; x = dp(ctx, 48); y = dp(ctx, 36) }
+            else { gravity = Gravity.TOP or Gravity.END; x = dp(ctx, 48); y = dp(ctx, 36) }
         }
         runCatching { wm.addView(view, lp); current = view }
-        main.postDelayed({ if (current === view) { runCatching { wm.removeView(view) }; current = null } }, ms)
+        main.postDelayed({ if (current === view) { runCatching { wm.removeView(view) }; current = null; next() } }, ms)
     }
+
+    private fun next() { queue.removeFirstOrNull()?.second?.let { main.postDelayed(it, 400) } }
 
     private fun sourceName(a: Alert) = when (a.source) {
         Source.PROXMOX -> "PROXMOX"; Source.SYNOLOGY -> "SYNOLOGY"; Source.NETWORK -> "NETZWERK"; Source.ROBOT -> "WISCHROBOTER"
     }
 
-    private fun build(ctx: Context, label: String, time: String, title: String, detail: String, footer: String, warn: Int, warnText: Int, ms: Long, big: Boolean = false): View {
+    private fun build(ctx: Context, label: String, time: String, title: String, detail: String, footer: String, warn: Int, warnText: Int, ms: Long, big: Boolean = false, logos: List<android.graphics.Bitmap> = emptyList()): View {
         val grotesk = ResourcesCompat.getFont(ctx, R.font.barlow_bold) ?: Typeface.DEFAULT_BOLD
         val inter = ResourcesCompat.getFont(ctx, R.font.barlow_medium) ?: Typeface.DEFAULT
         val text = Color.rgb(238, 241, 245); val muted = Color.rgb(169, 178, 190); val faint = Color.rgb(125, 135, 150)
@@ -182,9 +193,18 @@ object WarningOverlay {
             this.text = time; setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         })
         card.addView(head)
-        card.addView(TextView(ctx).apply {
+        val titleView = TextView(ctx).apply {
             this.text = title; setTextColor(text); typeface = grotesk; setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 30f else 19f)
             maxLines = if (big) 4 else 2; setPadding(0, dp(ctx, 7), 0, dp(ctx, 2))
+        }
+        if (logos.isEmpty()) card.addView(titleView)
+        else card.addView(LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(ctx, 6), 0, 0)
+            logos.forEach { b ->
+                addView(android.widget.ImageView(ctx).apply { setImageBitmap(b); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER },
+                    LinearLayout.LayoutParams(dp(ctx, 40), dp(ctx, 40)).apply { marginEnd = dp(ctx, 8) })
+            }
+            addView(titleView.apply { setPadding(dp(ctx, 2), 0, 0, 0) }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         })
         if (detail.isNotBlank()) card.addView(TextView(ctx).apply {
             this.text = detail; setTextColor(muted); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 3

@@ -103,13 +103,13 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             PoschteSettings()
 
             Group("Warnungen") {
-                if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten rechts, verschwindet nach 12 Sekunden", Settings.overlay) { Settings.overlay = it }
+                if (tv) Toggle("Einblendung über laufenden Apps", "Karte oben rechts, verschwindet nach einigen Sekunden (Zurück schliesst sie sofort)", Settings.overlay) { Settings.overlay = it }
                 if (tv) Toggle("Wischroboter-Status einblenden", "Wenn er etwas Neues tut: putzt, wäscht Mopp, fährt zur Station, lädt …", Settings.robotNotes) { Settings.robotNotes = it }
                 if (tv) Toggle("Heimkommen melden", "Wenn eine Person aus «Wer ist daheim» (Seite Netzwerk) heimkommt", Settings.presenceNotes) { Settings.presenceNotes = it }
                 if (tv) {
                     var testInfo by remember { mutableStateOf(false) }
                     ActionButton("Test-Einblendung in 10 Sekunden", { ch.rolfwalker.hauszentrale.system.WarningOverlay.test(ctx, 10_000); testInfo = true })
-                    if (testInfo) Text("Jetzt mit der Home-Taste zu einem Film oder einer App wechseln: Die Karte erscheint unten rechts.", fontSize = 10.5.sp, color = Hz.muted)
+                    if (testInfo) Text("Jetzt mit der Home-Taste zu einem Film oder einer App wechseln: Die Karte erscheint oben rechts.", fontSize = 10.5.sp, color = Hz.muted)
                 }
                 else Toggle("Mitteilungen", null, Settings.notifications) { Settings.notifications = it }
                 Toggle("Ton", "Gilt für die ganze App", Settings.sound) { Settings.sound = it }
@@ -563,7 +563,7 @@ private fun EufySettings() {
 private fun NotifyTvSettings() {
     var devices by remember { mutableStateOf(ch.rolfwalker.hauszentrale.sync.Notify.devices()) }
     Group("Benachrichtigungen vom Handy") {
-        Toggle("Anzeigen", "Mitteilungen gekoppelter Handys erscheinen unten rechts, auch über Filmen", Settings.notifyShow) { Settings.notifyShow = it }
+        Toggle("Anzeigen", "Mitteilungen gekoppelter Handys erscheinen oben rechts, auch über Filmen", Settings.notifyShow) { Settings.notifyShow = it }
         if (devices.isEmpty()) Text("Noch kein Handy gekoppelt. Auf dem Handy: Einstellungen → «An Fernseher senden», hier «Übernehmen». Danach auf dem Handy die Apps wählen.", fontSize = 10.5.sp, color = Hz.muted)
         devices.forEach { d ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -667,7 +667,11 @@ private fun HockeySettings(tv: Boolean) {
             }
         }
         TestResult(test) {}
-        if (tv) Toggle("Tore einblenden", "Karte unten rechts bei jedem Tor, auch über laufenden Apps", Settings.hockeyGoals) { Settings.hockeyGoals = it }
+        if (tv) {
+            Toggle("Tore einblenden", "Karte oben rechts mit Logo, Torschütze und Assists, auch über laufenden Apps", Settings.hockeyGoals) { Settings.hockeyGoals = it }
+            Toggle("Strafen einblenden", "Wer für wie lange auf die Strafbank muss", Settings.hockeyPenalties) { Settings.hockeyPenalties = it }
+            Toggle("Spielbeginn, Pausen und Schluss", "Anpfiff, Resultat nach jedem Drittel, Sieg oder Niederlage", Settings.hockeyStatus) { Settings.hockeyStatus = it }
+        }
         teams?.let { all ->
             Choice("Team", all.map { it.second } + "Abbrechen", onPick = { i ->
                 if (i < all.size) { Settings.hockeyTeam = all[i].first; teamName = all[i].second; check() }

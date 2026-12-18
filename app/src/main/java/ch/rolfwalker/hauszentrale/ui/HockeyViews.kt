@@ -108,42 +108,172 @@ fun HockeyPill(st: Hockey.State) {
 fun HockeyScreen(tv: Boolean, onBack: () -> Unit) {
     DisposableEffect(Unit) { Hockey.acquireView(); onDispose { Hockey.releaseView() } }
     val st by Hockey.state.collectAsStateWithLifecycle()
+    val d by ch.rolfwalker.hauszentrale.home.HockeyDetail.detail.collectAsStateWithLifecycle()
     androidx.activity.compose.BackHandler(onBack = onBack)
-    val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
+    val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp)
     Page(st.team?.name ?: "Hockey", onBack, tv) {
         if (!st.configured) { Text("Noch nicht eingerichtet: Einstellungen → Hockey.", fontSize = 13.sp, color = Hz.muted); return@Page }
         st.error?.let { Text(it, fontSize = 12.sp, color = Hz.warnText, modifier = Modifier.padding(bottom = 6.dp)) }
         if (st.updatedAt == 0L && st.error == null) { Text("Lade …", fontSize = 13.sp, color = Hz.muted); return@Page }
-        val content: @Composable (Modifier) -> Unit = { m ->
-            Column(m, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                GameCard(st, box)
-                if (st.games.isNotEmpty()) Column(box, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("NÄCHSTE SPIELE", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.5.sp, color = Hz.muted)
-                    st.games.filter { it.status != "finished" }.take(5).forEach { r ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(hockeyDay(r.date), fontSize = 12.sp, color = Hz.text, modifier = Modifier.width(150.dp))
-                            Text(r.time.orEmpty(), fontSize = 12.sp, color = Hz.muted, modifier = Modifier.width(46.dp))
-                            TeamLogo(r.opp, 20.dp); Spacer(Modifier.width(8.dp))
-                            Text((if (r.isHome) "gegen " else "in ") + r.opp.name, fontSize = 12.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-                }
+        if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // four columns: game and schedule · course of the game · figures and scorers · table
+            Column(Modifier.weight(1.1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GameCard(st, box, compact = true)
+                Schedule(st, d, box.weight(1f))
             }
-        }
-        if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            content(Modifier.weight(1.35f).fillMaxHeight())
-            Standings(st, box.then(Modifier.weight(1f)))
+            Course(d, box.weight(1f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                GameStats(d, box)
+                Scorers(d, box.weight(1f))
+            }
+            Standings(st, box.then(Modifier.weight(0.9f).fillMaxHeight()), compact = true)
         } else Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            content(Modifier.fillMaxWidth())
+            GameCard(st, box)
+            Course(d, box.fillMaxWidth())
+            GameStats(d, box.fillMaxWidth())
+            Scorers(d, box.fillMaxWidth())
+            Schedule(st, d, box.fillMaxWidth())
             Standings(st, box.then(Modifier.fillMaxWidth()))
         }
     }
 }
 
 @Composable
-private fun GameCard(st: Hockey.State, box: Modifier) {
+private fun TileTitle(text: String, right: String? = null) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, color = Hz.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        right?.let { Text(it, fontSize = 10.sp, color = Hz.faint, maxLines = 1) }
+    }
+}
+
+private fun gameTitle(g: ch.rolfwalker.hauszentrale.home.HSched?) = g?.let { "${it.home.abbr} ${it.score ?: "–"} ${it.away.abbr}" }
+
+/** Goals and penalties of the game in view (the running one, else the last one), newest at the bottom. */
+@Composable
+private fun Course(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        val g = d.game
+        TileTitle("VERLAUF", gameTitle(g))
+        val evs = d.events.filter { it.type == "goal" || it.type == "penalty" }
+        if (g == null || evs.isEmpty()) { Text(if (d.loadedAt == 0L) "Lade …" else "Noch keine Tore oder Strafen", fontSize = 11.sp, color = Hz.muted); return@Column }
+        var period: Int? = null
+        evs.takeLast(16).forEach { e ->
+            if (e.period != period) {
+                period = e.period
+                Text(ch.rolfwalker.hauszentrale.home.HockeyDetail.periodName(e.period).orEmpty(), fontSize = 9.5.sp, color = Hz.faint, modifier = Modifier.padding(top = 2.dp))
+            }
+            val t = when (e.teamId) { g.home.id -> g.home; g.away.id -> g.away; else -> null }
+            val goal = e.type == "goal"
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(e.time ?: "", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.width(36.dp))
+                TeamLogo(t, 16.dp); Spacer(Modifier.width(6.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (goal) e.player ?: "Tor" else listOfNotNull(e.pim?.let { "$it'" }, e.player).joinToString(" ").ifBlank { "Strafe" },
+                        fontSize = 11.5.sp, fontWeight = if (goal) FontWeight.SemiBold else FontWeight.Normal, color = if (goal) Hz.text else Hz.muted,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                    val sub = if (goal) e.assists.joinToString(", ") else e.detail.orEmpty()
+                    if (sub.isNotBlank()) Text(sub, fontSize = 9.5.sp, color = Hz.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (goal && e.home != null && e.away != null) Text("${e.home}:${e.away}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Hz.accent)
+            }
+        }
+    }
+}
+
+/** Shots, power play, face-offs, blocks, penalty minutes and the goalies, side by side. */
+@Composable
+private fun GameStats(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        val g = d.game
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TeamLogo(g?.home, 18.dp)
+            Text("STATISTIK", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, color = Hz.muted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            TeamLogo(g?.away, 18.dp)
+        }
+        if (d.stats.isEmpty()) { Text(if (d.loadedAt == 0L) "Lade …" else "Noch keine Zahlen", fontSize = 11.sp, color = Hz.muted); return@Column }
+        d.stats.forEach { s ->
+            Column {
+                Row {
+                    Text(s.home, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.width(44.dp))
+                    Text(s.label, fontSize = 9.5.sp, color = Hz.muted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f), maxLines = 1)
+                    Text(s.away, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, textAlign = TextAlign.End, modifier = Modifier.width(44.dp))
+                }
+                val h = s.homeVal ?: 0.0; val a = s.awayVal ?: 0.0
+                if (h + a > 0) Row(Modifier.fillMaxWidth().height(3.dp)) {
+                    Box(Modifier.weight((h / (h + a)).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(Hz.accent, RoundedCornerShape(2.dp)))
+                    Spacer(Modifier.width(2.dp))
+                    Box(Modifier.weight((a / (h + a)).toFloat().coerceAtLeast(0.01f)).fillMaxHeight().background(Hz.blue, RoundedCornerShape(2.dp)))
+                }
+            }
+        }
+        val goalie = { list: List<ch.rolfwalker.hauszentrale.home.HGoalie> -> list.joinToString(", ") { k -> k.name.substringAfterLast(' ') + (k.pct?.let { " " + "%.1f".format(java.util.Locale("de", "CH"), it) + " %" } ?: "") } }
+        if (d.goaliesHome.isNotEmpty() || d.goaliesAway.isNotEmpty()) Row {
+            Text(goalie(d.goaliesHome), fontSize = 9.5.sp, color = Hz.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Goalies", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(horizontal = 4.dp))
+            Text(goalie(d.goaliesAway), fontSize = 9.5.sp, color = Hz.muted, modifier = Modifier.weight(1f), textAlign = TextAlign.End, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The team's best scorers of the regular season. */
+@Composable
+private fun Scorers(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row {
+            Text("TOPSKORER", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, color = Hz.muted, modifier = Modifier.weight(1f))
+            listOf("T", "A", "P").forEach { Text(it, fontSize = 10.sp, color = Hz.faint, modifier = Modifier.width(24.dp), textAlign = TextAlign.End) }
+        }
+        if (d.leaders.isEmpty()) { Text(if (d.loadedAt == 0L) "Lade …" else "Noch keine Skorer", fontSize = 11.sp, color = Hz.muted); return@Column }
+        d.leaders.take(8).forEach { l ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(l.number?.toString() ?: "", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.width(20.dp))
+                Text(l.name, fontSize = 11.sp, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${l.goals}", fontSize = 11.sp, color = Hz.muted, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
+                Text("${l.assists}", fontSize = 11.sp, color = Hz.muted, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
+                Text("${l.points}", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Hz.text, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
+            }
+        }
+    }
+}
+
+/** Last results and the next games. */
+@Composable
+private fun Schedule(st: Hockey.State, d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, modifier: Modifier) {
+    val teamId = st.team?.id
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TileTitle("RESULTATE")
+        d.last.take(3).reversed().forEach { g -> SchedRow(g, teamId, true) }
+        TileTitle("NÄCHSTE SPIELE")
+        if (d.next.isEmpty()) Text(if (d.loadedAt == 0L) "Lade …" else "Keine angesetzt", fontSize = 11.sp, color = Hz.muted)
+        d.next.take(4).forEach { g -> SchedRow(g, teamId, false) }
+    }
+}
+
+@Composable
+private fun SchedRow(g: ch.rolfwalker.hauszentrale.home.HSched, teamId: String?, result: Boolean) {
+    val home = g.home.id == teamId
+    val opp = if (home) g.away else g.home
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(hockeyDay(g.date, short = true), fontSize = 10.5.sp, color = Hz.muted, modifier = Modifier.width(78.dp), maxLines = 1)
+        TeamLogo(opp, 16.dp); Spacer(Modifier.width(5.dp))
+        Text((if (home) "" else "@ ") + opp.abbr, fontSize = 11.5.sp, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1)
+        if (result) {
+            val us = if (home) g.homeScore else g.awayScore; val them = if (home) g.awayScore else g.homeScore
+            val win = us != null && them != null && us > them
+            Text(
+                if (us != null && them != null) "$us:$them" + when (g.decision) { "overtime" -> " n.V."; "shootout" -> " n.P."; else -> "" } else "–",
+                fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = if (win) Hz.okText else Hz.warnText,
+            )
+        } else Text(g.time.orEmpty(), fontSize = 11.sp, color = Hz.muted)
+    }
+}
+
+@Composable
+private fun GameCard(st: Hockey.State, box: Modifier, compact: Boolean = false) {
     val g = st.game
-    Column(box.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(box.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)) {
         val label = when {
             g == null -> "KEIN SPIEL ANGESETZT"
             g.live -> if (g.status == "intermission") "PAUSE" else "LIVE"
@@ -158,9 +288,9 @@ private fun GameCard(st: Hockey.State, box: Modifier) {
         }
         if (g == null) return@Column
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Side(g.home.team, Modifier.weight(1f))
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(170.dp)) {
-                Text(g.score ?: (g.time ?: "–"), fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 48.sp, color = Hz.text, maxLines = 1)
+            Side(g.home.team, Modifier.weight(1f), compact)
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(if (compact) 96.dp else 170.dp)) {
+                Text(g.score ?: (g.time ?: "–"), fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = if (compact) 32.sp else 48.sp, color = Hz.text, maxLines = 1)
                 val sub = when {
                     g.live -> listOfNotNull(g.period, g.clock).joinToString(" · ")
                     g.finished -> g.periods.joinToString("  ") { "${it.first}:${it.second}" }
@@ -169,9 +299,9 @@ private fun GameCard(st: Hockey.State, box: Modifier) {
                 Text(sub, fontSize = 12.sp, color = Hz.muted, maxLines = 1)
                 g.powerplay?.let { Text(it, fontSize = 11.sp, color = Hz.accent, maxLines = 1) }
             }
-            Side(g.away.team, Modifier.weight(1f))
+            Side(g.away.team, Modifier.weight(1f), compact)
         }
-        g.lastEvent?.takeIf { g.live || g.finished }?.let { e ->
+        if (!compact) g.lastEvent?.takeIf { g.live || g.finished }?.let { e ->
             val what = when (e.type) { "goal" -> "Tor"; "penalty" -> "Strafe"; "period_end" -> "Drittelsende"; else -> "Penalty" }
             Text(
                 listOfNotNull(what + (e.team?.let { " $it" } ?: ""), e.player, e.score, listOfNotNull(e.period, e.time).joinToString(" ").takeIf { it.isNotBlank() }).joinToString(" · "),
@@ -190,15 +320,15 @@ private fun GameCard(st: Hockey.State, box: Modifier) {
 }
 
 @Composable
-private fun Side(t: HTeam, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TeamLogo(t, 64.dp)
-        Text(t.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, textAlign = TextAlign.Center, maxLines = 2)
+private fun Side(t: HTeam, modifier: Modifier, compact: Boolean = false) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TeamLogo(t, if (compact) 44.dp else 64.dp)
+        Text(if (compact) t.abbr else t.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 
 @Composable
-private fun Standings(st: Hockey.State, modifier: Modifier) {
+private fun Standings(st: Hockey.State, modifier: Modifier, compact: Boolean = false) {
     if (st.standings.isEmpty()) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Row {
@@ -209,7 +339,7 @@ private fun Standings(st: Hockey.State, modifier: Modifier) {
         }
         st.standings.forEach { s ->
             Row(
-                Modifier.fillMaxWidth().background(if (s.fav) Hz.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(5.dp)).padding(horizontal = 4.dp).height(22.dp),
+                Modifier.fillMaxWidth().background(if (s.fav) Hz.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(5.dp)).padding(horizontal = 4.dp).height(if (compact) 19.dp else 22.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("${s.rank}", fontSize = 11.sp, color = Hz.muted, modifier = Modifier.width(22.dp))
