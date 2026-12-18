@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("forceTv", false) == true) { Device.forceTv = true; ch.rolfwalker.hauszentrale.system.MonitorService.start(this) }
         if (BuildConfig.DEBUG) intent?.getIntExtra("demoTimer", 0)?.takeIf { it > 0 }?.let { ch.rolfwalker.hauszentrale.home.KitchenTimer.start(this, it, "Pizza") }
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("demoBirthdays", false) == true) ch.rolfwalker.hauszentrale.home.Birthdays.demo()
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("demoAgenda", false) == true) ch.rolfwalker.hauszentrale.home.Agenda.demo()
         val tv = Device.isTv(this)
         if (intent?.getStringExtra("screen") == "alerts") stack.add(Screen.Alerts)
         lifecycleScope.launch { AppRepo.load(this@MainActivity) }
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Hockey -> ch.rolfwalker.hauszentrale.ui.HockeyScreen(tv, back)
                     Screen.Shopping -> ch.rolfwalker.hauszentrale.ui.ShoppingScreen(tv, back)
                     Screen.Birthdays -> ch.rolfwalker.hauszentrale.ui.BirthdayScreen(tv, back)
+                    Screen.Agenda -> ch.rolfwalker.hauszentrale.ui.AgendaScreen(tv, back)
                 }
                 LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
             }

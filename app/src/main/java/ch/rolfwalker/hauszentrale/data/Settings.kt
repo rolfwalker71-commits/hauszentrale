@@ -89,6 +89,13 @@ object Settings {
         statusTimer = p.getBoolean("statusTimer", true)
         statusCorner = p.getInt("statusCorner", 1)
         statusDim = p.getInt("statusDim", 1)
+        calUrl = p.getString("calUrl", "https://webmail.your-server.de/rpc/")!!
+        calAccount = p.getInt("calAccount", 0)
+        calShowRaw = p.getString("calShow", "")!!
+        calShift = p.getString("calShift", "")!!
+        calShiftName = p.getString("calShiftName", "")!!
+        shiftSymbolsRaw = p.getString("shiftSymbols", "")!!
+        calNotes = p.getBoolean("calNotes", true)
     }
 
     var proxmoxUrl by pref("proxmoxUrl", "")
@@ -175,6 +182,16 @@ object Settings {
     var statusTimer by prefB("statusTimer", true)
     var statusCorner by prefI("statusCorner", 1)
     var statusDim by prefI("statusDim", 1)
+    /** Calendars (CalDAV) with the login of address book [calAccount]: shown calendars (hrefs, one per line), the shift plan calendar and its person, shift symbols ("title|symbol|AARRGGBB" per line). */
+    var calUrl by pref("calUrl", "https://webmail.your-server.de/rpc/")
+    var calAccount by prefI("calAccount", 0)
+    var calShowRaw by pref("calShow", "")
+    val calShow: List<String> get() = calShowRaw.lines().filter { it.isNotBlank() }
+    var calShift by pref("calShift", "")
+    var calShiftName by pref("calShiftName", "")
+    var shiftSymbolsRaw by pref("shiftSymbols", "")
+    val shiftSymbols: List<String> get() = shiftSymbolsRaw.lines().filter { it.isNotBlank() }
+    var calNotes by prefB("calNotes", true)
 
     /** Public transport: stations for the departure boards (transport.opendata.ch names, e.g. «Altdorf UR»). */
     /** Stations are kept with ";" between them: names like "Altdorf UR, hl. Kreuz/Spital" contain commas. */

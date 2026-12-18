@@ -58,6 +58,7 @@ object Transfer {
         "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer", "flightFavorites",
         "travelStations", "travelMinutes", "warnPlz", "trafficWatch", "people", "guestSsid", "hockeyUrl", "hockeyTeam", "poschteUrl",
         "wasteArea", "wasteAreaName", "atcUrl", "carddav1Url", "carddav1User", "carddav2Url", "carddav2User",
+        "calUrl", "calAccount", "calShow", "calShift", "calShiftName", "shiftSymbols",
     )
     private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_DEVICE, Secrets.POSCHTE_TOKEN, Secrets.CARDDAV1_PASSWORD, Secrets.CARDDAV2_PASSWORD)
 
@@ -77,6 +78,8 @@ object Transfer {
             listOf(1 to Secrets.CARDDAV1_PASSWORD, 2 to Secrets.CARDDAV2_PASSWORD).forEach { (n, id) ->
                 if (str("carddav${n}User").isNotBlank()) add("Geburtstage, Adressbuch $n: ${str("carddav${n}User")}" + if (id in k) " mit Passwort" else "")
             }
+            val cals = str("calShow").lines().count { it.isNotBlank() } + if (str("calShift").isNotBlank()) 1 else 0
+            if (cals > 0) add("Kalender: $cals" + (str("calShiftName").takeIf { it.isNotBlank() }?.let { ", Schichtplan $it" } ?: ""))
             if (str("wasteArea").toIntOrNull()?.let { it > 0 } == true) add("Abfuhr: ${str("wasteAreaName")}")
             if (str("atcUrl").isNotBlank()) add("Flugfunk: Stream eingetragen")
             if (str("travelStations").isNotBlank() || Secrets.TRAFFIC_TOKEN in k) add("Unterwegs: ${str("travelStations").ifBlank { "keine Haltestelle" }} · Warnungen ${str("warnPlz")}" + if (Secrets.TRAFFIC_TOKEN in k) " · Verkehr mit Schlüssel" else "")
@@ -151,6 +154,7 @@ object Transfer {
             put("hockeyUrl", Settings.hockeyUrl); put("hockeyTeam", Settings.hockeyTeam); put("poschteUrl", Settings.poschteUrl)
             put("wasteArea", Settings.wasteArea.toString()); put("wasteAreaName", Settings.wasteAreaName); put("atcUrl", Settings.atcUrl)
             put("carddav1Url", Settings.carddav1Url); put("carddav1User", Settings.carddav1User); put("carddav2Url", Settings.carddav2Url); put("carddav2User", Settings.carddav2User)
+            put("calUrl", Settings.calUrl); put("calAccount", Settings.calAccount.toString()); put("calShow", Settings.calShowRaw); put("calShift", Settings.calShift); put("calShiftName", Settings.calShiftName); put("shiftSymbols", Settings.shiftSymbolsRaw)
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
         put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
@@ -186,6 +190,13 @@ object Transfer {
         str("carddav1User")?.takeIf { it.isNotBlank() }?.let { Settings.carddav1User = it }
         str("carddav2Url")?.takeIf { it.startsWith("https://") }?.let { Settings.carddav2Url = it }
         str("carddav2User")?.takeIf { it.isNotBlank() }?.let { Settings.carddav2User = it }
+        str("calUrl")?.takeIf { it.startsWith("https://") }?.let { Settings.calUrl = it }
+        str("calAccount")?.toIntOrNull()?.let { Settings.calAccount = it }
+        if (str("calShow") != null || str("calShift") != null) {
+            Settings.calShowRaw = str("calShow").orEmpty(); Settings.calShift = str("calShift").orEmpty()
+            str("calShiftName")?.let { Settings.calShiftName = it }
+        }
+        str("shiftSymbols")?.takeIf { it.isNotBlank() }?.let { Settings.shiftSymbolsRaw = it }
         str("people")?.takeIf { it.isNotBlank() }?.let { Settings.people = it.split(',').filter { s -> s.isNotBlank() } }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }
@@ -195,6 +206,7 @@ object Transfer {
         Synology.logout(); Eufy.forget(); Flights.restart(); Travel.restart()
         ch.rolfwalker.hauszentrale.home.Hockey.restart(); ch.rolfwalker.hauszentrale.home.Poschte.restart()
         ch.rolfwalker.hauszentrale.home.Birthdays.reload()
+        ch.rolfwalker.hauszentrale.home.Agenda.reload()
         HouseMonitor.refreshNow(weatherToo = true); HouseMonitor.refreshNetwork(); HouseMonitor.refreshRobot()
     }
 

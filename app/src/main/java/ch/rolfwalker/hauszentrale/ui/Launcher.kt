@@ -70,6 +70,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
     var selectedPkg by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = favorites.firstOrNull { it.packageName == selectedPkg } ?: favorites.firstOrNull()
     val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
+    val agenda by ch.rolfwalker.hauszentrale.home.Agenda.state.collectAsStateWithLifecycle()
     val glow by animateColorAsState(selected?.let { Color(it.color) } ?: Hz.blue, tween(900), label = "glow")
     var menuFor by remember { mutableStateOf<TvApp?>(null) }
     val firstTile = remember { FocusRequester() }
@@ -195,6 +196,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     val m = Modifier.width(cardW).fillMaxHeight()
                     if (showTravel) Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) }
+                    if (agenda.configured && ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) Focusable({ nav(Screen.Agenda) }, m) { f -> TvShiftCard(agenda, f, Modifier.fillMaxSize()) }
                     if (hockey.configured) Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) }
                     if (shop.configured) Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) }
                     Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f ->

@@ -85,7 +85,7 @@ class ScreensaverPreview : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { HauszentraleTheme { ScreensaverContent() } }
     }
-    override fun onResume() { super.onResume(); HouseMonitor.acquire(); Travel.acquireView() }
-    override fun onPause() { HouseMonitor.release(); Travel.releaseView(); super.onPause() }
+    override fun onResume() { super.onResume(); HouseMonitor.acquire(); Travel.acquireView(); Alerts.screensaverVisible = true }
+    override fun onPause() { HouseMonitor.release(); Travel.releaseView(); Alerts.screensaverVisible = false; super.onPause() }
     override fun dispatchKeyEvent(event: KeyEvent): Boolean { if (event.action == KeyEvent.ACTION_UP) finish(); return true }
 }

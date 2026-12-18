@@ -74,6 +74,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                 Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
             }
             val pickups by ch.rolfwalker.hauszentrale.home.Waste.state.collectAsStateWithLifecycle()
+            val agenda by ch.rolfwalker.hauszentrale.home.Agenda.state.collectAsStateWithLifecycle()
             var wasteOpen by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
             ch.rolfwalker.hauszentrale.home.Waste.upcoming(1).firstOrNull()?.let { p -> Focusable({ wasteOpen = true }, shape = RoundedCornerShape(50)) { WastePill(p) } }
             if (wasteOpen) WasteDialog { wasteOpen = false }
@@ -91,6 +92,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
             ) + listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Travel) }, m) { f -> TravelCard(travel, f, Modifier.fillMaxWidth()) } }) + (if (flights.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Flights) }, m) { f -> FlightCard(flights, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (hockey.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Hockey) }, m) { f -> HockeyCard(hockey, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (shop.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Shopping) }, m) { f -> ShoppingCard(shop, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
+(if (agenda.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Agenda) }, m) { f -> AgendaCard(agenda, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (bdays.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Birthdays) }, m) { f -> BirthdayCard(bdays, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>())
             if (wide) Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { cards.forEach { it(Modifier.weight(1f)) } }
             else cards.forEach { it(Modifier.fillMaxWidth()) }

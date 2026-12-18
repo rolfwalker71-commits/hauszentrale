@@ -198,6 +198,7 @@ object HouseMonitor {
         }
         if (::app.isInitialized) runCatching { Waste.tick(app) }
         if (::app.isInitialized) runCatching { Birthdays.tick(app) }
+        if (::app.isInitialized) runCatching { Agenda.tick(app) }
 
         val oldExtra = s.proxmox.data?.extra
         s = s.copy(

@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -102,6 +104,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             HockeySettings(tv)
             PoschteSettings()
             BirthdaySettings(tv)
+            AgendaSettings(tv)
 
             Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte oben rechts, verschwindet nach einigen Sekunden (Zurück schliesst sie sofort)", Settings.overlay) { Settings.overlay = it }
@@ -799,5 +802,95 @@ private fun StatusBarSettings() {
             0 -> Choice("Ecke", corners, onPick = { Settings.statusCorner = it; pick = null; upd() }, onDismiss = { pick = null })
             1 -> Choice("Helligkeit", dims, onPick = { Settings.statusDim = it; pick = null; upd() }, onDismiss = { pick = null })
         }
+    }
+}
+
+@Composable
+private fun AgendaSettings(tv: Boolean) {
+    val scope = rememberCoroutineScope()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val A = ch.rolfwalker.hauszentrale.home.Agenda
+    val B = ch.rolfwalker.hauszentrale.home.Birthdays
+    val st by A.state.collectAsStateWithLifecycle()
+    var url by remember { mutableStateOf(Settings.calUrl) }
+    var acc by remember { mutableStateOf(Settings.calAccount) }
+    var show by remember { mutableStateOf(Settings.calShow.toSet()) }
+    var shift by remember { mutableStateOf(Settings.calShift) }
+    var shiftName by remember { mutableStateOf(Settings.calShiftName) }
+    var test by remember { mutableStateOf<Test?>(null) }
+    var pickSymbol by remember { mutableStateOf<String?>(null) }
+    var pickColor by remember { mutableStateOf<String?>(null) }
+    fun save() {
+        Settings.calShowRaw = show.joinToString("\n"); Settings.calShift = shift; Settings.calShiftName = shiftName.trim()
+        A.reload(); scope.launch { A.refresh(ctx) }
+    }
+    Group("Kalender (CalDAV)") {
+        Text("Termine und ein Schichtplan aus dem Kalender, mit der Anmeldung eines Adressbuchs von «Geburtstage». Bei Hetzner-Webmail ist die Adresse dieselbe wie fürs Adressbuch.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Adresse", url, { url = it }, placeholder = "https://webmail.your-server.de/rpc/")
+        val ready = (0 until B.ACCOUNTS).filter { B.accountConfigured(it) }
+        if (ready.isEmpty()) Text("Zuerst oben bei «Geburtstage» ein Adressbuch mit Benutzer und Passwort speichern.", fontSize = 11.sp, color = Hz.warnText)
+        else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ready.forEach { i -> ActionButton((if (acc == i) "✓ " else "") + "Anmeldung " + B.user(i), { acc = i }) }
+        }
+        if (ready.isNotEmpty()) ActionButton("Kalender laden", {
+            scope.launch {
+                val u = url.trim().let { if (it.isNotBlank() && !it.startsWith("http")) "https://$it" else it }
+                url = u
+                val i = if (acc in ready) acc else ready.first()
+                acc = i
+                test = Test.Running
+                runCatching { A.discover(ctx, u, B.user(i), ch.rolfwalker.hauszentrale.data.Secrets.get(B.secretId(i)) ?: "") }
+                    .onSuccess { l -> Settings.calUrl = u; Settings.calAccount = i; test = Test.Ok("${l.size} Kalender gefunden. Unten wählen, welche angezeigt werden.") }
+                    .onFailure { test = Test.Fail(it.message ?: "Fehler") }
+            }
+        }, primary = true)
+        TestResult(test) {}
+        st.calendars.forEach { c ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.size(10.dp).background(c.color?.let { Color(it) } ?: Hz.blue, RoundedCornerShape(50)))
+                Spacer(Modifier.width(8.dp))
+                Text(c.name, fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1)
+                ActionButton(if (c.href in show) "✓ Termine" else "Termine", { show = if (c.href in show) show - c.href else show + c.href; if (c.href == shift) shift = ""; save() })
+                Spacer(Modifier.width(8.dp))
+                ActionButton(if (c.href == shift) "✓ Schichtplan" else "Schichtplan", {
+                    if (c.href == shift) shift = "" else {
+                        shift = c.href; show = show - c.href
+                        if (shiftName.isBlank()) shiftName = c.name.replace(Regex("^(Arbeitsplan|Schichtplan|Dienstplan)\\s*", RegexOption.IGNORE_CASE), "").ifBlank { c.name }
+                    }
+                    save()
+                })
+            }
+        }
+        if (shift.isNotBlank()) {
+            Field("Name beim Schichtplan", shiftName, { shiftName = it.take(30) }, placeholder = "Valentyna")
+            ActionButton("Name speichern", { save() })
+            val titles = st.shifts.map { it.title.trim() }.distinct().sorted()
+            if (titles.isNotEmpty()) {
+                Text("Symbole der Schichten", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+                Text("Vorgabe nach dem Namen (Früh 🌅, Spät 🌇, Nacht 🌙, Frei 🏠 …), hier pro Schicht änderbar.", fontSize = 10.5.sp, color = Hz.muted)
+                titles.forEach { t ->
+                    val e = st.shifts.first { it.title.trim() == t }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                        ShiftBadge(e, 26.dp); Spacer(Modifier.width(9.dp))
+                        Text(t, fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1)
+                        ActionButton("Symbol", { pickSymbol = t }); Spacer(Modifier.width(8.dp)); ActionButton("Farbe", { pickColor = t })
+                    }
+                }
+            }
+        }
+        if (tv) Toggle("Termine im Bildschirmschoner", "Termine von heute (und am Abend die von morgen)", Settings.calNotes) { Settings.calNotes = it }
+        if (st.updatedAt > 0) Text("${st.events.size} Einträge geladen · Stand ${Fmt.ago(st.updatedAt)}" + (st.error?.let { " · $it" } ?: ""), fontSize = 10.5.sp, color = if (st.error != null) Hz.warnText else Hz.muted)
+    }
+    fun setLook(title: String, symbol: String?, color: Long?) {
+        val cur = A.look(title)
+        val rest = Settings.shiftSymbols.filterNot { it.substringBefore('|').equals(title, true) }
+        val line = if (symbol == "auto") null else "$title|${symbol ?: cur.symbol}|${java.lang.Long.toHexString(color ?: cur.color).uppercase()}"
+        Settings.shiftSymbolsRaw = (rest + listOfNotNull(line)).joinToString("\n")
+        A.reload(); scope.launch { A.refresh(ctx) }
+    }
+    pickSymbol?.let { t -> Choice("Symbol für «$t»", A.SYMBOLS + "Automatisch", onPick = { i -> setLook(t, if (i < A.SYMBOLS.size) A.SYMBOLS[i] else "auto", null); pickSymbol = null }, onDismiss = { pickSymbol = null }) }
+    pickColor?.let { t ->
+        val names = listOf("Orange", "Violett", "Blau", "Grün", "Türkis", "Rot", "Gelb", "Hellblau", "Pink", "Grau")
+        Choice("Farbe für «$t»", names, onPick = { i -> setLook(t, null, A.PALETTE[i]); pickColor = null }, onDismiss = { pickColor = null })
     }
 }

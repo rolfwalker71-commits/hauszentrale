@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Cake
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Dns
@@ -84,6 +86,7 @@ fun ScreensaverContent() {
     val pickups by Waste.state.collectAsStateWithLifecycle()
     val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
     val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
+    val agenda by ch.rolfwalker.hauszentrale.home.Agenda.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(15_000); now = System.currentTimeMillis() } }
     val pos = ((now / 120_000) % 9).toInt()
@@ -138,6 +141,19 @@ fun ScreensaverContent() {
                 add(Note(Icons.Outlined.Cake, if (b.daysUntil(bToday) == 0) "Geburtstag heute" else "Geburtstag morgen", null,
                     same.joinToString(", ") { ch.rolfwalker.hauszentrale.home.Birthdays.line(it, bToday) }, Pink))
             }
+        }
+        if (Settings.calNotes && agenda.configured) {
+            val td = java.time.LocalDate.now(); val late = java.time.LocalTime.now().hour >= 18
+            val day = if (late) td.plusDays(1) else td
+            if (ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) ch.rolfwalker.hauszentrale.home.Agenda.shiftsOn(day, agenda).firstOrNull()?.let { e ->
+                val look = ch.rolfwalker.hauszentrale.home.Agenda.look(e.title, e.color)
+                add(Note(Icons.Outlined.CalendarMonth, ch.rolfwalker.hauszentrale.home.Agenda.shiftName() + if (late) " morgen" else " heute", look.symbol,
+                    e.title + if (e.allDay) "" else " · " + ch.rolfwalker.hauszentrale.home.Agenda.timeText(e), Color(look.color)))
+            }
+            val evs = ch.rolfwalker.hauszentrale.home.Agenda.upcoming(1, agenda).filter { it.covers(day) }
+            if (evs.isNotEmpty()) add(Note(Icons.Outlined.Event, if (late) "Termine morgen" else "Termine heute", null,
+                evs.take(2).joinToString(", ") { (if (it.allDay) "" else it.start.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")) + " ") + it.title } + if (evs.size > 2) " +${evs.size - 2}" else "",
+                Color(0xFF8CB4FF)))
         }
         wasteSoon(pickups)?.let { p -> add(Note(Icons.Outlined.DeleteOutline, "Abfuhr " + wasteDay(p.date).lowercase(), null, p.kinds.joinToString(", ") { it.name }, Color(0xFF78C86E))) }
         // the coming week, when nothing is due today (or tomorrow evening)
