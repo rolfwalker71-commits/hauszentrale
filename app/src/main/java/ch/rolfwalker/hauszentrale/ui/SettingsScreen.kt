@@ -285,6 +285,7 @@ private fun FlightSettings(tv: Boolean) {
             }
         }, primary = true)
         TestResult(test) {}
+        Toggle("Privatflüge anzeigen", "Aus: nur Linienflüge, Rega, Militär und Notfälle", Settings.flightPrivate) { Settings.flightPrivate = it; ch.rolfwalker.hauszentrale.home.Flights.restart() }
         Toggle("Flugzeuge in der Berglandschaft", "Dort am Himmel, wo du sie sehen würdest (hinter den Bergen ausgeblendet)", Settings.flightSky) { Settings.flightSky = it }
         if (tv) {
             Toggle("Besondere Flüge einblenden", "Rega, Militär, Notfälle und seltene Typen wie A380 oder Antonov, über laufenden Apps", Settings.flightSpecial) { Settings.flightSpecial = it }

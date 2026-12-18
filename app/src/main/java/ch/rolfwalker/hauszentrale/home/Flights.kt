@@ -59,6 +59,10 @@ data class Plane(
     val helicopter: Boolean get() = category == "A7"
     val alarm: Boolean get() = emergency != null || squawk == "7500" || squawk == "7600" || squawk == "7700"
     val rare: Boolean get() = type in RARE
+    /** Airline flight: an airline is known, or the callsign is an ICAO airline code with a number (SWR38). */
+    val commercial: Boolean get() = airlineIcao != null || callsign?.matches(Regex("^[A-Z]{3}[0-9][0-9A-Z]*$")) == true
+    /** Shown unless private flights are switched off: airlines, Rega, military, emergencies. */
+    val wanted: Boolean get() = commercial || rega || military || alarm
 
     /** Why this one is worth a note, or null. */
     val special: String? get() = when {
@@ -248,7 +252,8 @@ object Flights {
     private fun take(snap: JsonObject, live: Boolean) {
         val at = snap.l("at") ?: System.currentTimeMillis()
         val radius = snap.o("target").d("radiusKm") ?: _state.value.radiusKm
-        val planes = snap.a("aircraft")?.mapNotNull { runCatching { plane(it.jsonObject) }.getOrNull() }.orEmpty().sortedBy { it.distKm }
+        val planes = snap.a("aircraft")?.mapNotNull { runCatching { plane(it.jsonObject) }.getOrNull() }.orEmpty()
+            .filter { Settings.flightPrivate || it.wanted }.sortedBy { it.distKm }
         val old = _state.value.trails
         val trails = planes.associate { p ->
             val prev = old[p.hex].orEmpty()

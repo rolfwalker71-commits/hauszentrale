@@ -136,14 +136,38 @@ fun planeColor(p: Plane): Color = when {
 }
 
 /** Simple aircraft silhouette pointing up (north), about 2 × [s] wide. */
-internal fun DrawScope.drawPlane(c: Offset, angleDeg: Float, s: Float, color: Color) {
-    val path = Path().apply {
-        moveTo(0f, -s); lineTo(0.18f * s, -0.45f * s); lineTo(s, 0.1f * s); lineTo(s, 0.28f * s); lineTo(0.18f * s, 0.05f * s)
-        lineTo(0.12f * s, 0.62f * s); lineTo(0.42f * s, 0.85f * s); lineTo(0.42f * s, 0.98f * s); lineTo(0f, 0.86f * s)
-        lineTo(-0.42f * s, 0.98f * s); lineTo(-0.42f * s, 0.85f * s); lineTo(-0.12f * s, 0.62f * s); lineTo(-0.18f * s, 0.05f * s)
-        lineTo(-s, 0.28f * s); lineTo(-s, 0.1f * s); lineTo(-0.18f * s, -0.45f * s); close()
+internal fun DrawScope.drawPlane(c: Offset, angleDeg: Float, s: Float, color: Color, heli: Boolean = false) {
+    // unit shapes pointing north, nose at -1, tail at +1; scaled by s (half the length)
+    fun pts(vararg v: Float) = Path().apply { moveTo(v[0] * s, v[1] * s); var i = 2; while (i < v.size) { lineTo(v[i] * s, v[i + 1] * s); i += 2 }; close() }
+    val outline = Color.Black.copy(alpha = 0.55f)
+    translate(c.x, c.y) {
+        rotate(angleDeg, Offset.Zero) {
+            if (!heli) {
+                // airliner: slim fuselage with rounded nose, swept wings, tailplane
+                val body = Path().apply {
+                    moveTo(0f, -s); quadraticTo(0.12f * s, -0.97f * s, 0.12f * s, -0.72f * s)
+                    lineTo(0.12f * s, -0.22f * s); lineTo(1.0f * s, 0.2f * s); lineTo(1.0f * s, 0.33f * s); lineTo(0.12f * s, 0.12f * s)
+                    lineTo(0.09f * s, 0.7f * s); lineTo(0.44f * s, 0.9f * s); lineTo(0.44f * s, 1.0f * s); lineTo(0f, 0.92f * s)
+                    lineTo(-0.44f * s, 1.0f * s); lineTo(-0.44f * s, 0.9f * s); lineTo(-0.09f * s, 0.7f * s)
+                    lineTo(-0.12f * s, 0.12f * s); lineTo(-1.0f * s, 0.33f * s); lineTo(-1.0f * s, 0.2f * s); lineTo(-0.12f * s, -0.22f * s)
+                    lineTo(-0.12f * s, -0.72f * s); quadraticTo(-0.12f * s, -0.97f * s, 0f, -s); close()
+                }
+                drawPath(body, outline, style = Stroke(s * 0.16f))
+                drawPath(body, color)
+            } else {
+                // helicopter: cabin, tail boom with tail rotor, main rotor disc with two blades
+                val cabin = Path().apply { addOval(androidx.compose.ui.geometry.Rect(-0.3f * s, -0.62f * s, 0.3f * s, 0.18f * s)) }
+                val boom = pts(-0.06f, 0.1f, 0.06f, 0.1f, 0.05f, 0.95f, -0.05f, 0.95f)
+                val tail = pts(-0.26f, 0.86f, 0.26f, 0.86f, 0.26f, 0.96f, -0.26f, 0.96f)
+                listOf(cabin, boom, tail).forEach { drawPath(it, outline, style = Stroke(s * 0.16f)) }
+                listOf(cabin, boom, tail).forEach { drawPath(it, color) }
+                drawCircle(color.copy(alpha = 0.35f), 0.95f * s, Offset(0f, -0.22f * s), style = Stroke(s * 0.08f))
+                val r = 0.95f * s; val k = 0.7071f * r; val m = Offset(0f, -0.22f * s)
+                drawLine(color, Offset(m.x - k, m.y - k), Offset(m.x + k, m.y + k), s * 0.1f, androidx.compose.ui.graphics.StrokeCap.Round)
+                drawLine(color, Offset(m.x - k, m.y + k), Offset(m.x + k, m.y - k), s * 0.1f, androidx.compose.ui.graphics.StrokeCap.Round)
+            }
+        }
     }
-    translate(c.x, c.y) { rotate(angleDeg, Offset.Zero) { drawPath(path, Color.Black.copy(alpha = 0.35f), style = Stroke(s * 0.35f)); drawPath(path, color) } }
 }
 
 private fun shortAlt(m: Double) = "${Math.round(m / 100.0) * 100}".let { if (it.length > 3) it.dropLast(3) + "’" + it.takeLast(3) else it } + " m"
@@ -177,7 +201,7 @@ fun SkyPlanes(state: FlightState, modifier: Modifier = Modifier) {
             val ang = next?.let { Math.toDegrees(atan2((it.x - img.x).toDouble(), -(it.y - img.y).toDouble())).toFloat() } ?: 90f
             val col = planeColor(p)
             drawCircle(col.copy(alpha = 0.18f), 10.dp.toPx(), at)
-            drawPlane(at, ang, 6.dp.toPx(), col)
+            drawPlane(at, if (p.helicopter) 0f else ang, (if (p.helicopter) 8f else 9f).dp.toPx(), col, p.helicopter)
             val t1 = tm.measure(p.label, style)
             val t2 = tm.measure(listOfNotNull(shortAlt(p.altM), p.special ?: p.to?.let { "→ $it" }).joinToString(" · "), sub)
             val tx = (at.x + 10.dp.toPx()).coerceAtMost(size.width - t1.size.width - 4)
@@ -336,7 +360,7 @@ private fun Radar(st: FlightState, selected: String?, now: Long, modifier: Modif
             if ((o - c).getDistance() > r + 6) return@forEach
             val sel = p.hex == selected
             if (sel) drawCircle(Hz.accent, 12.dp.toPx(), o, style = Stroke(2.dp.toPx()))
-            drawPlane(o, (p.track ?: 0.0).toFloat(), (if (sel) 7f else 5.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col)
+            drawPlane(o, (p.track ?: 0.0).toFloat(), (if (sel) 10f else 8.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col, p.helicopter)
             if (sel || p.special != null || p.distKm < km * 0.35) {
                 val t = tm.measure(p.label, plane)
                 drawText(t, topLeft = Offset(o.x + 9.dp.toPx(), o.y - t.size.height / 2))

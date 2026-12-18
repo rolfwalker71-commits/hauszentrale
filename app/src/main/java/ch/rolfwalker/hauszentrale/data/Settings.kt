@@ -51,6 +51,7 @@ object Settings {
         flightSpecial = p.getBoolean("flightSpecial", true)
         flightOverhead = p.getBoolean("flightOverhead", false)
         flightSky = p.getBoolean("flightSky", true)
+        flightPrivate = p.getBoolean("flightPrivate", false)
         expectedRunning = p.getStringSet("expectedRunning", emptySet())!!.toSet()
     }
 
@@ -104,6 +105,8 @@ object Settings {
     var flightOverhead by prefB("flightOverhead", false)
     /** Aircraft drawn into the mountain landscape where they really are. */
     var flightSky by prefB("flightSky", true)
+    /** Also private flights (no airline); off: only airlines, Rega, military and emergencies. */
+    var flightPrivate by prefB("flightPrivate", false)
 
     /** Guests (`node/vmid`) seen running; a stopped one in this set raises a warning until acknowledged. */
     var expectedRunning by prefSet("expectedRunning")

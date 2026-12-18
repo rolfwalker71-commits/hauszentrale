@@ -160,7 +160,7 @@ fun FlightMap(st: FlightState, selected: String?, now: Long, zoom: Float, modifi
             if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return@forEach
             val isSel = p.hex == selected
             if (isSel) drawCircle(Hz.accent, 13.dp.toPx(), o, style = Stroke(2.dp.toPx()))
-            drawPlane(o, (p.track ?: 0.0).toFloat(), (if (isSel) 7.5f else 6f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col)
+            drawPlane(o, (p.track ?: 0.0).toFloat(), (if (isSel) 11f else 9.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col, p.helicopter)
             if (!crowded || isSel || p.special != null) {
                 // label: logo disc, flight and altitude on a dark card next to the aircraft
                 logoVersion.let { }
@@ -175,7 +175,7 @@ fun FlightMap(st: FlightState, selected: String?, now: Long, zoom: Float, modifi
                 val textH = t1.size.height + (t2?.size?.height ?: 0) + (t3?.size?.height ?: 0)
                 val w = pad + (if (hasBadge) d + 5.dp.toPx() else 0f) + textW + pad + 2.dp.toPx()
                 val hgt = maxOf(d, textH.toFloat()) + 2 * pad
-                val left = (o.x + 11.dp.toPx()).coerceAtMost(size.width - w - 2)
+                val left = (o.x + 14.dp.toPx()).coerceAtMost(size.width - w - 2)
                 val top = o.y - hgt / 2
                 drawRoundRect(Color(0xE6131820), Offset(left, top), androidx.compose.ui.geometry.Size(w, hgt), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
                 drawRoundRect(if (p.special != null || isSel) col.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.14f), Offset(left, top), androidx.compose.ui.geometry.Size(w, hgt), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()), style = Stroke(1.dp.toPx()))
