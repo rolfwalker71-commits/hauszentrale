@@ -127,17 +127,24 @@ fun ScreensaverContent() {
                     (w.to?.let { "bis " + Fmt.dayClock(it) } ?: "MeteoSchweiz") + ws.drop(1).joinToString("") { " · dazu ${it.name} ${it.level}" }, warnColor(w.level)))
             }
         }
-        // birthdays today (and tomorrow, from 18:00 on)
+        // birthdays: today (or tomorrow from 18:00) high up in pink; otherwise the next ones of the coming week further down
+        val bToday = java.time.LocalDate.now()
+        val bSoon = bdays.list.sortedBy { it.daysUntil(bToday) }.filter { it.daysUntil(bToday) <= 7 }
         run {
-            val today = java.time.LocalDate.now()
             val evening = java.time.LocalTime.now().hour >= 18
-            val soon = bdays.list.filter { it.daysUntil(today) == 0 || (evening && it.daysUntil(today) == 1) }.sortedBy { it.daysUntil(today) }
-            soon.firstOrNull()?.let { b ->
-                add(Note(Icons.Outlined.Cake, if (b.daysUntil(today) == 0) "Geburtstag heute" else "Geburtstag morgen", null,
-                    soon.joinToString(", ") { ch.rolfwalker.hauszentrale.home.Birthdays.line(it, today) }, Pink))
+            val hot = bSoon.filter { it.daysUntil(bToday) == 0 || (evening && it.daysUntil(bToday) == 1) }
+            hot.firstOrNull()?.let { b ->
+                val same = hot.filter { it.daysUntil(bToday) == b.daysUntil(bToday) }
+                add(Note(Icons.Outlined.Cake, if (b.daysUntil(bToday) == 0) "Geburtstag heute" else "Geburtstag morgen", null,
+                    same.joinToString(", ") { ch.rolfwalker.hauszentrale.home.Birthdays.line(it, bToday) }, Pink))
             }
         }
         wasteSoon(pickups)?.let { p -> add(Note(Icons.Outlined.DeleteOutline, "Abfuhr " + wasteDay(p.date).lowercase(), null, p.kinds.joinToString(", ") { it.name }, Color(0xFF78C86E))) }
+        // the coming week, when nothing is due today (or tomorrow evening)
+        if (none { it.icon == Icons.Outlined.Cake }) bSoon.filter { it.daysUntil(bToday) > 0 }.takeIf { it.isNotEmpty() }?.let { l ->
+            add(Note(Icons.Outlined.Cake, "Geburtstage", null,
+                l.take(2).joinToString(", ") { it.name + " " + birthdayWhen(it, bToday) } + if (l.size > 2) " +${l.size - 2}" else "", Color(0xFFFAB9D2)))
+        }
         house.alerts.firstOrNull()?.let { a ->
             add(Note(Icons.Outlined.Dns, if (house.alerts.size == 1) "1 Hauswarnung" else "${house.alerts.size} Hauswarnungen", null, a.title, Hz.warn))
         }
@@ -145,7 +152,7 @@ fun ScreensaverContent() {
             if (r.state !in setOf(RobotState.CHARGING, RobotState.DOCKED, RobotState.STANDBY, RobotState.SLEEP, RobotState.UNKNOWN))
                 add(Note(Icons.Outlined.CleaningServices, r.name, null, r.state.label, if (r.state == RobotState.FAULT) Hz.warn else Hz.blue))
         }
-    }.take(3)
+    }.take(4)
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         LandscapeBackground(house.weather)
