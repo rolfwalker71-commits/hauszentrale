@@ -95,7 +95,7 @@ object StatusOverlay {
                 addView(text(" ${g.home.team.abbr} ${g.score ?: "0:0"} ${g.away.team.abbr} ", 14f, Color.WHITE, bold = true))
                 logo(g.away.team.logo)?.let { addView(it) }
                 // period as a small green badge with black text (no game clock)
-                val when_ = if (g.status == "intermission") "Pause" else (g.periodShort ?: g.period).orEmpty()
+                val when_ = if (g.status == "intermission") "Pause" else (g.periodShort ?: g.period).orEmpty().let { p -> p.filter { it.isDigit() }.ifBlank { p.trim().trimEnd('.') } }
                 if (when_.isNotBlank()) addView(text(when_, 12f, Color.BLACK, bold = true).apply {
                     setShadowLayer(0f, 0f, 0f, 0)
                     setPadding(dp(6f), dp(1f), dp(6f), dp(1f))
