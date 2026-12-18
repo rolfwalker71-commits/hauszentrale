@@ -126,6 +126,27 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 if (!Settings.flipClock) Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }
             }
 
+            Group("Gäste-WLAN (QR-Code)") {
+                var gs by remember { mutableStateOf(Settings.guestSsid) }
+                var gp by remember { mutableStateOf("") }
+                var show by remember { mutableStateOf(false) }
+                var saved by remember { mutableStateOf<String?>(null) }
+                Text("Gäste scannen den Code mit der Handykamera und sind im WLAN. Leer lassen: Name und Passwort kommen von der Fritzbox (braucht den Fritzbox-Benutzer).", fontSize = 12.sp, color = Hz.muted)
+                Field("Name des Gäste-WLANs", gs, { gs = it }, placeholder = "leer = von der Fritzbox")
+                Field("Passwort", gp, { gp = it }, secret = true, placeholder = if (Secrets.has(Secrets.GUEST_WIFI)) "gespeichert (leer lassen = behalten)" else "leer = offenes Netz oder Fritzbox")
+                saved?.let { Text(it, fontSize = 11.sp, color = Hz.okText) }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionButton("Speichern", {
+                        Settings.guestSsid = gs.trim()
+                        if (gp.isNotBlank()) { Secrets.set(Secrets.GUEST_WIFI, gp); gp = "" }
+                        if (gs.isBlank()) Secrets.set(Secrets.GUEST_WIFI, "")
+                        saved = "Gespeichert"
+                    }, primary = true)
+                    ActionButton("QR-Code zeigen", { show = true })
+                }
+                if (show) GuestWifiDialog { show = false }
+            }
+
             Group("Abfuhr (ZAKU Sammelkalender)") {
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
                 var areas by remember { mutableStateOf<List<ch.rolfwalker.hauszentrale.home.Waste.Area>?>(null) }

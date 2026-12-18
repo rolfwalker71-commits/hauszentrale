@@ -19,6 +19,7 @@ object Secrets {
     const val EUFY_PASSWORD = "eufyPassword"
     const val FLIGHT_TOKEN = "flightToken"
     const val TRAFFIC_TOKEN = "trafficToken"
+    const val GUEST_WIFI = "guestWifiPassword"
 
     private const val ALIAS = "ch.rolfwalker.hauszentrale.secrets"
     private lateinit var prefs: SharedPreferences

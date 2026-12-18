@@ -56,9 +56,9 @@ object Transfer {
     private val settingKeys = listOf(
         "proxmoxUrl", "proxmoxTokenId", "proxmoxFingerprint", "synologyUrl", "synologyUser", "synologyFingerprint",
         "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer", "flightFavorites",
-        "travelStations", "travelMinutes", "warnPlz", "trafficWatch", "people",
+        "travelStations", "travelMinutes", "warnPlz", "trafficWatch", "people", "guestSsid",
     )
-    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN)
+    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI)
 
     /** What a payload contains, in words, for the confirmation. */
     fun describe(p: JsonObject): List<String> {
@@ -131,7 +131,7 @@ object Transfer {
             put("flightServer", Settings.flightServer)
             put("flightFavorites", Settings.flightFavorites.joinToString(","))
             put("travelStations", Settings.travelStations.joinToString(";")); put("travelMinutes", Settings.travelMinutes.toString())
-            put("warnPlz", Settings.warnPlz); put("trafficWatch", Settings.trafficWatch.joinToString(",")); put("people", Settings.people.joinToString(","))
+            put("warnPlz", Settings.warnPlz); put("trafficWatch", Settings.trafficWatch.joinToString(",")); put("people", Settings.people.joinToString(",")); put("guestSsid", Settings.guestSsid)
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
         put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
@@ -156,6 +156,7 @@ object Transfer {
         str("travelMinutes")?.toIntOrNull()?.let { Settings.travelMinutes = it }
         str("warnPlz")?.takeIf { it.length == 4 }?.let { Settings.warnPlz = it }
         str("trafficWatch")?.takeIf { it.isNotBlank() }?.let { Settings.trafficWatch = it.split(',').filter { s -> s.isNotBlank() } }
+        str("guestSsid")?.let { Settings.guestSsid = it }
         str("people")?.takeIf { it.isNotBlank() }?.let { Settings.people = it.split(',').filter { s -> s.isNotBlank() } }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }

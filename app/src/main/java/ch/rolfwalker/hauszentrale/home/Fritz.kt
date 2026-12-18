@@ -150,6 +150,14 @@ object Fritz {
         }.sortedWith(compareByDescending<NetHost> { it.active }.thenBy { it.name.lowercase() })
     }
 
+    /** Guest WLAN name, passphrase (null = open network) and whether it is on; needs the Fritzbox login. */
+    suspend fun guestCredentials(): Triple<String, String?, Boolean> {
+        val info = soap("/upnp/control/wlanconfig3", WLAN3, "GetInfo", auth = true)
+        val keys = runCatching { soap("/upnp/control/wlanconfig3", WLAN3, "GetSecurityKeys", auth = true) }.getOrNull()
+        val open = info["NewBeaconType"] == "None"
+        return Triple(info["NewSSID"].orEmpty(), if (open) null else keys?.get("NewKeyPassphrase")?.takeIf { it.isNotEmpty() }, info["NewEnable"] == "1")
+    }
+
     suspend fun setGuestWifi(on: Boolean) {
         soap("/upnp/control/wlanconfig3", WLAN3, "SetEnable", mapOf("NewEnable" to if (on) "1" else "0"), auth = true)
     }

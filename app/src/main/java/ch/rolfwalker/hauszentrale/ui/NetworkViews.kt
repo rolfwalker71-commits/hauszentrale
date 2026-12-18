@@ -130,6 +130,7 @@ fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var showAll by remember { mutableStateOf(false) }
     var assign by remember { mutableStateOf<ch.rolfwalker.hauszentrale.home.NetHost?>(null) }
+    var qr by remember { mutableStateOf(false) }
     val people by ch.rolfwalker.hauszentrale.home.Presence.state.collectAsState()
     Page("Netzwerk", onBack, tv) {
         if (n == null) { Text(p.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
@@ -175,6 +176,7 @@ fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 }
                 if (guest != null) Focusable({ confirm = !guest }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f) { row(it) } else row(false)
             }
+            item { ActionButton("QR-Code fürs Gäste-WLAN zeigen", { qr = true }) }
             item {
                 Column(Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Wer ist daheim", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
@@ -214,6 +216,7 @@ fun NetworkScreen(house: House, tv: Boolean, onBack: () -> Unit) {
             }
         }
     }
+    if (qr) GuestWifiDialog { qr = false }
     assign?.let { h -> AssignDialog(h, onDone = { assign = null; HouseMonitor.refreshNetwork() }) }
     confirm?.let { on ->
         Choice(if (on) "Gäste-WLAN einschalten?" else "Gäste-WLAN ausschalten?", listOf(if (on) "Einschalten" else "Ausschalten", "Abbrechen"), onPick = { i ->

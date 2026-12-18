@@ -22,8 +22,8 @@ android {
         // 31: same baseline as the other apps; the Strong box runs Android 14
         minSdk = 31
         targetSdk = 36
-        versionCode = 2026121824
-        versionName = "0.28.2"
+        versionCode = 2026121826
+        versionName = "0.29.1"
         // In-app update: public repository, the updater reads the latest release without a token.
         buildConfigField("String", "UPDATE_API", "\"https://api.github.com/repos/rolfwalker71-commits/hauszentrale/releases/latest\"")
     }
@@ -75,6 +75,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")

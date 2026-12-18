@@ -64,6 +64,7 @@ object Settings {
         gotthardAlertMin = p.getInt("gotthardAlertMin", 30)
         people = p.getString("people", "")!!.split(',').filter { it.isNotBlank() }
         presenceNotes = p.getBoolean("presenceNotes", true)
+        guestSsid = p.getString("guestSsid", "")!!
         wasteArea = p.getInt("wasteArea", 295)
         wasteAreaName = p.getString("wasteAreaName", "Altdorf")!!
         wasteNotes = p.getBoolean("wasteNotes", true)
@@ -149,6 +150,8 @@ object Settings {
     var presenceNotes by prefB("presenceNotes", true)
     /** Waste calendar (ZAKU Sammelkalender): collection area id (295 = Altdorf), 0 = off. */
     var wasteArea by prefI("wasteArea", 295)
+    /** Guest WLAN name typed in by hand; empty = read it from the Fritzbox. Its password lives in Secrets.GUEST_WIFI. */
+    var guestSsid by pref("guestSsid", "")
     var wasteAreaName by pref("wasteAreaName", "Altdorf")
     /** TV: note the evening before a collection. */
     var wasteNotes by prefB("wasteNotes", true)
