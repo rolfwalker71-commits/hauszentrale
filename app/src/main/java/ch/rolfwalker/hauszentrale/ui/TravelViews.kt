@@ -77,7 +77,7 @@ fun TravelPill(st: TravelState) {
     val g = st.gotthard
     val next = st.next
     val text = listOfNotNull(
-        next?.let { "${it.line} ${countdown(it, now)}" },
+        next?.let { "${it.line} → ${it.to} ${countdown(it, now)}" },
         when {
             g?.delayMin != null -> "Gotthard ${Fmt.minutes(g.delayMin)}"
             g?.jamKm != null -> "Gotthard ${Fmt.km(g.jamKm).substringBefore(" (")}"
