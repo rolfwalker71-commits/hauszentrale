@@ -69,6 +69,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
             if (house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
                 Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
             }
+            AnnounceCard(Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(if (wide) 100.dp else 54.dp) else AnalogClock(if (wide) 200.dp else 130.dp)
                 Focusable({ nav(Screen.Weather) }, Modifier.weight(1f)) { WeatherCard(house.weather, Modifier.fillMaxWidth()) }

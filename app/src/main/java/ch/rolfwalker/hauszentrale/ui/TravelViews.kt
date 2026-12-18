@@ -64,7 +64,7 @@ private fun rememberMinute(): Long {
 }
 
 /** "in 4'", "jetzt", or the time when more than an hour away. */
-private fun countdown(d: Departure, now: Long): String {
+internal fun countdown(d: Departure, now: Long): String {
     val m = ((d.real - now) / 60_000).toInt()
     return when { m <= 0 -> "jetzt"; m < 60 -> "in $m'"; else -> Fmt.clock(d.real) }
 }

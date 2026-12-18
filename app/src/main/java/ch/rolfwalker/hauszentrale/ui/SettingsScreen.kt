@@ -125,6 +125,22 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 if (!Settings.flipClock) Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }
             }
 
+            if (tv) Group("Bildschirmschoner") {
+                val active = remember { runCatching { AndroidSettings.Secure.getString(ctx.contentResolver, "screensaver_components").orEmpty() }.getOrDefault("").contains(ctx.packageName) }
+                Text(
+                    if (active) "Die Hauszentrale ist als Bildschirmschoner eingerichtet: Berglandschaft mit grosser Uhr, unten wechseln Abfahrten, Warnungen und Roboter."
+                    else "Berglandschaft mit grosser Uhr, unten wechseln Abfahrten, Warnungen und Roboter. Noch nicht eingerichtet: Google TV bietet dafür keine Auswahl, er wird einmalig per ADB gesetzt (settings put secure screensaver_components ch.rolfwalker.hauszentrale/.system.Screensaver).",
+                    fontSize = 12.sp, color = Hz.muted,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ActionButton("Vorschau", { ctx.startActivity(Intent(ctx, ch.rolfwalker.hauszentrale.system.ScreensaverPreview::class.java)) }, primary = true)
+                    val canPick = remember { ctx.packageManager.resolveActivity(Intent(AndroidSettings.ACTION_DREAM_SETTINGS), 0) != null }
+                    if (!active && canPick) ActionButton("Einstellungen der Box", {
+                        runCatching { ctx.startActivity(Intent(AndroidSettings.ACTION_DREAM_SETTINGS)) }.onFailure { runCatching { ctx.startActivity(Intent(AndroidSettings.ACTION_SETTINGS)) } }
+                    })
+                }
+            }
+
             if (tv) LauncherSettings()
 
             UpdateSection(alwaysShow = true)

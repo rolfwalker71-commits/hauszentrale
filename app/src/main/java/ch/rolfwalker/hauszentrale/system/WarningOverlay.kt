@@ -91,19 +91,29 @@ object WarningOverlay {
         place(ctx, if (favorite) 15_000 else 10_000) { build(ctx, label, now, title, detail, "Live: Home-Taste → Flüge", if (favorite) Color.rgb(242, 165, 65) else if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (favorite) Color.rgb(255, 205, 140) else if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), if (favorite) 15_000 else 10_000) }
     }
 
-    private fun place(ctx: Context, ms: Long, make: () -> View) = main.post {
+    /**
+     * An announcement from a phone («Essen ist fertig»): large card at the top centre, 20 seconds. Shown even when
+     * warnings over films are switched off, since someone sent it on purpose.
+     */
+    fun announce(ctx: Context, text: String, from: String) {
+        if (!android.provider.Settings.canDrawOverlays(ctx)) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        place(ctx, 20_000, width = 560, top = true) { build(ctx, "DURCHSAGE", now, text, "", "vom $from", Color.rgb(242, 165, 65), Color.rgb(255, 205, 140), 20_000, big = true) }
+    }
+
+    private fun place(ctx: Context, ms: Long, width: Int = 330, top: Boolean = false, make: () -> View) = main.post {
         val wm = ctx.getSystemService(WindowManager::class.java)
         current?.let { runCatching { wm.removeView(it) } }
         val view = make()
         val lp = WindowManager.LayoutParams(
-            dp(ctx, 330), WindowManager.LayoutParams.WRAP_CONTENT,
+            dp(ctx, width), WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // no FLAG_NOT_TOUCHABLE: Android caps pass-through overlays at 80 % opacity, and a TV has no touches anyway
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            x = dp(ctx, 48); y = dp(ctx, 36)
+            if (top) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(ctx, 40) }
+            else { gravity = Gravity.BOTTOM or Gravity.END; x = dp(ctx, 48); y = dp(ctx, 36) }
         }
         runCatching { wm.addView(view, lp); current = view }
         main.postDelayed({ if (current === view) { runCatching { wm.removeView(view) }; current = null } }, ms)
@@ -113,7 +123,7 @@ object WarningOverlay {
         Source.PROXMOX -> "PROXMOX"; Source.SYNOLOGY -> "SYNOLOGY"; Source.NETWORK -> "NETZWERK"; Source.ROBOT -> "WISCHROBOTER"
     }
 
-    private fun build(ctx: Context, label: String, time: String, title: String, detail: String, footer: String, warn: Int, warnText: Int, ms: Long): View {
+    private fun build(ctx: Context, label: String, time: String, title: String, detail: String, footer: String, warn: Int, warnText: Int, ms: Long, big: Boolean = false): View {
         val grotesk = ResourcesCompat.getFont(ctx, R.font.barlow_bold) ?: Typeface.DEFAULT_BOLD
         val inter = ResourcesCompat.getFont(ctx, R.font.barlow_medium) ?: Typeface.DEFAULT
         val text = Color.rgb(238, 241, 245); val muted = Color.rgb(169, 178, 190); val faint = Color.rgb(125, 135, 150)
@@ -137,8 +147,8 @@ object WarningOverlay {
         })
         card.addView(head)
         card.addView(TextView(ctx).apply {
-            this.text = title; setTextColor(text); typeface = grotesk; setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f)
-            maxLines = 2; setPadding(0, dp(ctx, 7), 0, dp(ctx, 2))
+            this.text = title; setTextColor(text); typeface = grotesk; setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 30f else 19f)
+            maxLines = if (big) 4 else 2; setPadding(0, dp(ctx, 7), 0, dp(ctx, 2))
         })
         if (detail.isNotBlank()) card.addView(TextView(ctx).apply {
             this.text = detail; setTextColor(muted); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); maxLines = 3
@@ -157,9 +167,10 @@ object WarningOverlay {
             addUpdateListener { bar.scaleX = it.animatedValue as Float }
             start()
         }
-        // slide in from the right
-        card.translationX = dp(ctx, 60).toFloat(); card.alpha = 0f
-        card.animate().translationX(0f).alpha(1f).setDuration(380).setInterpolator(DecelerateInterpolator(1.6f)).start()
+        // slide in from the right (an announcement drops in from the top)
+        if (big) card.translationY = -dp(ctx, 40).toFloat() else card.translationX = dp(ctx, 60).toFloat()
+        card.alpha = 0f
+        card.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(380).setInterpolator(DecelerateInterpolator(1.6f)).start()
         return card
     }
 

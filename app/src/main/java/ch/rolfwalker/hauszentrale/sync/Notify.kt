@@ -79,13 +79,14 @@ object Notify {
     fun forgetTv(tv: Tv) = saveTvs(tvs().filterNot { it == tv })
 
     /** Sends one notification to every paired TV, plus a broadcast in case an address changed; returns at once. */
-    fun send(ctx: Context, app: String, title: String, text: String) {
+    fun send(ctx: Context, app: String, title: String, text: String, kind: String? = null) {
         val hosts = tvs().map { it.host }.distinct()
         io.execute {
             runCatching {
                 val body = buildJsonObject {
                     put("n", UUID.randomUUID().toString()); put("t", System.currentTimeMillis())
                     put("app", app.take(40)); put("title", title.take(120)); put("text", text.take(300))
+                    if (kind != null) put("kind", kind)
                 }.toString().toByteArray(Charsets.UTF_8)
                 val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
                 val sealed = Cipher.getInstance("AES/GCM/NoPadding").run { init(Cipher.ENCRYPT_MODE, SecretKeySpec(ownKey(), "AES"), GCMParameterSpec(128, iv)); doFinal(body) }
@@ -171,7 +172,6 @@ object Notify {
     }
 
     private fun handle(ctx: Context, line: String) {
-        if (!Settings.notifyShow) return
         val parts = line.split(' ', limit = 3)
         if (parts.size != 3 || parts[0] != "HZN1") return
         val dev = devices().firstOrNull { it.id == parts[1] } ?: return
@@ -183,6 +183,8 @@ object Notify {
         val t = (o["t"] as? JsonPrimitive)?.longOrNull ?: return
         if (kotlin.math.abs(System.currentTimeMillis() - t) > 120_000) return
         synchronized(seen) { if (seen.containsKey(s("n"))) return; seen[s("n")] = Unit }
+        if (s("kind") == "announce") { WarningOverlay.announce(ctx, s("text").ifBlank { s("title") }, dev.name); return }
+        if (!Settings.notifyShow) return
         WarningOverlay.message(ctx, s("app").ifBlank { dev.name }, s("title"), s("text"), dev.name)
     }
 }
