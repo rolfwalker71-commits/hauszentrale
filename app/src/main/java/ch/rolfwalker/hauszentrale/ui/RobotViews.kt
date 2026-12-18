@@ -152,7 +152,6 @@ private fun RobotBody(house: House, r: RobotStatus, at: java.time.LocalDateTime?
         }
         var sel by remember { mutableStateOf(listOf<Int>()) }
         val toggle: (Int) -> Unit = { id -> sel = if (id in sel) sel - id else sel + id }
-        RobotMapBox(r, tv, sel, if (working) null else toggle)
         if (r.rooms.isNotEmpty() && !working) RoomsBox(r, tv, sel, toggle, { sel = emptyList() }) { ids -> askRooms(ids) }
         Spacer(Modifier.height(10.dp))
         val infoBox = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp)
@@ -164,6 +163,8 @@ private fun RobotBody(house: House, r: RobotStatus, at: java.time.LocalDateTime?
         if (tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { boxes.forEach { it(Modifier.weight(1f)) } }
         else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { boxes.forEach { it(Modifier.fillMaxWidth()) } }
         Text("Steuerung über die Eufy-Cloud (inoffiziell).", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
+        // the floor plan last, as large as the screen
+        RobotMapBox(r, tv, sel, if (working) null else toggle)
     }
 }
 

@@ -1,5 +1,10 @@
 package ch.rolfwalker.hauszentrale.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.onFocusChanged
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -64,6 +69,12 @@ private fun render(m: RobotMap, sel: List<Int>): MapImage? {
         if (m.px[i].toInt() != 0 || (m.rooms?.get(i)?.toInt() ?: 0) != 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
     }
     if (x1 < x0) return null
+    // with rooms: crop to the rooms (plus a margin for the walls), not to the scan rays outside the flat
+    m.rooms?.let { r ->
+        var rx0 = m.w; var rx1 = -1; var ry0 = m.h; var ry1 = -1
+        for (y in 0 until m.h) for (x in 0 until m.w) if (r[y * m.w + x].toInt() != 0) { if (x < rx0) rx0 = x; if (x > rx1) rx1 = x; if (y < ry0) ry0 = y; if (y > ry1) ry1 = y }
+        if (rx1 >= rx0) { x0 = maxOf(x0, rx0 - 6); x1 = minOf(x1, rx1 + 6); y0 = maxOf(y0, ry0 - 6); y1 = minOf(y1, ry1 + 6) }
+    }
     x0 = (x0 - 4).coerceAtLeast(0); y0 = (y0 - 4).coerceAtLeast(0); x1 = (x1 + 4).coerceAtMost(m.w - 1); y1 = (y1 + 4).coerceAtMost(m.h - 1)
     val cw = x1 - x0 + 1; val ch = y1 - y0 + 1
     val colors = IntArray(cw * ch); val ids = IntArray(cw * ch)
@@ -98,8 +109,14 @@ fun RobotMapBox(r: RobotStatus, tv: Boolean, sel: List<Int>, toggle: ((Int) -> U
     val img by produceState<MapImage?>(null, map, sel) { value = map?.let { withContext(Dispatchers.Default) { runCatching { render(it, sel) }.getOrNull() } } }
     val names = r.rooms.associate { it.id to it.name }
     val measurer = rememberTextMeasurer()
+    // full screen: the plan fills the visible height (on TV reachable with the arrow keys, which scroll it into view)
+    val screenH = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    val mapH = (if (tv) screenH - 160 else (screenH * 0.75f).toInt()).coerceAtLeast(300).dp
+    var focused by remember { mutableStateOf(false) }
     Column(
-        Modifier.padding(top = 10.dp).fillMaxWidth().background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp),
+        Modifier.padding(top = 10.dp).fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }.focusable(tv)
+            .background(Hz.glass, RoundedCornerShape(12.dp)).border(if (focused) 2.dp else 1.dp, if (focused) Hz.accent else Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -122,9 +139,9 @@ fun RobotMapBox(r: RobotStatus, tv: Boolean, sel: List<Int>, toggle: ((Int) -> U
             )
             return@Column
         }
-        Box(Modifier.fillMaxWidth().height(if (tv) 300.dp else 320.dp)) {
+        Box(Modifier.fillMaxWidth().height(mapH)) {
             Canvas(
-                Modifier.fillMaxWidth().height(if (tv) 300.dp else 320.dp).pointerInput(im, toggle) {
+                Modifier.fillMaxWidth().height(mapH).pointerInput(im, toggle) {
                     if (toggle == null) return@pointerInput
                     detectTapGestures { p ->
                         val k = minOf(size.width / im.cw.toFloat(), size.height / im.ch.toFloat())
@@ -147,7 +164,7 @@ fun RobotMapBox(r: RobotStatus, tv: Boolean, sel: List<Int>, toggle: ((Int) -> U
                 }
                 im.labels.forEach { (id, c) ->
                     val name = names[id] ?: return@forEach
-                    val t = measurer.measure(name, TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White))
+                    val t = measurer.measure(name, TextStyle(fontSize = if (tv) 13.sp else 11.sp, fontWeight = FontWeight.SemiBold, color = Color.White))
                     drawText(t, topLeft = Offset(ox + c.first * k - t.size.width / 2f, oy + c.second * k - t.size.height / 2f))
                 }
                 map.dock?.let { (x, y) ->
