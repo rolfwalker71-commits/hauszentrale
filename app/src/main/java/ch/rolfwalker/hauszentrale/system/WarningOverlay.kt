@@ -99,6 +99,13 @@ object WarningOverlay {
         place(ctx, 15_000) { build(ctx, label, now, title, detail, "Alle Geburtstage: Einstellungen → Geburtstage", Color.rgb(236, 110, 160), Color.rgb(250, 185, 210), 15_000) }
     }
 
+    /** Kitchen timer ran out: pink card, 30 seconds. */
+    fun timer(ctx: Context, label: String, totalSec: Int) {
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val title = "⏱ " + label.ifBlank { "Küchentimer" }
+        place(ctx, 30_000) { build(ctx, "TIMER ABGELAUFEN", now, title, "nach " + ch.rolfwalker.hauszentrale.home.KitchenTimer.format(totalSec), "Zurück schliesst die Karte", Color.rgb(236, 110, 160), Color.rgb(250, 185, 210), 30_000) }
+    }
+
     /** An aircraft worth a look: teal card, 10 seconds. */
     fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false) {
         if (!Settings.overlay) return
@@ -167,7 +174,7 @@ object WarningOverlay {
         ).apply {
             // announcements at the top centre, everything else at the top right
             if (top) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(ctx, 40) }
-            else { gravity = Gravity.TOP or Gravity.END; x = dp(ctx, 48); y = dp(ctx, 36) }
+            else { gravity = Gravity.TOP or Gravity.END; x = dp(ctx, 48); y = dp(ctx, if (StatusOverlay.occupiesTopRight) 62 else 36) }
         }
         runCatching { wm.addView(view, lp); current = view }
         main.postDelayed({ if (current === view) { runCatching { wm.removeView(view) }; current = null; next() } }, ms)

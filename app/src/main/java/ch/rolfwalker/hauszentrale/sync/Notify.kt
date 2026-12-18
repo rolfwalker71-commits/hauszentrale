@@ -183,6 +183,8 @@ object Notify {
         val t = (o["t"] as? JsonPrimitive)?.longOrNull ?: return
         if (kotlin.math.abs(System.currentTimeMillis() - t) > 120_000) return
         synchronized(seen) { if (seen.containsKey(s("n"))) return; seen[s("n")] = Unit }
+        if (s("kind") == "timer") { s("text").toIntOrNull()?.let { ch.rolfwalker.hauszentrale.home.KitchenTimer.start(ctx, it, s("title")) }; return }
+        if (s("kind") == "timer-stop") { ch.rolfwalker.hauszentrale.home.KitchenTimer.stop(ctx); return }
         if (s("kind") == "announce") { WarningOverlay.announce(ctx, s("text").ifBlank { s("title") }, dev.name); return }
         if (!Settings.notifyShow) return
         WarningOverlay.message(ctx, s("app").ifBlank { dev.name }, s("title"), s("text"), dev.name)

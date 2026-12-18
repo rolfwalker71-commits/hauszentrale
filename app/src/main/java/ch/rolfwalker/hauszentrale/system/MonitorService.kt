@@ -32,6 +32,7 @@ class MonitorService : Service() {
         ch.rolfwalker.hauszentrale.home.Travel.acquire()
         if (Device.isTv(this)) { ch.rolfwalker.hauszentrale.home.Hockey.acquire(); ch.rolfwalker.hauszentrale.home.Poschte.acquire() }
         if (Device.isTv(this)) ch.rolfwalker.hauszentrale.sync.Notify.listen(this)
+        if (Device.isTv(this)) StatusOverlay.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY

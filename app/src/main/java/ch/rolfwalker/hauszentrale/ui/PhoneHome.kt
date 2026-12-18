@@ -78,6 +78,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
             ch.rolfwalker.hauszentrale.home.Waste.upcoming(1).firstOrNull()?.let { p -> Focusable({ wasteOpen = true }, shape = RoundedCornerShape(50)) { WastePill(p) } }
             if (wasteOpen) WasteDialog { wasteOpen = false }
             AnnounceCard(Modifier.fillMaxWidth())
+            KitchenTimerCard(Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(if (wide) 100.dp else 54.dp) else AnalogClock(if (wide) 200.dp else 130.dp)
                 Focusable({ nav(Screen.Weather) }, Modifier.weight(1f)) { WeatherCard(house.weather, Modifier.fillMaxWidth()) }

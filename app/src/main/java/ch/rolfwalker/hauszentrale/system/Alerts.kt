@@ -24,6 +24,9 @@ object Alerts {
 
     /** Set by MainActivity: while the launcher is on screen it shows warnings itself. */
     @Volatile var launcherVisible = false
+        set(v) { field = v; StatusOverlay.refresh() }
+    @Volatile var screensaverVisible = false
+        set(v) { field = v; StatusOverlay.refresh() }
 
     fun init(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)

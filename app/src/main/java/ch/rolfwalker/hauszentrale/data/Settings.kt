@@ -82,6 +82,13 @@ object Settings {
         carddav2User = p.getString("carddav2User", "")!!
         birthdayNotes = p.getBoolean("birthdayNotes", true)
         birthdayEve = p.getBoolean("birthdayEve", false)
+        statusBar = p.getBoolean("statusBar", true)
+        statusClock = p.getBoolean("statusClock", true)
+        statusHockey = p.getBoolean("statusHockey", true)
+        statusWarn = p.getBoolean("statusWarn", true)
+        statusTimer = p.getBoolean("statusTimer", true)
+        statusCorner = p.getInt("statusCorner", 1)
+        statusDim = p.getInt("statusDim", 1)
     }
 
     var proxmoxUrl by pref("proxmoxUrl", "")
@@ -160,6 +167,14 @@ object Settings {
     /** Card on the day of a birthday, and one the evening before. */
     var birthdayNotes by prefB("birthdayNotes", true)
     var birthdayEve by prefB("birthdayEve", false)
+    /** TV: status bar over other apps (clock, live hockey, warning dot, kitchen timer); corner 0 = top right, 1 top left, 2 bottom right, 3 bottom left; dim 0 bright, 1 medium, 2 faint. */
+    var statusBar by prefB("statusBar", true)
+    var statusClock by prefB("statusClock", true)
+    var statusHockey by prefB("statusHockey", true)
+    var statusWarn by prefB("statusWarn", true)
+    var statusTimer by prefB("statusTimer", true)
+    var statusCorner by prefI("statusCorner", 1)
+    var statusDim by prefI("statusDim", 1)
 
     /** Public transport: stations for the departure boards (transport.opendata.ch names, e.g. «Altdorf UR»). */
     /** Stations are kept with ";" between them: names like "Altdorf UR, hl. Kreuz/Spital" contain commas. */

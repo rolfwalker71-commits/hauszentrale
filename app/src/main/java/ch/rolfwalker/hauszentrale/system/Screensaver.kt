@@ -62,12 +62,14 @@ class Screensaver : DreamService(), LifecycleOwner, SavedStateRegistryOwner {
         leaving = false
         super.onDreamingStarted()
         HouseMonitor.acquire(); Travel.acquireView()
+        Alerts.screensaverVisible = true
         registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
     }
 
     override fun onDreamingStopped() {
         registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         HouseMonitor.release(); Travel.releaseView()
+        Alerts.screensaverVisible = false
         super.onDreamingStopped()
     }
 

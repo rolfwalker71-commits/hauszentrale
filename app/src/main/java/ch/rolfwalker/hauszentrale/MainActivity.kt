@@ -37,7 +37,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (BuildConfig.DEBUG && intent?.getBooleanExtra("forceTv", false) == true) Device.forceTv = true
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("forceTv", false) == true) { Device.forceTv = true; ch.rolfwalker.hauszentrale.system.MonitorService.start(this) }
+        if (BuildConfig.DEBUG) intent?.getIntExtra("demoTimer", 0)?.takeIf { it > 0 }?.let { ch.rolfwalker.hauszentrale.home.KitchenTimer.start(this, it, "Pizza") }
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("demoBirthdays", false) == true) ch.rolfwalker.hauszentrale.home.Birthdays.demo()
         val tv = Device.isTv(this)
         if (intent?.getStringExtra("screen") == "alerts") stack.add(Screen.Alerts)

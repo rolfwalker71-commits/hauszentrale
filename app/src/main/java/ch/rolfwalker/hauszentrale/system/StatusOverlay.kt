@@ -1,0 +1,179 @@
+package ch.rolfwalker.hauszentrale.system
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.core.content.res.ResourcesCompat
+import ch.rolfwalker.hauszentrale.R
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.home.Hockey
+import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.home.KitchenTimer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import java.time.LocalTime
+
+/**
+ * A small bar that stays on screen over every app (TV only): clock, live hockey score, a red dot for homelab
+ * warnings and the kitchen timer. Everything but the clock only appears when it matters. Only over other apps:
+ * on the Hauszentrale itself and its screensaver it is hidden. It drifts a few pixels every
+ * two minutes so nothing burns into the screen.
+ */
+object StatusOverlay {
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var app: Context
+    private var view: LinearLayout? = null
+    private var corner = -1
+    private var started = false
+    private var lastSignature = ""
+
+    /** True while the bar sits at the top right, so the cards move a little lower. */
+    @Volatile var occupiesTopRight = false
+        private set
+
+    fun start(ctx: Context) {
+        if (started) return
+        started = true
+        app = ctx.applicationContext
+        KitchenTimer.init(app)
+        scope.launch { combine(HouseMonitor.state, Hockey.state, KitchenTimer.state) { _, _, _ -> }.collect { refresh() } }
+        tick()
+    }
+
+    /** Settings changed, own UI appeared or went away: draw again now. */
+    fun refresh() { if (started) main.post { render() } }
+
+    private val ticker = Runnable { tick() }
+    private fun tick() {
+        render()
+        main.removeCallbacks(ticker)
+        // every second while a timer runs, else on the next full minute (for the clock)
+        val timer = KitchenTimer.state.value != null || System.currentTimeMillis() - KitchenTimer.endedAt < 60_000
+        main.postDelayed(ticker, if (timer) 1000 else 60_000L - System.currentTimeMillis() % 60_000L + 50)
+    }
+
+    private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, app.resources.displayMetrics).toInt()
+
+    private fun render() {
+        if (!Device.isTv(app) || !Device.canDrawOverlays(app) || !Settings.statusBar) { remove(); return }
+        // only over other apps (Zattoo, YouTube …): the start page and the screensaver show all of it themselves
+        if (Alerts.launcherVisible || Alerts.screensaverVisible) { remove(); return }
+        val own = false
+        val items = mutableListOf<View>()
+        val sig = StringBuilder()
+
+        // warnings: a red dot with the number
+        val alerts = HouseMonitor.state.value.alerts.size
+        if (!own && Settings.statusWarn && alerts > 0) {
+            items += pill(Color.rgb(255, 90, 80)) {
+                addView(View(app).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(255, 90, 80)) } }, LinearLayout.LayoutParams(dp(9f), dp(9f)))
+                addView(text(" $alerts", 13f, Color.rgb(255, 190, 180), bold = true))
+            }
+            sig.append("w$alerts")
+        }
+
+        // live hockey: logos, score, period and clock
+        val g = Hockey.state.value.game
+        if (!own && Settings.statusHockey && g != null && g.live) {
+            items += pill(Color.rgb(242, 165, 65)) {
+                logo(g.home.team.logo)?.let { addView(it) }
+                addView(text(" ${g.home.team.abbr} ${g.score ?: "0:0"} ${g.away.team.abbr} ", 14f, Color.WHITE, bold = true))
+                logo(g.away.team.logo)?.let { addView(it) }
+                val when_ = if (g.status == "intermission") "Pause" else listOfNotNull(g.periodShort ?: g.period, g.clock).joinToString(" ")
+                if (when_.isNotBlank()) addView(text("  $when_", 11f, Color.rgb(205, 212, 222)))
+            }
+            sig.append("h${g.score}${g.clock}${g.status}${ch.rolfwalker.hauszentrale.net.Logos.version.value}")
+        }
+
+        // kitchen timer
+        val t = KitchenTimer.state.value
+        val justEnded = t == null && System.currentTimeMillis() - KitchenTimer.endedAt < 60_000
+        if (Settings.statusTimer && (t != null || justEnded)) {
+            val left = t?.leftSec() ?: 0
+            val c = if (t == null || left <= 10) Color.rgb(236, 110, 160) else Color.rgb(250, 185, 210)
+            items += pill(c) {
+                addView(text("⏱ ", 13f, Color.WHITE))
+                addView(text(KitchenTimer.format(left), 15f, if (t == null && (System.currentTimeMillis() / 1000) % 2 == 0L) Color.TRANSPARENT else Color.WHITE, bold = true))
+                (t?.label ?: "").takeIf { it.isNotBlank() }?.let { addView(text("  $it", 11f, Color.rgb(250, 205, 225))) }
+            }
+            sig.append("t$left")
+        }
+
+        // clock
+        if (!own && Settings.statusClock) {
+            val now = LocalTime.now()
+            items += pill(null) { addView(text("%02d:%02d".format(now.hour, now.minute), 15f, Color.WHITE, bold = true)) }
+            sig.append("c${now.hour}${now.minute}")
+        }
+
+        if (items.isEmpty()) { remove(); return }
+        val drift = ((System.currentTimeMillis() / 120_000) % 5).toInt()
+        val signature = sig.toString() + "|" + Settings.statusCorner + Settings.statusDim + drift
+        if (signature == lastSignature && view != null) return
+        lastSignature = signature
+
+        val wm = app.getSystemService(WindowManager::class.java)
+        val root = view ?: LinearLayout(app).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        root.removeAllViews()
+        items.forEachIndexed { i, v -> root.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(6f) }) }
+        root.alpha = when (Settings.statusDim) { 0 -> 1f; 2 -> 0.55f; else -> 0.8f }
+        val cn = Settings.statusCorner
+        val dx = dp(listOf(0f, 3f, 6f, 3f, 0f)[drift]); val dy = dp(listOf(0f, 2f, 4f, 6f, 2f)[drift])
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = (if (cn >= 2) Gravity.BOTTOM else Gravity.TOP) or (if (cn % 2 == 0) Gravity.END else Gravity.START)
+            x = dp(28f) + dx; y = dp(14f) + dy
+        }
+        if (view == null || corner != cn) {
+            view?.let { runCatching { wm.removeView(it) } }
+            runCatching { wm.addView(root, lp); view = root }
+            corner = cn
+        } else runCatching { wm.updateViewLayout(root, lp) }
+        occupiesTopRight = cn == 0
+    }
+
+    private fun remove() {
+        view?.let { v -> runCatching { app.getSystemService(WindowManager::class.java).removeView(v) } }
+        view = null; lastSignature = ""; occupiesTopRight = false
+    }
+
+    private fun pill(accent: Int?, content: LinearLayout.() -> Unit) = LinearLayout(app).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(10f), dp(4f), dp(11f), dp(4f))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(14f).toFloat(); setColor(Color.argb(205, 16, 20, 27))
+            setStroke(dp(1f), if (accent != null) Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)) else Color.argb(60, 255, 255, 255))
+        }
+        content()
+    }
+
+    private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(app).apply {
+        text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(color); includeFontPadding = false
+        typeface = ResourcesCompat.getFont(app, if (bold) R.font.barlow_bold else R.font.barlow_medium)
+        setShadowLayer(4f, 0f, 1f, Color.argb(160, 0, 0, 0))
+    }
+
+    private fun logo(url: String?): ImageView? {
+        val bmp = runCatching { ch.rolfwalker.hauszentrale.net.Logos.get(url)?.asAndroidBitmap() }.getOrNull() ?: return null
+        return ImageView(app).apply { setImageBitmap(bmp); layoutParams = LinearLayout.LayoutParams(dp(20f), dp(20f)) }
+    }
+}

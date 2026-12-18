@@ -95,7 +95,7 @@ object Transfer {
 
     private val boxFlags = listOf(
         "landscape", "flipClock", "stationClock", "overlay", "notifyShow", "sound", "vibration", "notifications", "homeOverride", "robotNotes", "presenceNotes", "wasteNotes",
-        "flightSpecial", "flightOverhead", "flightSky", "flightPrivate", "atcAuto", "hockeyGoals", "hockeyPenalties", "hockeyStatus", "birthdayNotes", "birthdayEve",
+        "flightSpecial", "flightOverhead", "flightSky", "flightPrivate", "atcAuto", "hockeyGoals", "hockeyPenalties", "hockeyStatus", "birthdayNotes", "birthdayEve", "statusBar", "statusClock", "statusHockey", "statusWarn", "statusTimer",
     )
 
     /** TV → TV: everything a box shows and how, so a new box is set up once from another. */
@@ -108,8 +108,9 @@ object Transfer {
             put("flightSpecial", Settings.flightSpecial); put("flightOverhead", Settings.flightOverhead); put("flightSky", Settings.flightSky); put("flightPrivate", Settings.flightPrivate)
             put("atcAuto", Settings.atcAuto); put("hockeyGoals", Settings.hockeyGoals); put("hockeyPenalties", Settings.hockeyPenalties); put("hockeyStatus", Settings.hockeyStatus)
             put("birthdayNotes", Settings.birthdayNotes); put("birthdayEve", Settings.birthdayEve)
+            put("statusBar", Settings.statusBar); put("statusClock", Settings.statusClock); put("statusHockey", Settings.statusHockey); put("statusWarn", Settings.statusWarn); put("statusTimer", Settings.statusTimer)
         })
-        put("storageWarnPercent", Settings.storageWarnPercent); put("warnOverlayLevel", Settings.warnOverlayLevel); put("gotthardAlertMin", Settings.gotthardAlertMin)
+        put("statusCorner", Settings.statusCorner); put("statusDim", Settings.statusDim); put("storageWarnPercent", Settings.storageWarnPercent); put("warnOverlayLevel", Settings.warnOverlayLevel); put("gotthardAlertMin", Settings.gotthardAlertMin)
         put("favorites", Settings.favorites.joinToString(",")); put("hiddenApps", Settings.hiddenApps.joinToString(","))
         put("phones", Notify.exportDevices())
     }
@@ -126,6 +127,9 @@ object Transfer {
         flag("flightSky")?.let { Settings.flightSky = it }; flag("flightPrivate")?.let { Settings.flightPrivate = it }
         flag("atcAuto")?.let { Settings.atcAuto = it }; flag("hockeyGoals")?.let { Settings.hockeyGoals = it }; flag("hockeyPenalties")?.let { Settings.hockeyPenalties = it }; flag("hockeyStatus")?.let { Settings.hockeyStatus = it }
         flag("birthdayNotes")?.let { Settings.birthdayNotes = it }; flag("birthdayEve")?.let { Settings.birthdayEve = it }
+        flag("statusBar")?.let { Settings.statusBar = it }; flag("statusClock")?.let { Settings.statusClock = it }; flag("statusHockey")?.let { Settings.statusHockey = it }
+        flag("statusWarn")?.let { Settings.statusWarn = it }; flag("statusTimer")?.let { Settings.statusTimer = it }
+        int("statusCorner")?.let { Settings.statusCorner = it }; int("statusDim")?.let { Settings.statusDim = it }
         int("storageWarnPercent")?.let { Settings.storageWarnPercent = it }; int("warnOverlayLevel")?.let { Settings.warnOverlayLevel = it }; int("gotthardAlertMin")?.let { Settings.gotthardAlertMin = it }
         str("favorites")?.takeIf { it.isNotBlank() }?.let { Settings.favorites = it.split(',').filter { s -> s.isNotBlank() } }
         str("hiddenApps")?.let { Settings.hiddenApps = it.split(',').filter { s -> s.isNotBlank() }.toSet() }

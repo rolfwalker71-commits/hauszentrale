@@ -210,6 +210,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             }
 
             if (tv) LauncherSettings()
+            if (tv) StatusBarSettings()
 
             UpdateSection(alwaysShow = true)
             Text("Hauszentrale ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Wetter: Open-Meteo", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.padding(bottom = 24.dp))
@@ -771,6 +772,32 @@ private fun BirthdaySettings(tv: Boolean) {
         if (tv) {
             Toggle("Am Geburtstag einblenden", "Karte oben rechts zwischen 08:00 und 21:00, einmal am Tag", Settings.birthdayNotes) { Settings.birthdayNotes = it }
             Toggle("Am Vorabend erinnern", "18:00 bis 22:30, wer morgen Geburtstag hat", Settings.birthdayEve) { Settings.birthdayEve = it }
+        }
+    }
+}
+
+@Composable
+private fun StatusBarSettings() {
+    val corners = listOf("oben rechts", "oben links", "unten rechts", "unten links")
+    val dims = listOf("hell", "mittel", "dezent")
+    var pick by remember { mutableStateOf<Int?>(null) }
+    fun upd() = ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh()
+    Group("Statusleiste über anderen Apps") {
+        Text("Klein in einer Ecke, nur wenn eine andere App läuft (Zattoo, YouTube …), nicht auf der Startseite und im Bildschirmschoner. Ausser der Uhr erscheint alles nur, wenn es gerade zählt.", fontSize = 10.5.sp, color = Hz.muted)
+        Toggle("Statusleiste anzeigen", null, Settings.statusBar) { Settings.statusBar = it; upd() }
+        if (Settings.statusBar) {
+            Toggle("Uhr", null, Settings.statusClock) { Settings.statusClock = it; upd() }
+            Toggle("Hockey live", "Spielstand mit Logos, Drittel und Spielzeit, nur während des Spiels", Settings.statusHockey) { Settings.statusHockey = it; upd() }
+            Toggle("Warnungspunkt", "Roter Punkt mit Anzahl, wenn Proxmox, Synology, Netz oder Roboter eine Warnung haben", Settings.statusWarn) { Settings.statusWarn = it; upd() }
+            Toggle("Küchentimer", "Läuft mit, wenn du am Handy einen Timer startest", Settings.statusTimer) { Settings.statusTimer = it; upd() }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Ecke: " + corners[Settings.statusCorner.coerceIn(0, 3)], { pick = 0 })
+                ActionButton("Helligkeit: " + dims[Settings.statusDim.coerceIn(0, 2)], { pick = 1 })
+            }
+        }
+        when (pick) {
+            0 -> Choice("Ecke", corners, onPick = { Settings.statusCorner = it; pick = null; upd() }, onDismiss = { pick = null })
+            1 -> Choice("Helligkeit", dims, onPick = { Settings.statusDim = it; pick = null; upd() }, onDismiss = { pick = null })
         }
     }
 }
