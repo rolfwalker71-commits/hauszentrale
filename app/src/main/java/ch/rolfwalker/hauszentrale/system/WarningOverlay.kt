@@ -127,6 +127,16 @@ object WarningOverlay {
         place(ctx, 20_000, width = 560, top = true) { build(ctx, "DURCHSAGE", now, text, "", "vom $from", Color.rgb(242, 165, 65), Color.rgb(255, 205, 140), 20_000, big = true) }
     }
 
+    /** A card is on screen right now (main thread). */
+    val showing get() = current != null
+
+    /** Takes the card away before its time, from the Back key (see [HomeButtonService]). */
+    fun dismiss(ctx: Context) {
+        val v = current ?: return
+        current = null
+        runCatching { ctx.getSystemService(WindowManager::class.java).removeView(v) }
+    }
+
     private fun place(ctx: Context, ms: Long, width: Int = 330, top: Boolean = false, make: () -> View) = main.post {
         val wm = ctx.getSystemService(WindowManager::class.java)
         current?.let { runCatching { wm.removeView(it) } }
