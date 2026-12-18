@@ -65,7 +65,7 @@ fun TvBirthdayCard(st: Birthdays.State, focused: Boolean, modifier: Modifier) {
     val next = remember(st, today) { Birthdays.upcoming(3, today) }
     Column(
         modifier.background(if (focused) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(14.dp))
-            .border(1.dp, if (next.firstOrNull()?.daysUntil(today) == 0) Pink.copy(alpha = 0.7f) else Hz.glassBorder, RoundedCornerShape(14.dp))
+            .border(if (next.firstOrNull()?.daysUntil(today) == 0) 2.dp else 1.dp, if (next.firstOrNull()?.daysUntil(today) == 0) Pink else Hz.glassBorder, RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -85,7 +85,7 @@ private fun BirthdayLine(b: Birthday, today: LocalDate, compact: Boolean) {
     val hot = n == 0
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
-            if (hot) "🎂 " + b.name else b.name, fontSize = if (compact) 12.sp else 14.sp,
+            if (hot) "🎂 " + b.name else b.name, fontSize = if (hot) (if (compact) 15.sp else 17.sp) else if (compact) 12.sp else 14.sp,
             fontWeight = if (hot) FontWeight.Bold else FontWeight.Medium, color = if (hot) Pink else Hz.text,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
         )
@@ -153,6 +153,48 @@ private fun BirthdayTile(b: Birthday, today: LocalDate, focused: Boolean) {
                 listOfNotNull(birthdayWhen(b, today).replaceFirstChar { it.uppercase() }, b.turns(today)?.let { "wird $it" }, if (n > 1) "in $n Tagen" else null).joinToString(" · "),
                 fontSize = 11.sp, color = accent, maxLines = 1,
             )
+        }
+    }
+}
+
+/**
+ * One quiet line under the clock on the TV start page: the birthdays of the next 14 days (at most three),
+ * today in pink with a cake. Nothing at all when no one is due. Only to read; the card in the bottom row opens the list.
+ */
+@Composable
+fun ClockBirthdays(st: Birthdays.State, modifier: Modifier = Modifier) {
+    val today = LocalDate.now()
+    val soon = remember(st, today) { Birthdays.upcoming(4, today).filter { it.daysUntil(today) <= 14 } }
+    if (soon.isEmpty()) return
+    val now = soon.filter { it.daysUntil(today) == 0 }
+    val later = soon.filter { it.daysUntil(today) > 0 }.take(if (now.isEmpty()) 3 else 2)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        // today: bigger, framed in pink, with a cake
+        if (now.isNotEmpty()) Row(
+            Modifier.background(Pink.copy(alpha = 0.16f), RoundedCornerShape(50)).border(2.dp, Pink, RoundedCornerShape(50))
+                .padding(start = 10.dp, end = 14.dp, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("🎂", fontSize = 20.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(now.joinToString(" & ") { it.name }, fontFamily = Grotesk, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                "  " + (now.singleOrNull()?.turns(today)?.let { "wird $it · " } ?: "") + "heute",
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFAB9D2), maxLines = 1,
+            )
+        }
+        if (later.isNotEmpty()) Row(
+            Modifier.background(Color(0x26000000), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            later.forEach { b ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Icon(Icons.Outlined.Cake, null, tint = Color(0xFFFAB9D2), modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(b.name + (b.turns(today)?.let { " $it" } ?: ""), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1)
+                    Text(" · " + birthdayWhen(b, today), fontSize = 11.sp, color = Hz.text.copy(alpha = 0.65f), maxLines = 1)
+                }
+            }
         }
     }
 }

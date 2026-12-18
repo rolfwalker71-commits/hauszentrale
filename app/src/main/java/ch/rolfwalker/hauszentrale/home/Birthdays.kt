@@ -58,6 +58,7 @@ object Birthdays {
 
     /** Called with the weather (every 15 minutes): loads once a day, notes on the day (and the evening before). */
     suspend fun tick(ctx: Context) {
+        if (demoOn) return
         val prefs = ctx.getSharedPreferences("birthdays", Context.MODE_PRIVATE)
         if (!configured()) { _state.value = State(); return }
         if (!loaded) {
@@ -96,6 +97,15 @@ object Birthdays {
 
     /** Test of one account for the settings: number of contacts with a birthday, or an exception. */
     suspend fun test(url: String, user: String, pass: String): Int = withContext(Dispatchers.IO) { load(url, user, pass).size }
+
+    /** Debug builds only: sample data for screenshots (am start … --ez demoBirthdays true). */
+    @Volatile private var demoOn = false
+    fun demo() {
+        demoOn = true
+        val t = LocalDate.now()
+        fun at(n: Long, name: String, y: Int?) = t.plusDays(n).let { Birthday(name, it.monthValue, it.dayOfMonth, y) }
+        _state.value = State(true, listOf(at(0, "Anna Muster", 1986), at(3, "Hans Beispiel", null), at(9, "Lea Probe", 2016), at(40, "Max Test", 1950)), null, System.currentTimeMillis())
+    }
 
     /** After settings came in from another device: load again at the next tick. */
     fun reload() { loaded = false; forceReload = true }

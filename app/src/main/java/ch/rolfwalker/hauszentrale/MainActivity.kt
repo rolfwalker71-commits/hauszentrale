@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (BuildConfig.DEBUG && intent?.getBooleanExtra("forceTv", false) == true) Device.forceTv = true
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("demoBirthdays", false) == true) ch.rolfwalker.hauszentrale.home.Birthdays.demo()
         val tv = Device.isTv(this)
         if (intent?.getStringExtra("screen") == "alerts") stack.add(Screen.Alerts)
         lifecycleScope.launch { AppRepo.load(this@MainActivity) }

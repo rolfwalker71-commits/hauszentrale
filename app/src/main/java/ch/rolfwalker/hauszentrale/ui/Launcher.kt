@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ch.rolfwalker.hauszentrale.apps.AppRepo
 import ch.rolfwalker.hauszentrale.apps.TvApp
+import ch.rolfwalker.hauszentrale.home.Birthdays
 import ch.rolfwalker.hauszentrale.home.House
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
@@ -69,6 +70,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
     val ctx = LocalContext.current
     var selectedPkg by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = favorites.firstOrNull { it.packageName == selectedPkg } ?: favorites.firstOrNull()
+    val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
     val glow by animateColorAsState(selected?.let { Color(it.color) } ?: Hz.blue, tween(900), label = "glow")
     var menuFor by remember { mutableStateOf<TvApp?>(null) }
     val firstTile = remember { FocusRequester() }
@@ -150,6 +152,8 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
             Box(Modifier.align(Alignment.Center)) {
                 if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(112.dp) else AnalogClock(168.dp)
             }
+            // birthdays of the next two weeks right under the clock (just to read; the card below opens the list)
+            if (bdays.configured) ClockBirthdays(bdays, Modifier.align(Alignment.BottomCenter))
             }
 
             // favourite apps
@@ -184,7 +188,6 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
             // Unterwegs, Hockey and Einkauf first; the Homelab cards follow and are reached by scrolling right
             val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
             val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
-            val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
             val showTravel = ch.rolfwalker.hauszentrale.data.Settings.travelStations.isNotEmpty() || travel.trafficConfigured
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(150.dp)) {
                 // room around the cards inside the scroll area, so zoom and focus ring of the outer cards are not clipped
@@ -192,10 +195,11 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 val cardW = (maxWidth - edge * 2 - 14.dp * 3) / 4
                 Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     val m = Modifier.width(cardW).fillMaxHeight()
+                    if (bdays.configured && Birthdays.upcoming(1).firstOrNull()?.let { it.daysUntil() <= 7 } == true)
+                        Focusable({ nav(Screen.Birthdays) }, m) { f -> TvBirthdayCard(bdays, f, Modifier.fillMaxSize()) }
                     if (showTravel) Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) }
                     if (hockey.configured) Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) }
                     if (shop.configured) Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) }
-                    if (bdays.configured) Focusable({ nav(Screen.Birthdays) }, m) { f -> TvBirthdayCard(bdays, f, Modifier.fillMaxSize()) }
                     Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f ->
                         RobotCard(house, f, Modifier.fillMaxSize())
                     }
