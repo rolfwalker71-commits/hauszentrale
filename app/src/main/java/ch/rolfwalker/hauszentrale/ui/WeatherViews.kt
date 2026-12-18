@@ -2,6 +2,8 @@ package ch.rolfwalker.hauszentrale.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.res.painterResource
 import ch.rolfwalker.hauszentrale.R
@@ -60,26 +62,34 @@ fun skyTint(s: Sky): Color = when (s) {
     else -> Color(0xFFDDE3EA)
 }
 
-/** Date, now, details and the next days. */
+/** Date, now, details and the next days. [compact] (TV start page): the same data, less height. */
 @Composable
 fun WeatherCard(w: Weather?, modifier: Modifier = Modifier, compact: Boolean = false) {
-    GlassCard(modifier) {
+    val frame: @Composable (@Composable ColumnScope.() -> Unit) -> Unit = { body ->
+        if (compact) Column(
+            modifier.background(Hz.glass, RoundedCornerShape(14.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp), content = body,
+        ) else GlassCard(modifier, content = body)
+    }
+    frame {
+        // date left; place (bold) and, in Uri, the coat of arms at the far right
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(Fmt.date(LocalDate.now()), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.text.copy(alpha = 0.85f), modifier = Modifier.weight(1f), maxLines = 1)
+            Text(Fmt.date(LocalDate.now()), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Hz.text.copy(alpha = 0.85f), modifier = Modifier.weight(1f), maxLines = 1)
+            Text(Settings.weatherName, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Hz.text, maxLines = 1)
             if (inUri(Settings.weatherLat, Settings.weatherLon)) {
-                Image(painterResource(R.drawable.wappen_uri), "Wappen Kanton Uri", Modifier.height(20.dp))
-                Spacer(Modifier.width(5.dp))
+                Spacer(Modifier.width(6.dp))
+                Image(painterResource(R.drawable.wappen_uri), "Wappen Kanton Uri", Modifier.height(if (compact) 17.dp else 20.dp))
             }
-            Text(Settings.weatherName, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1)
         }
         if (w == null) {
             Text("Wetter wird geladen …", fontSize = 11.sp, color = Hz.muted)
-            return@GlassCard
+            return@frame
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(skyIcon(w.sky), null, tint = skyTint(w.sky), modifier = Modifier.size(30.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(Fmt.deg(w.temp), fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = Hz.text)
+            Icon(skyIcon(w.sky), null, tint = skyTint(w.sky), modifier = Modifier.size(if (compact) 24.dp else 30.dp))
+            Spacer(Modifier.width(7.dp))
+            Text(Fmt.deg(w.temp), fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = if (compact) 27.sp else 34.sp, lineHeight = if (compact) 28.sp else 36.sp, color = Hz.text)
             Spacer(Modifier.width(9.dp))
             Column {
                 Text(w.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1)
@@ -90,7 +100,7 @@ fun WeatherCard(w: Weather?, modifier: Modifier = Modifier, compact: Boolean = f
                 )
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 3.dp)) {
             Row {
                 Detail("Wind ${Math.round(w.wind)} km/h ${w.windDir}", Modifier.weight(1f))
                 Detail("Niederschlag ${w.rainChance ?: 0} %", Modifier.weight(1f))
@@ -102,10 +112,25 @@ fun WeatherCard(w: Weather?, modifier: Modifier = Modifier, compact: Boolean = f
                 Detail("Sonne ${Fmt.time(w.sunrise)} – ${Fmt.time(w.sunset)}", Modifier.weight(1f))
             }
         }
-        val days = w.days.drop(1).take(if (compact) 4 else 4)
+        val days = w.days.drop(1).take(4)
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             days.forEach { d ->
-                Column(
+                if (compact) Column(
+                    // day and icon side by side: half the height of the tall tiles
+                    Modifier.weight(1f).background(Color(0x0FFFFFFF), RoundedCornerShape(7.dp)).padding(vertical = 3.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(Fmt.dayShort(d.date), fontSize = 8.5.sp, color = Hz.muted)
+                        Spacer(Modifier.width(3.dp))
+                        Icon(skyIcon(d.sky), null, tint = skyTint(d.sky), modifier = Modifier.size(13.dp))
+                    }
+                    Row {
+                        Text(Fmt.deg(d.max), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+                        Spacer(Modifier.width(3.dp))
+                        Text(Fmt.deg(d.min), fontSize = 9.sp, color = Hz.muted)
+                    }
+                } else Column(
                     Modifier.weight(1f).background(Color(0x0FFFFFFF), RoundedCornerShape(7.dp)).padding(vertical = 5.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
