@@ -1,8 +1,5 @@
 package ch.rolfwalker.hauszentrale.ui
 
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.runtime.collectAsState
-import ch.rolfwalker.hauszentrale.home.RobotMaps
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -67,21 +64,6 @@ fun RobotCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
                 Text("OK drücken, um das Eufy-Konto einzutragen.", fontSize = 10.sp, color = Hz.muted)
             }
             r == null -> Text(p.error ?: "Wird geladen …", fontSize = 11.sp, color = Hz.warnText, maxLines = 3)
-            r != null && RobotMaps.state.collectAsState().value.map != null -> Row(Modifier.height(86.dp), verticalAlignment = Alignment.CenterVertically) {
-                // with a floor plan: state and battery as text, the plan beside it
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Dot(stateColor(r), 7.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(r.state.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 2, lineHeight = 15.sp)
-                    }
-                    r.battery?.let { Text("Akku $it %", fontSize = 10.5.sp, color = batteryColor(it)) }
-                    val line = house.robotBusy ?: robotLine(r).takeIf { it != r.state.label }
-                    line?.let { Text(it, fontSize = 10.sp, color = if (r.errors.isNotEmpty()) Hz.warnText else Hz.muted, maxLines = 2) }
-                    if (p.error != null) Text("Stand ${p.at?.let { Fmt.time(it) } ?: "–"}", fontSize = 10.sp, color = Hz.faint)
-                }
-                RobotMapMini(Modifier.padding(start = 6.dp).weight(1.25f).fillMaxHeight())
-            }
             else -> Row(verticalAlignment = Alignment.CenterVertically) {
                 r.battery?.let { Ring(it.toDouble(), batteryColor(it), "$it", size = 44.dp, stroke = 4.dp, labelSize = 12) }
                 Spacer(Modifier.width(10.dp))
