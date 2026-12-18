@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -35,14 +38,25 @@ object Waste {
 
     data class Area(val id: Int, val name: String, val place: String)
 
-    /** All collection areas, for the settings ("Altdorf", "Nördlich Seedorfbrücke", other places). */
+    /**
+     * All collection areas, for the settings ("Altdorf", "Nördlich Seedorfbrücke", other places). The calendar
+     * lists the municipalities, and for each its areas (the old single list call answers with nothing since 12.2026).
+     */
     suspend fun areas(): List<Area> = withContext(Dispatchers.IO) {
-        val body = client.newCall(Request.Builder().url("$BASE/kunden_WANN_auswahl_form.php?fuerGem=1").build()).execute().use { it.body.string() }
-        (json.parseToJsonElement(body) as JsonArray).mapNotNull { e ->
-            val o = e.jsonObject
-            fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
-            val id = s("SAGEid")?.toIntOrNull() ?: return@mapNotNull null
-            Area(id, s("SAGEname") ?: return@mapNotNull null, s("GEMname") ?: "")
+        val y = LocalDate.now().year
+        fun get(q: String) = client.newCall(Request.Builder().url("$BASE/kunden_WANN_auswahl_form.php?$q").build()).execute().use { it.body.string() }
+        fun JsonElement.s(k: String) = ((this as? kotlinx.serialization.json.JsonObject)?.get(k) as? JsonPrimitive)?.contentOrNull
+        val places = (json.parseToJsonElement(get("optGem=GEM&Jahr=$y")) as JsonArray).mapNotNull { e -> (e.s("GEMid")?.toIntOrNull() ?: return@mapNotNull null) to (e.s("GEMname") ?: return@mapNotNull null) }
+        kotlinx.coroutines.coroutineScope {
+            places.map { (id, place) ->
+                async {
+                    runCatching {
+                        (json.parseToJsonElement(get("optGem=$id&fuerSage=1&Jahr=$y")) as JsonArray).mapNotNull { e ->
+                            Area(e.s("SAGEid")?.toIntOrNull() ?: return@mapNotNull null, e.s("SAGEname")?.trim() ?: return@mapNotNull null, place)
+                        }
+                    }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
         }.distinctBy { it.id }.sortedWith(compareBy({ it.place }, { it.name }))
     }
 

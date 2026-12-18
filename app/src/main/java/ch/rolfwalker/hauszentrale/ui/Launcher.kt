@@ -149,7 +149,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
             }
             // the clock in the middle of the screen
             Box(Modifier.align(Alignment.Center)) {
-                if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(112.dp) else AnalogClock(168.dp)
+                if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(100.dp) else AnalogClock(160.dp)
             }
             // birthdays right under the clock (just to read; the full list is on the phone and in the settings)
             if (bdays.configured) ClockBirthdays(bdays, Modifier.align(Alignment.BottomCenter))
