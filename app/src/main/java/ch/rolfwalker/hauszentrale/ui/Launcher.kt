@@ -59,7 +59,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import ch.rolfwalker.hauszentrale.apps.AppRepo
 import ch.rolfwalker.hauszentrale.apps.TvApp
-import ch.rolfwalker.hauszentrale.home.Birthdays
 import ch.rolfwalker.hauszentrale.home.House
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
@@ -152,7 +151,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
             Box(Modifier.align(Alignment.Center)) {
                 if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(112.dp) else AnalogClock(168.dp)
             }
-            // birthdays of the next two weeks right under the clock (just to read; the card below opens the list)
+            // birthdays right under the clock (just to read; the full list is on the phone and in the settings)
             if (bdays.configured) ClockBirthdays(bdays, Modifier.align(Alignment.BottomCenter))
             }
 
@@ -195,8 +194,6 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 val cardW = (maxWidth - edge * 2 - 14.dp * 3) / 4
                 Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     val m = Modifier.width(cardW).fillMaxHeight()
-                    if (bdays.configured && Birthdays.upcoming(1).firstOrNull()?.let { it.daysUntil() <= 7 } == true)
-                        Focusable({ nav(Screen.Birthdays) }, m) { f -> TvBirthdayCard(bdays, f, Modifier.fillMaxSize()) }
                     if (showTravel) Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) }
                     if (hockey.configured) Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) }
                     if (shop.configured) Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) }

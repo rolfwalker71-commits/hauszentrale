@@ -754,6 +754,20 @@ private fun BirthdaySettings(tv: Boolean) {
             }
             TestResult(test) {}
         }
+        val bst by B.state.collectAsStateWithLifecycle()
+        if (bst.list.isNotEmpty()) {
+            var showList by remember { mutableStateOf(false) }
+            ActionButton(if (showList) "Liste ausblenden" else "Alle ${bst.list.size} Geburtstage zeigen", { showList = !showList })
+            if (showList) {
+                val today = java.time.LocalDate.now()
+                B.upcoming(500, today).forEach { b ->
+                    Text(
+                        b.name + (b.turns(today)?.let { " · wird $it" } ?: "") + " · " + birthdayWhen(b, today) + (b.daysUntil(today).takeIf { it > 1 }?.let { " (in $it Tagen)" } ?: ""),
+                        fontSize = 12.sp, color = if (b.daysUntil(today) == 0) Pink else Hz.text,
+                    )
+                }
+            }
+        }
         if (tv) {
             Toggle("Am Geburtstag einblenden", "Karte oben rechts zwischen 08:00 und 21:00, einmal am Tag", Settings.birthdayNotes) { Settings.birthdayNotes = it }
             Toggle("Am Vorabend erinnern", "18:00 bis 22:30, wer morgen Geburtstag hat", Settings.birthdayEve) { Settings.birthdayEve = it }

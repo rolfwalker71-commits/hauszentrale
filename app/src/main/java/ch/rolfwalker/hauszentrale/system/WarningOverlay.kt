@@ -96,7 +96,7 @@ object WarningOverlay {
         val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         val title = "🎂 " + names.first()
         val detail = names.drop(1).joinToString("\n").ifBlank { "Aus deinem Adressbuch" }
-        place(ctx, 15_000) { build(ctx, label, now, title, detail, "Alle Geburtstage: Home-Taste → Geburtstage", Color.rgb(236, 110, 160), Color.rgb(250, 185, 210), 15_000) }
+        place(ctx, 15_000) { build(ctx, label, now, title, detail, "Alle Geburtstage: Einstellungen → Geburtstage", Color.rgb(236, 110, 160), Color.rgb(250, 185, 210), 15_000) }
     }
 
     /** An aircraft worth a look: teal card, 10 seconds. */
