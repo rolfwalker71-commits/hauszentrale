@@ -241,7 +241,9 @@ object Travel {
             }
             val all = parse(r.body.byteStream())
             val watch = Settings.trafficWatch.ifEmpty { Settings.DEFAULT_TRAFFIC_WATCH.split(',') }
-            all.size to all.filter { m -> !m.text.startsWith("Aufgehoben") && watch.any { m.text.contains(it, ignoreCase = true) } }.distinctBy { it.text }
+            // whole words only: «Uri» must not match «Saint-Maurice», «Susten» not the village in the Valais
+            val words = watch.map { it.trim() }.filter { it.isNotEmpty() }.map { Regex("(?<!\\p{L})" + Regex.escape(it) + (if (it.length <= 4) "(?!\\p{L})" else ""), RegexOption.IGNORE_CASE) }
+            all.size to all.filter { m -> !m.text.startsWith("Aufgehoben") && !m.text.contains("Ortschaft Susten") && words.any { it.containsMatchIn(m.text) } }.distinctBy { it.text }
         }
     }
 
@@ -278,6 +280,7 @@ object Travel {
     }
 
     private fun message(id: String, type: String, t: String, closedTag: Boolean): TrafficMsg {
+        @Suppress("NAME_SHADOWING") val t = t.removePrefix("Freigegeben:").trim()
         val road = Regex("\\b(A\\d{1,2}|H\\d{1,2})\\b").find(t)?.value
         val km = Regex("(\\d+(?:[.,]\\d+)?)\\s*km\\s*(?:Stau|stockend|Kolonne)", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
             ?: Regex("(?:Stau|Kolonne)[^.]{0,40}?(\\d+(?:[.,]\\d+)?)\\s*km", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)

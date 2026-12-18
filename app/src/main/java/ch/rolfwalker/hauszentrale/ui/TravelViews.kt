@@ -22,10 +22,12 @@ import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -123,7 +125,7 @@ fun TravelScreen(tv: Boolean, onBack: () -> Unit) {
     Page("Unterwegs", onBack, tv) {
         if (tv) Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1.15f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                st.boards.ifEmpty { listOf(Board(Settings.travelStations.firstOrNull() ?: "Keine Haltestelle", emptyList())) }.forEach { BoardBox(it, now, tv, box.fillMaxWidth(), rows = if (st.boards.size > 1) 6 else 12) }
+                st.boards.ifEmpty { listOf(Board(Settings.travelStations.firstOrNull() ?: "Keine Haltestelle", emptyList())) }.forEach { Focusable({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1f) { _ -> BoardBox(it, now, tv, box.fillMaxWidth(), rows = if (st.boards.size > 1) 6 else 12) } }
             }
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 TrafficBox(st, box.fillMaxWidth())
@@ -197,7 +199,8 @@ private fun TrafficBox(st: TravelState, modifier: Modifier) {
                 }
                 val others = st.traffic.filter { it != g }
                 if (others.isEmpty()) Text("Keine weiteren Meldungen für deine Strecken.", fontSize = 11.sp, color = Hz.muted)
-                others.sortedByDescending { it.closed }.take(8).forEach { TrafficRow(it) }
+                if (others.size > 3) Text("${others.size} Meldungen · mit den Pfeiltasten durchgehen, die gewählte wird ganz angezeigt", fontSize = 10.5.sp, color = Hz.muted)
+                others.sortedByDescending { it.closed }.take(80).forEach { TrafficRow(it) }
                 if (g != null) TrafficRow(g)
             }
         }
@@ -206,10 +209,14 @@ private fun TrafficBox(st: TravelState, modifier: Modifier) {
 
 @Composable
 private fun TrafficRow(m: TrafficMsg) {
-    Row(verticalAlignment = Alignment.Top) {
-        Dot(if (m.closed) Hz.warn else Hz.accent, 7.dp)
-        Spacer(Modifier.width(7.dp))
-        Text(m.text, fontSize = 11.sp, color = Hz.text.copy(alpha = 0.9f), maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
+    // focusable, so the remote can walk through a long list (the column scrolls along); the chosen one opens fully
+    var open by remember { mutableStateOf(false) }
+    Focusable({ open = !open }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), focusScale = 1f) { f ->
+        Row(Modifier.fillMaxWidth().background(if (f) Color(0x1FFFFFFF) else Color.Transparent).padding(horizontal = 5.dp, vertical = 3.dp), verticalAlignment = Alignment.Top) {
+            Box(Modifier.padding(top = 4.dp)) { Dot(if (m.closed) Hz.warn else Hz.accent, 7.dp) }
+            Spacer(Modifier.width(7.dp))
+            Text(m.text, fontSize = 11.sp, color = Hz.text.copy(alpha = 0.9f), maxLines = if (f || open) 20 else 2, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
+        }
     }
 }
 
@@ -233,7 +240,7 @@ fun WarningsBox(st: TravelState, modifier: Modifier) {
 }
 
 @Composable
-private fun WarningRow(w: WeatherWarning) {
+private fun WarningRow(w: WeatherWarning) = Focusable({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), focusScale = 1f) { _ ->
     Column(
         Modifier.fillMaxWidth().background(warnColor(w.level).copy(alpha = 0.10f), RoundedCornerShape(8.dp)).border(1.dp, warnColor(w.level).copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp),
