@@ -164,3 +164,31 @@ fun RobotMapBox(r: RobotStatus, tv: Boolean, sel: List<Int>, toggle: ((Int) -> U
         }
     }
 }
+
+/** Small floor plan for the start page: rooms, dock, the robot and its trail; nothing when no map is saved yet. */
+@Composable
+fun RobotMapMini(modifier: Modifier = Modifier) {
+    val st by RobotMaps.state.collectAsState()
+    val map = st.map ?: return
+    val img by produceState<MapImage?>(null, map) { value = withContext(Dispatchers.Default) { runCatching { render(map, emptyList()) }.getOrNull() } }
+    val im = img ?: return
+    Canvas(modifier) {
+        val k = minOf(size.width / im.cw, size.height / im.ch)
+        val ox = (size.width - im.cw * k) / 2; val oy = (size.height - im.ch * k) / 2
+        drawImage(im.bmp, IntOffset.Zero, IntSize(im.cw, im.ch), IntOffset(ox.toInt(), oy.toInt()), IntSize((im.cw * k).toInt(), (im.ch * k).toInt()), filterQuality = FilterQuality.Low)
+        fun toScreen(xcm: Int, ycm: Int): Offset {
+            val gx = (xcm - map.originX).toFloat() / map.res; val gy = (ycm - map.originY).toFloat() / map.res
+            return Offset(ox + (gx - im.x0 + 0.5f) * k, oy + (im.y1 - gy + 0.5f) * k)
+        }
+        if (st.live && st.trail.size > 1) {
+            val path = Path(); st.trail.forEachIndexed { i, (x, y) -> val o = toScreen(x, y); if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y) }
+            drawPath(path, Color(0x80FFFFFF), style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        map.dock?.let { (x, y) -> val o = toScreen(x, y); val s = 4.dp.toPx(); drawRect(Color(0xFF47C68A), Offset(o.x - s / 2, o.y - s / 2), Size(s, s)) }
+        st.pose?.let { (x, y, _) ->
+            val o = toScreen(x, y)
+            drawCircle(Color.White, 3.5.dp.toPx(), o)
+            drawCircle(Color(0xFFE08A3C), 3.5.dp.toPx(), o, style = Stroke(1.5.dp.toPx()))
+        }
+    }
+}
