@@ -861,7 +861,36 @@ private fun AgendaSettings(tv: Boolean) {
                 })
             }
         }
-        if (shift.isNotBlank()) {
+        Text("Schichtplan aus Schichtklar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+        Text("Mit den Clay-Bildern, Codes und Farben der Schichtarten. In Schichtklar unter Widgets «Skript kopieren» drücken und hier einfügen (oder nur den Link bzw. Token). Er geht mit «Übertragen» an die Boxen.", fontSize = 10.5.sp, color = Hz.muted)
+        var sk by remember { mutableStateOf(ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR)) }
+        var skInput by remember { mutableStateOf("") }
+        var skTest by remember { mutableStateOf<Test?>(null) }
+        if (!sk) {
+            Field("Skript, Link oder Token", skInput, { skInput = it }, secret = true, placeholder = "aus Schichtklar → Widgets")
+            ActionButton("Schichtklar verbinden", {
+                val link = A.schichtklarLink(skInput)
+                if (link == null) skTest = Test.Fail("Darin ist kein Schichtklar-Link zu finden.")
+                else scope.launch {
+                    skTest = Test.Running
+                    runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { A.schichtklarEvents(link) } }
+                        .onSuccess { l ->
+                            ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, link)
+                            sk = true; skInput = ""
+                            if (shiftName.isBlank()) shiftName = "Valentyna"
+                            save()
+                            skTest = Test.Ok("Verbunden: ${l.size} Schichten, ${l.count { it.image != null }} mit Bild.")
+                        }
+                        .onFailure { skTest = Test.Fail(it.message ?: "Fehler") }
+                }
+            }, primary = true)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("✓ Verbunden", fontSize = 13.sp, color = Hz.okText)
+            ActionButton("Neu laden", { A.reload(); scope.launch { skTest = A.refresh(ctx)?.let { Test.Fail(it) } ?: Test.Ok("${A.state.value.shifts.size} Schichten geladen.") } })
+            ActionButton("Trennen", { ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, ""); sk = false; save() })
+        }
+        TestResult(skTest) {}
+        if (shift.isNotBlank() || sk) {
             Field("Name beim Schichtplan", shiftName, { shiftName = it.take(30) }, placeholder = "Valentyna")
             ActionButton("Name speichern", { save() })
             val titles = st.shifts.map { it.title.trim() }.distinct().sorted()

@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 data class CalInfo(val href: String, val name: String, val color: Long?)
 
 /** One appointment (recurring ones already expanded by the server). */
-data class CalEvent(val cal: String, val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean, val location: String?, val color: Long?, val image: String? = null) {
+data class CalEvent(val cal: String, val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean, val location: String?, val color: Long?, val image: String? = null, val code: String? = null) {
     /** Days it touches (an all-day event ends at midnight of the next day). */
     fun covers(d: LocalDate): Boolean {
         val last = if (allDay || end.toLocalTime() == LocalTime.MIDNIGHT) end.toLocalDate().minusDays(1) else end.toLocalDate()
@@ -50,8 +50,8 @@ object Agenda {
         val configured: Boolean = false, val calendars: List<CalInfo> = emptyList(), val events: List<CalEvent> = emptyList(),
         val error: String? = null, val updatedAt: Long = 0,
     ) {
-        val shifts get() = events.filter { it.cal == Settings.calShift }
-        val appointments get() = events.filter { it.cal != Settings.calShift && it.cal in Settings.calShow }
+        val shifts get() = shiftCal().let { c -> events.filter { it.cal == c } }
+        val appointments get() = shiftCal().let { c -> events.filter { it.cal != c && it.cal != SK && it.cal in Settings.calShow } }
     }
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
@@ -60,8 +60,13 @@ object Agenda {
 
     fun account() = Settings.calAccount.coerceIn(0, Birthdays.ACCOUNTS - 1)
     fun loginReady() = Settings.calUrl.startsWith("https://") && Birthdays.user(account()).isNotBlank() && Secrets.has(Birthdays.secretId(account()))
-    fun configured() = demoOn || loginReady() && (Settings.calShow.isNotEmpty() || Settings.calShift.isNotBlank())
-    fun hasShifts() = Settings.calShift.isNotBlank()
+    fun configured() = demoOn || schichtklar() || loginReady() && (Settings.calShow.isNotEmpty() || Settings.calShift.isNotBlank())
+    fun hasShifts() = schichtklar() || Settings.calShift.isNotBlank()
+
+    /** Shifts straight from Schichtklar (widget link with token): pictures, codes and colours of the shift types. */
+    const val SK = "schichtklar"
+    fun schichtklar() = !demoOn && Secrets.has(Secrets.SCHICHTKLAR)
+    fun shiftCal() = if (schichtklar()) SK else Settings.calShift
     fun shiftName() = Settings.calShiftName.ifBlank { "Schichten" }
 
     /** Every 15 minutes with the weather: reads again after 30 minutes (or at once after a change). */
@@ -97,12 +102,15 @@ object Agenda {
     /** Reads the chosen calendars now; returns an error text or null. */
     suspend fun refresh(ctx: Context): String? = withContext(Dispatchers.IO) {
         if (demoOn || !configured()) return@withContext null
-        val wanted = (Settings.calShow + Settings.calShift).filter { it.isNotBlank() }.distinct()
+        val wanted = if (!loginReady()) emptyList() else (Settings.calShow + (if (schichtklar()) "" else Settings.calShift)).filter { it.isNotBlank() }.distinct()
         val cals = _state.value.calendars
         val all = mutableListOf<CalEvent>(); val errors = mutableListOf<String>(); var ok = false
         val today = LocalDate.now()
+        if (schichtklar()) runCatching { schichtklarEvents(Secrets.get(Secrets.SCHICHTKLAR) ?: "") }
+            .onSuccess { all += it; ok = true }.onFailure { errors += "Schichtklar: " + (it.message ?: "Fehler") }
+        val from = minOf(today.minusDays(1), today.withDayOfMonth(1).minusDays(7)); val to = today.plusDays(45)
         for (href in wanted) {
-            runCatching { events(href, today.minusDays(1), today.plusDays(22), cals.firstOrNull { it.href == href }?.color) }
+            runCatching { events(href, from, to, cals.firstOrNull { it.href == href }?.color) }
                 .onSuccess { all += it; ok = true }
                 .onFailure { errors += (cals.firstOrNull { c -> c.href == href }?.name ?: "Kalender") + ": " + (it.message ?: "Fehler") }
         }
@@ -127,7 +135,7 @@ object Agenda {
     // --- view helpers ---
 
     /** Shifts of one day (normally one). */
-    fun shiftsOn(d: LocalDate, st: State = _state.value) = st.shifts.filter { it.covers(d) }
+    fun shiftsOn(d: LocalDate, st: State = _state.value) = st.shifts.filter { if (it.allDay) it.covers(d) else it.start.toLocalDate() == d }  // a night shift counts on the day it starts
 
     /** Appointments from now on, for [days] days. */
     fun upcoming(days: Int = 14, st: State = _state.value): List<CalEvent> {
@@ -145,6 +153,10 @@ object Agenda {
 
     /** True when a symbol was chosen in the settings for this shift (it then wins over the Schichtklar picture). */
     fun hasOwnSymbol(title: String) = title.trim().lowercase().let { k -> Settings.shiftSymbols.any { it.substringBefore('|').lowercase() == k } }
+
+    /** Look of a shift event: own symbol from the settings, else the Schichtklar code, else guessed from the name. */
+    fun look(e: CalEvent): ShiftLook =
+        if (hasOwnSymbol(e.title) || e.code.isNullOrBlank()) look(e.title, e.color) else ShiftLook(e.code, e.color ?: guess(e.title, null).color)
 
     /** Symbol and colour of a shift: chosen in the settings, else guessed from the name. */
     fun look(title: String, color: Long? = null): ShiftLook {
@@ -292,15 +304,61 @@ object Agenda {
         "purple", "violet" -> 0xFF8A5BC4; "teal", "turquoise" -> 0xFF2FA89A; "pink" -> 0xFFEC6EA0; "gray", "grey" -> 0xFF7A8696; else -> null
     }
 
+    // --- Schichtklar ---
+
+    /** The data link from what was pasted: the link itself, the Scriptable widget script (BASE and TOKEN) or the token alone. */
+    fun schichtklarLink(input: String): String? {
+        val s = input.trim()
+        Regex("""https://[^\s"']+/api/widget/data\?token=[A-Za-z0-9._~%-]{20,}""").find(s)?.let { return it.value }
+        val base = Regex("""BASE\s*=\s*"(https://[^"]+)"""").find(s)?.groupValues?.get(1)
+        val token = Regex("""TOKEN\s*=\s*"([A-Za-z0-9._~-]{20,})"""").find(s)?.groupValues?.get(1)
+        if (base != null && token != null) return base.trimEnd('/') + "/api/widget/data?token=" + token
+        if (Regex("[A-Za-z0-9._~-]{20,}").matches(s)) return "https://schichten.rolfwalker.ch/api/widget/data?token=$s"
+        return null
+    }
+
+    /** Reads the Schichtklar plan (from the Monday before the 1st of this month, six weeks on). */
+    fun schichtklarEvents(link: String): List<CalEvent> {
+        val url = link.toHttpUrl()
+        val origin = url.scheme + "://" + url.host + (if (url.port != 443) ":" + url.port else "")
+        val body = client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
+            if (r.code == 401) error("Link ungültig, in Schichtklar neu kopieren")
+            if (!r.isSuccessful) error("HTTP ${r.code}")
+            r.body.string()
+        }
+        return parseSchichtklar(body, origin)
+    }
+
+    internal fun parseSchichtklar(body: String, origin: String): List<CalEvent> {
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
+        fun kotlinx.serialization.json.JsonElement?.str() = (this as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        fun abs(p: String?) = p?.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http")) it else origin + (if (it.startsWith("/")) it else "/$it") }
+        val out = mutableListOf<CalEvent>()
+        (root["days"] as? kotlinx.serialization.json.JsonArray)?.forEach { d ->
+            val o = d as? kotlinx.serialization.json.JsonObject ?: return@forEach
+            val date = o["date"].str()?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@forEach
+            val s = o["shift"] as? kotlinx.serialization.json.JsonObject ?: return@forEach
+            val allDay = (s["allDay"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+            val t1 = s["start"].str()?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+            val t2 = s["end"].str()?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+            val (start, end) = if (allDay || t1 == null || t2 == null) date.atStartOfDay() to date.plusDays(1).atStartOfDay()
+                else date.atTime(t1) to (if (t2 <= t1) date.plusDays(1) else date).atTime(t2)
+            val color = s["color"].str()?.let { cssColor(it) }
+            out += CalEvent(SK, s["name"].str() ?: s["code"].str() ?: "Schicht", start, end, allDay || t1 == null || t2 == null, null, color,
+                abs(s["thumb"].str() ?: s["image"].str()), s["code"].str()?.takeIf { it.isNotBlank() })
+        }
+        return out
+    }
+
     // --- cache ---
 
     private fun encodeCals(l: List<CalInfo>) = l.joinToString("\n") { "${it.href}\t${it.name.replace('\t', ' ').replace('\n', ' ')}\t${it.color ?: ""}" }
     private fun decodeCals(s: String) = s.lines().mapNotNull { l -> l.split('\t').takeIf { it.size >= 2 }?.let { CalInfo(it[0], it[1], it.getOrNull(2)?.toLongOrNull()) } }
     private fun encodeEvents(l: List<CalEvent>) = l.joinToString("\n") {
-        listOf(it.cal, it.title, it.start.toString(), it.end.toString(), it.allDay.toString(), it.location ?: "", it.color?.toString() ?: "", it.image ?: "").joinToString("\t") { f -> f.replace('\t', ' ').replace('\n', ' ') }
+        listOf(it.cal, it.title, it.start.toString(), it.end.toString(), it.allDay.toString(), it.location ?: "", it.color?.toString() ?: "", it.image ?: "", it.code ?: "").joinToString("\t") { f -> f.replace('\t', ' ').replace('\n', ' ') }
     }
     private fun decodeEvents(s: String) = s.lines().mapNotNull { l ->
-        runCatching { val f = l.split('\t'); CalEvent(f[0], f[1], LocalDateTime.parse(f[2]), LocalDateTime.parse(f[3]), f[4].toBoolean(), f[5].ifBlank { null }, f[6].toLongOrNull(), f.getOrNull(7)?.ifBlank { null }) }.getOrNull()
+        runCatching { val f = l.split('\t'); CalEvent(f[0], f[1], LocalDateTime.parse(f[2]), LocalDateTime.parse(f[3]), f[4].toBoolean(), f[5].ifBlank { null }, f[6].toLongOrNull(), f.getOrNull(7)?.ifBlank { null }, f.getOrNull(8)?.ifBlank { null }) }.getOrNull()
     }
 
     private const val PROP_PRINCIPAL = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>"""

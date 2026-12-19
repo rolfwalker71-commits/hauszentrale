@@ -19,6 +19,21 @@ class AgendaTest {
         assertEquals(listOf(true, true, false), rs.map { Agenda.supportsEvents(it) })
     }
 
+    @Test fun readsSchichtklarWidget() {
+        val json = """{"version":1,"days":[{"date":"2026-12-21","shift":null},
+            {"date":"2026-12-22","shift":{"code":"F2","name":"Frühdienst","color":"#F59E0B","allDay":false,"start":"06:30","end":"15:00","thumb":"/uploads/t/f2-160.png","image":"/uploads/t/f2-512.png"}},
+            {"date":"2026-12-23","shift":{"code":"N","name":"Nacht","color":"#3B82F6","allDay":false,"start":"21:00","end":"07:00","thumb":null,"image":null}},
+            {"date":"2026-12-24","shift":{"code":"FR","name":"Frei","color":"#22C55E","allDay":true,"start":null,"end":null,"thumb":"/uploads/t/fr.png"}}]}"""
+        val l = Agenda.parseSchichtklar(json, "https://schichten.example.ch")
+        assertEquals(3, l.size)
+        assertEquals("F2", l[0].code)
+        assertEquals("https://schichten.example.ch/uploads/t/f2-160.png", l[0].image)
+        assertEquals(0xFFF59E0B, l[0].color)
+        assertEquals(LocalDate.of(2026, 12, 24), l[1].end.toLocalDate())
+        assertTrue(l[2].allDay)
+        assertEquals("https://s.example.ch/api/widget/data?token=abcdefghijklmnopqrstuvwxyz", Agenda.schichtklarLink("const BASE = \"https://s.example.ch/\";\nconst TOKEN = \"abcdefghijklmnopqrstuvwxyz\";"))
+    }
+
     @Test fun readsSchichtklarPicture() {
         val ics = "BEGIN:VEVENT\r\nSUMMARY:F2 · Frühdienst\r\nDTSTART:20261218T050000Z\r\nDTEND:20261218T130000Z\r\nURL:https://schichten.rolfwalker.ch/uploads/u1/abc\r\n def.png\r\nATTACH;FMTTYPE=image/png:https://schichten.rolfwalker.ch/uploads/u1/abcdef.png\r\nEND:VEVENT\r\n"
         val l = Agenda.parseIcs(ics, "c", null)

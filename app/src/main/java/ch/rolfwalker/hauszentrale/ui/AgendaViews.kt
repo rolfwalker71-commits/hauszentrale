@@ -18,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
@@ -47,7 +49,7 @@ fun dayLabel(d: LocalDate, today: LocalDate = LocalDate.now()) = when (d) {
 /** The symbol of a shift on its coloured square. */
 @Composable
 fun ShiftBadge(e: CalEvent?, size: Dp = 26.dp) {
-    val look = e?.let { Agenda.look(it.title, it.color) }
+    val look = e?.let { Agenda.look(it) }
     val version by ch.rolfwalker.hauszentrale.net.Logos.version.collectAsStateWithLifecycle()
     val pic = remember(e?.image, version) { e?.image?.takeIf { !Agenda.hasOwnSymbol(e.title) }?.let { ch.rolfwalker.hauszentrale.net.Logos.get(it) } }
     if (pic != null) {
@@ -136,8 +138,11 @@ fun AgendaScreen(tv: Boolean, onBack: () -> Unit) {
         TileGrid(tv) {
             st.error?.let { err -> wide("err") { Text(err, fontSize = 11.sp, color = Hz.warnText) } }
             if (Agenda.hasShifts()) {
-                header("Schichtplan " + Agenda.shiftName())
-                (0L until 14L).forEach { i ->
+                wide("month") { ShiftMonth(st, tv) }
+                val last = st.shifts.maxOfOrNull { it.start.toLocalDate() }
+                val days = if (last != null) java.time.temporal.ChronoUnit.DAYS.between(today, last).coerceIn(13L, 41L) + 1 else 14L
+                header("Schichtplan " + Agenda.shiftName() + " · nächste ${(days + 6) / 7} Wochen")
+                (0L until days).forEach { i ->
                     val d = today.plusDays(i)
                     item(key = "s$i") {
                         val s = Agenda.shiftsOn(d, st)
@@ -172,5 +177,74 @@ fun AgendaScreen(tv: Boolean, onBack: () -> Unit) {
             }
             if (st.updatedAt > 0) wide("at") { Text("Stand ${Fmt.ago(st.updatedAt)}, wird alle 30 Minuten gelesen.", fontSize = 10.sp, color = Hz.faint) }
         }
+    }
+}
+
+/** Month overview of the shift plan: one cell per day with picture or code, dots for appointments. */
+@Composable
+fun ShiftMonth(st: Agenda.State, tv: Boolean) {
+    val today = LocalDate.now()
+    var month by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(today.withDayOfMonth(1).toEpochDay()) }
+    val first = LocalDate.ofEpochDay(month)
+    val start = first.minusDays((first.dayOfWeek.value - 1).toLong())
+    val weeks = ((first.lengthOfMonth() + first.dayOfWeek.value - 1) + 6) / 7
+    val cellH = if (tv) 64.dp else 58.dp
+    val names = listOf("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember")
+    Column(Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(names[first.monthValue - 1] + " " + first.year, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Hz.text, modifier = Modifier.weight(1f))
+            MonthButton("‹ Vormonat") { month = first.minusMonths(1).toEpochDay() }
+            Spacer(Modifier.width(8.dp))
+            if (first != today.withDayOfMonth(1)) { MonthButton("Heute") { month = today.withDayOfMonth(1).toEpochDay() }; Spacer(Modifier.width(8.dp)) }
+            MonthButton("Nächster ›") { month = first.plusMonths(1).toEpochDay() }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So").forEach { Text(it, fontSize = 10.5.sp, color = Hz.muted, modifier = Modifier.weight(1f).padding(start = 4.dp)) }
+        }
+        (0 until weeks).forEach { w ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (0 until 7).forEach { c ->
+                    val d = start.plusDays((w * 7 + c).toLong())
+                    val inMonth = d.month == first.month
+                    val e = Agenda.shiftsOn(d, st).firstOrNull()
+                    val appts = st.appointments.filter { it.covers(d) }
+                    val isToday = d == today
+                    Box(
+                        Modifier.weight(1f).height(cellH)
+                            .background(if (isToday) Hz.accent.copy(alpha = 0.16f) else if (inMonth) Color(0x0DFFFFFF) else Color.Transparent, RoundedCornerShape(8.dp))
+                            .border(1.dp, if (isToday) Hz.accent else if (inMonth) Color(0x14FFFFFF) else Color.Transparent, RoundedCornerShape(8.dp))
+                            .padding(4.dp),
+                    ) {
+                        if (inMonth) {
+                            Text(d.dayOfMonth.toString(), fontSize = 10.5.sp, fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isToday) Hz.text else if (d.dayOfWeek.value >= 6) Hz.muted else Hz.text, modifier = Modifier.align(Alignment.TopStart))
+                            if (e != null) {
+                                Box(Modifier.align(Alignment.Center).padding(top = 6.dp)) { ShiftBadge(e, cellH - 22.dp) }
+                                Text(e.code?.takeIf { e.image != null } ?: "", fontSize = 9.sp, color = Hz.muted, maxLines = 1,
+                                    modifier = Modifier.align(Alignment.BottomEnd))
+                            }
+                            if (appts.isNotEmpty()) Row(Modifier.align(Alignment.TopEnd).padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                appts.take(3).forEach { a -> Box(Modifier.size(6.dp).background(a.color?.let { Color(it) } ?: Hz.blue, RoundedCornerShape(50))) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val inMonth = st.shifts.filter { it.start.toLocalDate().month == first.month && it.start.year == first.year }
+        val counts = inMonth.groupBy { it.code ?: it.title }.map { (k, l) -> "$k ${l.size}×" }
+        val hours = inMonth.filter { !it.allDay }.sumOf { java.time.Duration.between(it.start, it.end).toMinutes() } / 60.0
+        Text(if (inMonth.isEmpty()) "Für diesen Monat sind keine Schichten geladen." else
+            "${inMonth.size} Schichten" + (if (hours > 0) " · ${Math.round(hours).toString()} h (ohne Pausen-Abzug)" else "") + " · " + counts.joinToString(", "),
+            fontSize = 10.5.sp, color = Hz.muted)
+    }
+}
+
+@Composable
+private fun MonthButton(label: String, onClick: () -> Unit) {
+    Focusable(onClick, Modifier) { f ->
+        Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (f) Color.Black else Hz.text,
+            modifier = Modifier.background(if (f) Hz.accent else Color(0x1AFFFFFF), RoundedCornerShape(50)).padding(horizontal = 11.dp, vertical = 5.dp))
     }
 }

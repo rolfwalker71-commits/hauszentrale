@@ -146,7 +146,7 @@ fun ScreensaverContent() {
             val td = java.time.LocalDate.now(); val late = java.time.LocalTime.now().hour >= 18
             val day = if (late) td.plusDays(1) else td
             if (ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) ch.rolfwalker.hauszentrale.home.Agenda.shiftsOn(day, agenda).firstOrNull()?.let { e ->
-                val look = ch.rolfwalker.hauszentrale.home.Agenda.look(e.title, e.color)
+                val look = ch.rolfwalker.hauszentrale.home.Agenda.look(e)
                 add(Note(Icons.Outlined.CalendarMonth, ch.rolfwalker.hauszentrale.home.Agenda.shiftName() + if (late) " morgen" else " heute", if (e.image != null) null else look.symbol,
                     e.title + if (e.allDay) "" else " · " + ch.rolfwalker.hauszentrale.home.Agenda.timeText(e), Color(look.color), shift = e.takeIf { it.image != null }))
             }
