@@ -165,10 +165,10 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.chip(t: androidx.c
     drawText(t, topLeft = at)
 }
 
-/** Zoom steps of the maps. */
-internal val ZOOMS = listOf(0.35f, 0.5f, 0.7f, 1f, 1.6f, 2.5f, 4f, 6.5f, 10f, 16f)
+/** Zoom steps of the maps: three steps double the scale (1 exactly included). */
+internal val ZOOMS: List<Float> = (-5..12).map { 2.0.pow(it / 3.0).toFloat() }.map { if (kotlin.math.abs(it - 1f) < 0.001f) 1f else it }
 internal fun zoomStep(z: Float, up: Boolean, max: Float = ZOOMS.last(), min: Float = ZOOMS.first()): Float {
-    val i = ZOOMS.indexOfFirst { kotlin.math.abs(it - z) < 0.01f }.takeIf { it >= 0 } ?: ZOOMS.indexOf(1f)
+    val i = ZOOMS.indices.minBy { kotlin.math.abs(ZOOMS[it] - z) }
     return ZOOMS[(i + if (up) 1 else -1).coerceIn(0, ZOOMS.size - 1)].coerceIn(min, max)
 }
 
@@ -263,8 +263,8 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
         Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color(0xFFDDE3E6)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
             FollowMap(p, seenAt, trail, orig, dest, home.homeLat, home.homeLon, delta, { clock.value }, tiles, Modifier.fillMaxSize())
             Row(Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color(0xE6131820), RoundedCornerShape(14.dp)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton("−", { delta = (delta - 1).coerceAtLeast(-4) })
-                ActionButton("+", { delta = (delta + 1).coerceAtMost(10) })
+                ActionButton("−", { delta = (delta - 1).coerceAtLeast(-12) })
+                ActionButton("+", { delta = (delta + 1).coerceAtMost(30) })
                 if (delta != 0) ActionButton("Ganze Strecke", { delta = 0 })
                 if (tv) ActionButton("Zurück", onBack)
             }
@@ -297,7 +297,8 @@ private fun FollowMap(
         val availW = size.width * 0.82f; val availH = (size.height - bottomPad) * 0.8f
         val spanX = (maxX - minX).coerceAtLeast(1e-6); val spanY = (maxY - minY).coerceAtLeast(1e-6)
         val fit = if (pts.size == 1) 8.0 else minOf(log2(availW * 256 / (tile * spanX)), log2(availH * 256 / (tile * spanY))).coerceIn(2.0, 9.0)
-        val zf = (fit + delta).coerceIn(1.0, 16.0)
+        // a third of a zoom level per step
+        val zf = (fit + delta / 3.0).coerceIn(1.0, 16.0)
         val z = floor(zf).toInt()
         val world = tile * 2.0.pow(zf) / 256 // screen px per zoom-0 world px
         // zoomed in: the aircraft in the middle
@@ -338,8 +339,6 @@ private fun FollowMap(
         dest?.let { airport(it, p.to, true) }
         // the aircraft
         val o = screen(la, lo)
-        drawCircle(Color.White.copy(alpha = 0.85f), 25.dp.toPx(), o)
-        drawCircle(Hz.accent, 25.dp.toPx(), o, style = Stroke(3.dp.toPx()))
         drawPlane(o, (p.track ?: 0.0).toFloat(), 20.dp.toPx(), if (p.onGround) col.copy(alpha = 0.6f) else col, p.helicopter)
         chip(tm.measure("Karte: © swisstopo · Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
     }
@@ -376,7 +375,7 @@ private fun FollowDetails(
             }
             Text(status, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (landed) Hz.teal else if (quietMin >= 2) Hz.warnText else Hz.muted)
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         val speed = p.speedKmh
         val eta = if (!landed && !p.onGround && leftKm != null && speed != null && speed > 150) seenAt + (leftKm / speed * 3_600_000).toLong() else null
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -392,11 +391,11 @@ private fun FollowDetails(
             val frac = if (landed) 1f else (done / (done + (leftKm ?: 0.0)).coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(p.from ?: "", fontSize = 10.sp, color = Hz.muted)
+                Text(p.from ?: "", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
                 Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(5.dp).background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(3.dp))) {
                     Box(Modifier.fillMaxWidth(frac).height(5.dp).background(Hz.accent, RoundedCornerShape(3.dp)))
                 }
-                Text(p.to ?: "", fontSize = 10.sp, color = Hz.muted)
+                Text(p.to ?: "", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
             }
         }
     }
@@ -405,8 +404,8 @@ private fun FollowDetails(
 @Composable
 private fun Stat(title: String, value: String, modifier: Modifier) {
     Column(modifier) {
-        Text(title, fontSize = 9.sp, color = Hz.faint)
-        Text(value, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, fontSize = 11.sp, color = Hz.muted)
+        Text(value, fontFamily = Grotesk, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -463,7 +462,6 @@ fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, 
             }
             if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return@forEach
             val isSel = p.hex == selected
-            drawCircle(Color.White.copy(alpha = 0.75f), 17.dp.toPx(), o)
             if (isSel) drawCircle(Hz.accent, 19.dp.toPx(), o, style = Stroke(3.dp.toPx()))
             drawPlane(o, motion.track(p, t).toFloat(), (if (isSel) 15f else 14f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.55f) else col, p.helicopter)
             if (!crowded || isSel || p.special != null) {

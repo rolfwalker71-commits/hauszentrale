@@ -346,12 +346,12 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             ActionButton("Ort: " + (st.area?.name?.substringBefore(' ') ?: "Zuhause"), { panel = if (panel == "place") null else "place" }, primary = panel == "place")
             val useRelief = relief && st.area == null
             ActionButton("Karte", { mapMode = true; if (relief) { relief = false; zoom = 1f } }, primary = mapMode && !useRelief)
-            if (st.area == null) ActionButton("Relief", { mapMode = true; if (!relief) { relief = true; zoom = zoom.coerceIn(0.7f, 4f) } }, primary = mapMode && useRelief)
+            if (st.area == null) ActionButton("Relief", { mapMode = true; if (!relief) { relief = true; zoom = zoom.coerceIn(0.63f, 4f) } }, primary = mapMode && useRelief)
             ActionButton("Radar", { mapMode = false }, primary = !mapMode)
             if (mapMode) {
                 // the relief map is sharp up to about 4×; the tile maps go much closer
                 val maxZ = if (useRelief) 4f else ZOOMS.last()
-                val minZ = if (useRelief) 0.7f else ZOOMS.first()
+                val minZ = if (useRelief) 0.63f else ZOOMS.first()
                 ActionButton("−", { zoom = zoomStep(zoom, false, maxZ, minZ) })
                 ActionButton("+", { zoom = zoomStep(zoom, true, maxZ, minZ) })
                 if (zoom != 1f) ActionButton("Ganzes Gebiet", { zoom = 1f })
