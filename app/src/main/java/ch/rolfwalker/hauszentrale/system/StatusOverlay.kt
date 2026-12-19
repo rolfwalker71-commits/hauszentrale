@@ -127,7 +127,9 @@ object StatusOverlay {
             items += pill(null, big = true) {
                 addView(LinearLayout(app).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.END
-                    addView(text("%02d:%02d".format(now.hour, now.minute), 26f, Color.WHITE, bold = true))
+                    // own width (in a vertical layout the default would be the width of the shorter date line)
+                    addView(text("%02d:%02d".format(now.hour, now.minute), 26f, Color.WHITE, bold = true),
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
                     addView(text(DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.".format(now.dayOfMonth, now.monthValue), 11f, Color.rgb(200, 205, 212)),
                         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2f) })
                 })
