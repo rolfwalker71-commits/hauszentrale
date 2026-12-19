@@ -271,7 +271,7 @@ fun RadarBox(tv: Boolean, modifier: Modifier) {
                 Brush.horizontalGradient(listOf(Color(0xFF88DDEE), Color(0xFF0099CC), Color(0xFF0077AA), Color(0xFFFFEE00), Color(0xFFFF4400), Color(0xFFC10087))), RoundedCornerShape(3.dp)))
             Text("stark", fontSize = 9.sp, color = Hz.faint)
         }
-        Text("Radar: RainViewer (letzte 2 Stunden) · Prognose: MeteoSchweiz ICON-CH1 über Open-Meteo (nächste 3 Stunden) · Karte: National Geographic, Esri",
+        Text("Radar: RainViewer (letzte 2 Stunden) · Prognose: MeteoSchweiz ICON-CH1 über Open-Meteo (nächste 3 Stunden) · Karte: Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende",
             fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 3.dp))
     }
 }

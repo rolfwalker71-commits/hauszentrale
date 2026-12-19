@@ -69,8 +69,8 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * Colourful map tiles, worldwide and without a key: Esri National Geographic up to zoom 12, closer Esri World Topo
- * (National Geographic has only placeholders there). A few kept in memory.
+ * Colourful map tiles, worldwide and without a key: Esri World Street Map (warm sand colour, relief, red roads),
+ * Rolf's choice of 20.12.2026. A few kept in memory.
  */
 object MapTiles {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -100,9 +100,8 @@ object MapTiles {
                     else BitmapFactory.decodeStream(r.body.byteStream(), null, BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 })?.asImageBitmap()
                 }
             }.getOrElse { 0 to null }
-            val layer = if (z <= 12) "NatGeo_World_Map" else "World_Topo_Map"
-            var img = load("https://server.arcgisonline.com/ArcGIS/rest/services/$layer/MapServer/tile/$z/$y/$xx").second
-            if (img == null && z <= 12) img = load("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/$z/$y/$xx").second
+            val layer = "World_Street_Map"
+            val img = load("https://server.arcgisonline.com/ArcGIS/rest/services/$layer/MapServer/tile/$z/$y/$xx").second
             synchronized(loading) { loading -= key; if (img == null) failed[key] = System.currentTimeMillis() }
             if (img != null) { cache.put(key, img); version.value++ }
         }
@@ -327,7 +326,7 @@ private fun FollowMap(
         // the aircraft
         val o = screen(la, lo)
         drawPlane(o, (p.track ?: 0.0).toFloat(), 20.dp.toPx(), if (p.onGround) col.copy(alpha = 0.6f) else col, p.helicopter)
-        chip(tm.measure("Karte: National Geographic, Esri, Garmin, HERE, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
+        chip(tm.measure("Karte: Esri, HERE, Garmin, USGS, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
     }
 }
 
@@ -464,6 +463,6 @@ fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, 
                 drawText(t2, topLeft = Offset(left + pad, top + pad / 2 + t1.size.height))
             }
         }
-        chip(tm.measure("Karte: National Geographic, Esri, Garmin, HERE, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), size.height - 16.dp.toPx()), Color(0xB3FFFFFF))
+        chip(tm.measure("Karte: Esri, HERE, Garmin, USGS, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), size.height - 16.dp.toPx()), Color(0xB3FFFFFF))
     }
 }
