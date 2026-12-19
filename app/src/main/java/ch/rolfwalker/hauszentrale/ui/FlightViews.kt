@@ -310,6 +310,8 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
     val st by Flights.state.collectAsStateWithLifecycle()
     var selected by remember { mutableStateOf<String?>(null) }
     var mapMode by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    /** The dark relief map instead of Swisstopo (only around the house). */
+    var relief by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
     val now = rememberNow()
     val clock = rememberFrameClock()
@@ -342,12 +344,21 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             }
             ActionButton("Suchen", { panel = if (panel == "search") null else "search" }, primary = panel == "search")
             ActionButton("Ort: " + (st.area?.name?.substringBefore(' ') ?: "Zuhause"), { panel = if (panel == "place") null else "place" }, primary = panel == "place")
-            ActionButton("Karte", { mapMode = true }, primary = mapMode)
+            val useRelief = relief && st.area == null
+            ActionButton("Karte", { mapMode = true; if (relief) { relief = false; zoom = 1f } }, primary = mapMode && !useRelief)
+            if (st.area == null) ActionButton("Relief", { mapMode = true; if (!relief) { relief = true; zoom = zoom.coerceIn(0.7f, 4f) } }, primary = mapMode && useRelief)
             ActionButton("Radar", { mapMode = false }, primary = !mapMode)
-            if (mapMode) ActionButton(if (zoom > 1f) "Ganzes Gebiet" else "Näher", { zoom = if (zoom > 1f) 1f else 2.5f })
+            if (mapMode) {
+                // the relief map is sharp up to about 4×; the tile maps go much closer
+                val maxZ = if (useRelief) 4f else ZOOMS.last()
+                val minZ = if (useRelief) 0.7f else ZOOMS.first()
+                ActionButton("−", { zoom = zoomStep(zoom, false, maxZ, minZ) })
+                ActionButton("+", { zoom = zoomStep(zoom, true, maxZ, minZ) })
+                if (zoom != 1f) ActionButton("Ganzes Gebiet", { zoom = 1f })
+            }
         }
         if (panel == "place") Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ActionButton("Zuhause", { Flights.setArea(null); selected = null; panel = null }, primary = st.area == null)
+            ActionButton("Zuhause", { Flights.setArea(null); selected = null; zoom = 1f; panel = null }, primary = st.area == null)
             Flights.AREAS.forEach { a -> ActionButton(a.name, { Flights.setArea(a); selected = null; zoom = 1f; panel = null }, primary = st.area == a) }
         }
         if (panel == "search") {
@@ -408,7 +419,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
                 }
             }
         }
-        val map: @Composable (Modifier) -> Unit = { m -> if (mapMode) { if (st.area != null) AreaMap(view, selected, { clock.value }, motion, zoom, m) else FlightMap(view, selected, { clock.value }, motion, zoom, m) } else Radar(view, selected, { clock.value }, motion, m) }
+        val map: @Composable (Modifier) -> Unit = { m -> if (mapMode) { if (relief && st.area == null) FlightMap(view, selected, { clock.value }, motion, zoom, m) else AreaMap(view, selected, { clock.value }, motion, zoom, m) } else Radar(view, selected, { clock.value }, motion, m) }
         if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             map(if (mapMode) Modifier.weight(1.25f).fillMaxHeight() else Modifier.fillMaxHeight().aspectRatio(1f))
             list(Modifier.weight(1f).fillMaxHeight())

@@ -68,37 +68,54 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
-/** Dark map tiles (Esri World Dark Gray, base and labels, no key needed); a few kept in memory. */
+/**
+ * Bright map tiles, no key needed: the Swisstopo national map (pixelkarte) for Switzerland and its neighbours,
+ * Esri World Topo everywhere else and where Swisstopo has none. A few kept in memory.
+ */
 object MapTiles {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    /** 128 kB (base, RGB 565) or 256 kB (labels, with transparency) each; at most 16 MB, enough for a full screen of both. */
-    private val cache = object : LruCache<String, ImageBitmap>(16 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * (if (key.startsWith("L")) 4 else 2)
+    /** 128 kB each (RGB 565); at most 20 MB, a full TV screen of the finest tiles. */
+    private val cache = object : LruCache<String, ImageBitmap>(20 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 2
     }
     private val loading = HashSet<String>()
     private val failed = HashMap<String, Long>()
+    /** Tiles Swisstopo does not have (outside its area): taken from Esri. */
+    private val noSwiss = HashSet<String>()
     /** Changes when a tile arrived, so the map draws again. */
     val version = MutableStateFlow(0)
 
-    fun get(z: Int, x: Int, y: Int, labels: Boolean = false): ImageBitmap? {
+    private fun tileLon(x: Int, z: Int) = x.toDouble() / (1 shl z) * 360 - 180
+    private fun tileLat(y: Int, z: Int): Double { val n = PI - 2 * PI * y / (1 shl z); return Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(n))) }
+
+    /** Swisstopo for tiles wholly inside its area (from zoom 7, below that it is a small picture on white). */
+    private fun swiss(z: Int, x: Int, y: Int) = z >= 7 && "$z/$x/$y" !in noSwiss &&
+        tileLon(x, z) >= 5.0 && tileLon(x + 1, z) <= 11.6 && tileLat(y, z) <= 48.4 && tileLat(y + 1, z) >= 45.3
+
+    fun get(z: Int, x: Int, y: Int): ImageBitmap? {
         val n = 1 shl z
         if (y !in 0 until n) return null
         val xx = ((x % n) + n) % n
-        val key = (if (labels) "L" else "B") + "$z/$xx/$y"
+        val key = "$z/$xx/$y"
         cache.get(key)?.let { return it }
         synchronized(loading) {
             if (key in loading || (failed[key]?.let { System.currentTimeMillis() - it < 60_000 } == true)) return null
             loading += key
         }
         scope.launch {
-            val layer = if (labels) "World_Dark_Gray_Reference" else "World_Dark_Gray_Base"
-            val req = Request.Builder().url("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/$layer/MapServer/tile/$z/$y/$xx").header("User-Agent", Http.USER_AGENT).build()
-            val img = runCatching {
-                Http.client.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) null
-                    else BitmapFactory.decodeStream(r.body.byteStream(), null, BitmapFactory.Options().apply { inPreferredConfig = if (labels) android.graphics.Bitmap.Config.ARGB_8888 else android.graphics.Bitmap.Config.RGB_565 })?.asImageBitmap()
+            fun load(url: String): Pair<Int, ImageBitmap?> = runCatching {
+                Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build()).execute().use { r ->
+                    r.code to if (!r.isSuccessful) null
+                    else BitmapFactory.decodeStream(r.body.byteStream(), null, BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 })?.asImageBitmap()
                 }
-            }.getOrNull()
+            }.getOrElse { 0 to null }
+            var img: ImageBitmap? = null
+            if (swiss(z, xx, y)) {
+                val (code, im) = load("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/$key.jpeg")
+                img = im
+                if (im == null && code in 400..404) synchronized(loading) { noSwiss += key }
+            }
+            if (img == null) img = load("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/$z/$y/$xx").second
             synchronized(loading) { loading -= key; if (img == null) failed[key] = System.currentTimeMillis() }
             if (img != null) { cache.put(key, img); version.value++ }
         }
@@ -111,7 +128,7 @@ object MapTiles {
             val zz = z - up; if (zz < 0) return null
             val n = 1 shl z
             val xx = ((x % n) + n) % n
-            val img = cache.get("B$zz/${xx shr up}/${y shr up}") ?: continue
+            val img = cache.get("$zz/${xx shr up}/${y shr up}") ?: continue
             val part = img.width shr up
             return img to intArrayOf((xx and ((1 shl up) - 1)) * part, (y and ((1 shl up) - 1)) * part, part)
         }
@@ -121,7 +138,8 @@ object MapTiles {
 
 /** Map tiles so that zoom-0 world pixel ([cx], [cy]) lies at (centre, [centreY]); [world]: screen px per world px. */
 internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTiles(cx: Double, cy: Double, world: Double, zf: Double, tile: Float, centreY: Float) {
-    val z = floor(zf).toInt()
+    // the next finer tiles unless barely needed: shown at 0,6 to 1,2 times their size, map text stays readable and sharp
+    val z = kotlin.math.ceil(zf - 0.25).toInt().coerceAtLeast(0)
     val tz = tile * 2.0.pow(zf - z) // on-screen size of one tile at zoom z
     val worldZ = 256.0 / (1 shl z) // zoom-0 px per tile
     val x0 = floor((cx - (size.width / 2) / world) / worldZ).toInt(); val x1 = floor((cx + (size.width / 2) / world) / worldZ).toInt()
@@ -134,10 +152,24 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTiles(cx: Doub
         else MapTiles.fallback(z, tx, ty)?.let { (im, part) ->
             drawImage(im, srcOffset = IntOffset(part[0], part[1]), srcSize = IntSize(part[2], part[2]), dstOffset = at, dstSize = dst)
         }
-        MapTiles.get(z, tx, ty, labels = true)?.let { lb ->
-            drawImage(lb, srcOffset = IntOffset.Zero, srcSize = IntSize(lb.width, lb.height), dstOffset = at, dstSize = dst, alpha = 0.8f)
-        }
     }
+}
+
+/** On the bright maps: ordinary aircraft dark instead of white. */
+internal fun mapColor(p: Plane): Color = planeColor(p).let { if (it == Color.White) Color(0xFF0B1016) else it }
+
+/** Text with a light halo, readable on the bright map. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.chip(t: androidx.compose.ui.text.TextLayoutResult, at: Offset, bg: Color = Color(0xE6FFFFFF)) {
+    val pad = 3.dp.toPx()
+    drawRoundRect(bg, Offset(at.x - pad, at.y - pad / 2), androidx.compose.ui.geometry.Size(t.size.width + 2 * pad, t.size.height + pad), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()))
+    drawText(t, topLeft = at)
+}
+
+/** Zoom steps of the maps. */
+internal val ZOOMS = listOf(0.35f, 0.5f, 0.7f, 1f, 1.6f, 2.5f, 4f, 6.5f, 10f, 16f)
+internal fun zoomStep(z: Float, up: Boolean, max: Float = ZOOMS.last(), min: Float = ZOOMS.first()): Float {
+    val i = ZOOMS.indexOfFirst { kotlin.math.abs(it - z) < 0.01f }.takeIf { it >= 0 } ?: ZOOMS.indexOf(1f)
+    return ZOOMS[(i + if (up) 1 else -1).coerceIn(0, ZOOMS.size - 1)].coerceIn(min, max)
 }
 
 internal object Merc {
@@ -184,7 +216,8 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
     var seenAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var trail by remember { mutableStateOf(listOf(start.lat to start.lon)) }
     var error by remember { mutableStateOf<String?>(null) }
-    var close by remember { mutableStateOf(false) }
+    /** 0: whole route; above: closer around the aircraft, below: further out (zoom levels). */
+    var delta by remember { mutableStateOf(0) }
     val home by Flights.state.collectAsStateWithLifecycle()
     val clock = rememberFrameClock()
     val tiles by MapTiles.version.collectAsStateWithLifecycle()
@@ -227,10 +260,12 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
     val landed = (p.onGround && (leftKm ?: 0.0) < 25) || (quietMin >= 5 && leftKm != null && leftKm < 40 && (p.altM ?: 0.0) < 2_000)
 
     Page(p.label + (p.airline?.takeIf { it != p.label }?.let { " · $it" } ?: ""), onBack, tv) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color(0xFF0E1216)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
-            FollowMap(p, seenAt, trail, orig, dest, home.homeLat, home.homeLon, close, { clock.value }, tiles, Modifier.fillMaxSize())
-            Row(Modifier.align(Alignment.TopEnd).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton(if (close) "Ganze Strecke" else "Näher", { close = !close })
+        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color(0xFFDDE3E6)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
+            FollowMap(p, seenAt, trail, orig, dest, home.homeLat, home.homeLon, delta, { clock.value }, tiles, Modifier.fillMaxSize())
+            Row(Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color(0xE6131820), RoundedCornerShape(14.dp)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ActionButton("−", { delta = (delta - 1).coerceAtLeast(-4) })
+                ActionButton("+", { delta = (delta + 1).coerceAtMost(10) })
+                if (delta != 0) ActionButton("Ganze Strecke", { delta = 0 })
                 if (tv) ActionButton("Zurück", onBack)
             }
             FollowDetails(p, orig, dest, leftKm, landed, quietMin, seenAt, error, tv, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp))
@@ -241,12 +276,12 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
 @Composable
 private fun FollowMap(
     p: Plane, seenAt: Long, trail: List<Pair<Double, Double>>, orig: Pair<Double, Double>?, dest: Pair<Double, Double>?,
-    homeLat: Double, homeLon: Double, close: Boolean, now: () -> Long, @Suppress("UNUSED_PARAMETER") tiles: Int, modifier: Modifier,
+    homeLat: Double, homeLon: Double, delta: Int, now: () -> Long, @Suppress("UNUSED_PARAMETER") tiles: Int, modifier: Modifier,
 ) {
     val tm = rememberCachedMeasurer()
     val label = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
     val home = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Hz.accent)
-    val credit = TextStyle(fontSize = 7.5.sp, color = Color.White.copy(alpha = 0.45f))
+    val credit = TextStyle(fontSize = 7.5.sp, color = Color(0xFF3A4450))
     Canvas(modifier) {
         val (la, lo) = SkyGeo.now(p, (now() - seenAt) / 1000.0)
         // one 256-pixel tile on 160 dp: nearly sharp on the TV, few enough tiles for the memory
@@ -254,35 +289,37 @@ private fun FollowMap(
         // what has to be seen: the aircraft and, for the whole route, the destination and the recent trail
         val pts = buildList {
             add(la to lo)
-            if (!close) { dest?.let { add(it) }; addAll(trail.takeLast(60)) }
+            if (delta <= 0) { dest?.let { add(it) }; addAll(trail.takeLast(60)) }
         }
         val bottomPad = size.height * 0.36f
         val minX = pts.minOf { Merc.x(it.second) }; val maxX = pts.maxOf { Merc.x(it.second) }
         val minY = pts.minOf { Merc.y(it.first) }; val maxY = pts.maxOf { Merc.y(it.first) }
         val availW = size.width * 0.82f; val availH = (size.height - bottomPad) * 0.8f
         val spanX = (maxX - minX).coerceAtLeast(1e-6); val spanY = (maxY - minY).coerceAtLeast(1e-6)
-        val zf = if (close) 9.0 else minOf(log2(availW * 256 / (tile * spanX)), log2(availH * 256 / (tile * spanY))).coerceIn(2.0, 9.0)
+        val fit = if (pts.size == 1) 8.0 else minOf(log2(availW * 256 / (tile * spanX)), log2(availH * 256 / (tile * spanY))).coerceIn(2.0, 9.0)
+        val zf = (fit + delta).coerceIn(1.0, 16.0)
         val z = floor(zf).toInt()
         val world = tile * 2.0.pow(zf) / 256 // screen px per zoom-0 world px
-        val cx = (minX + maxX) / 2; val cy = (minY + maxY) / 2
+        // zoomed in: the aircraft in the middle
+        val cx = if (delta > 0) Merc.x(lo) else (minX + maxX) / 2; val cy = if (delta > 0) Merc.y(la) else (minY + maxY) / 2
         val centreY = (size.height - bottomPad) / 2 + 6.dp.toPx()
         fun screen(lat: Double, lon: Double) = Offset((size.width / 2 + (Merc.x(lon) - cx) * world).toFloat(), (centreY + (Merc.y(lat) - cy) * world).toFloat())
 
         drawTiles(cx, cy, world, zf, tile, centreY)
 
-        val col = planeColor(p)
+        val col = mapColor(p)
         // the house
         val origin = orig?.let { screen(it.first, it.second) }
         if (homeLat != 0.0) {
             val h = screen(homeLat, homeLon)
             if (origin == null || (origin - h).getDistance() > 40.dp.toPx())
-            { drawCircle(Hz.accent, 4.dp.toPx(), h); drawText(tm.measure("Zuhause", home), topLeft = Offset(h.x + 7.dp.toPx(), h.y - 6.dp.toPx())) }
+            { drawCircle(Hz.accent, 4.5.dp.toPx(), h); chip(tm.measure("Zuhause", home.copy(color = Color(0xFFB4530A))), Offset(h.x + 8.dp.toPx(), h.y - 6.dp.toPx())) }
         }
         // rest of the route: dashed great circle to the destination
         dest?.let { (dl, dn) ->
             val path = Path()
             gcPath(la, lo, dl, dn).forEachIndexed { i, (a, b) -> val q = screen(a, b); if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }
-            drawPath(path, Color.White.copy(alpha = 0.55f), style = Stroke(1.6.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)), cap = StrokeCap.Round))
+            drawPath(path, Color(0xFF1D2733).copy(alpha = 0.75f), style = Stroke(1.8.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)), cap = StrokeCap.Round))
         }
         // flown so far
         if (trail.size > 1) {
@@ -294,16 +331,17 @@ private fun FollowMap(
         // airports
         fun airport(at: Pair<Double, Double>, code: String?, filled: Boolean) {
             val o = screen(at.first, at.second)
-            drawCircle(Hz.teal, 5.dp.toPx(), o, style = if (filled) androidx.compose.ui.graphics.drawscope.Fill else Stroke(2.dp.toPx()))
-            code?.let { drawText(tm.measure(it, label.copy(color = Hz.teal)), topLeft = Offset(o.x + 8.dp.toPx(), o.y - 7.dp.toPx())) }
+            drawCircle(Color(0xFF0B8A80), 5.dp.toPx(), o, style = if (filled) androidx.compose.ui.graphics.drawscope.Fill else Stroke(2.dp.toPx()))
+            code?.let { chip(tm.measure(it, label.copy(color = Color(0xFF0B6E66))), Offset(o.x + 9.dp.toPx(), o.y - 7.dp.toPx())) }
         }
         orig?.let { airport(it, p.from, false) }
         dest?.let { airport(it, p.to, true) }
         // the aircraft
         val o = screen(la, lo)
-        drawCircle(col.copy(alpha = 0.18f), 18.dp.toPx(), o)
-        drawPlane(o, (p.track ?: 0.0).toFloat(), 14.dp.toPx(), if (p.onGround) col.copy(alpha = 0.6f) else col, p.helicopter)
-        drawText(tm.measure("Karte: Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), topLeft = Offset(8.dp.toPx(), 6.dp.toPx()))
+        drawCircle(Color.White.copy(alpha = 0.85f), 25.dp.toPx(), o)
+        drawCircle(Hz.accent, 25.dp.toPx(), o, style = Stroke(3.dp.toPx()))
+        drawPlane(o, (p.track ?: 0.0).toFloat(), 20.dp.toPx(), if (p.onGround) col.copy(alpha = 0.6f) else col, p.helicopter)
+        chip(tm.measure("Karte: © swisstopo · Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
     }
 }
 
@@ -374,7 +412,7 @@ private fun Stat(title: String, value: String, modifier: Modifier) {
 
 /**
  * All aircraft around another place (an airport) on the dark world map: the place in the middle, the server's circle,
- * short trails and labels. The relief map only covers central Switzerland.
+ * short trails and labels; around the house too (Swisstopo), the relief map stays as an alternative.
  */
 @Composable
 fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, now: () -> Long, motion: PlaneMotion, zoom: Float, modifier: Modifier) {
@@ -383,10 +421,13 @@ fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, 
     val planeName = TextStyle(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
     val planeSub = TextStyle(fontSize = 8.sp, color = Hz.muted)
     val place = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Hz.teal)
-    val credit = TextStyle(fontSize = 7.5.sp, color = Color.White.copy(alpha = 0.45f))
-    Canvas(modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFF0E1216)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
+    val credit = TextStyle(fontSize = 7.5.sp, color = Color(0xFF3A4450))
+    Canvas(modifier.clip(RoundedCornerShape(16.dp)).background(Color(0xFFDDE3E6)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
         @Suppress("UNUSED_EXPRESSION") tiles
-        val a = st.area ?: return@Canvas
+        val isHome = st.area == null
+        val a = st.area ?: ch.rolfwalker.hauszentrale.home.Flights.Area(
+            "Zuhause", if (st.homeLat != 0.0) st.homeLat else SkyGeo.EYE_LAT, if (st.homeLon != 0.0) st.homeLon else SkyGeo.EYE_LON,
+        )
         val t = now()
         val sel = st.planes.firstOrNull { it.hex == selected }
         val (clat, clon) = if (zoom > 1f && sel != null) motion.pos(sel, t) else a.lat to a.lon
@@ -395,7 +436,7 @@ fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, 
         val spanKm = st.radiusKm.coerceAtLeast(10.0) * 2.15 / zoom
         val mPerWorldPx = 40_075_016.0 * cos(Math.toRadians(clat)) / 256
         val world = (minOf(size.width, size.height) / (spanKm * 1000 / mPerWorldPx))
-        val zf = log2(world * 256 / tile).coerceIn(2.0, 13.0)
+        val zf = log2(world * 256 / tile).coerceIn(2.0, 16.0)
         val w = tile * 2.0.pow(zf) / 256
         val cx = Merc.x(clon); val cy = Merc.y(clat)
         val cY = size.height / 2
@@ -403,12 +444,14 @@ fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, 
         drawTiles(cx, cy, w, zf, tile, cY)
         val c = at(a.lat, a.lon)
         val rPx = (st.radiusKm * 1000 / mPerWorldPx * w).toFloat()
-        drawCircle(Color.White.copy(alpha = 0.25f), rPx, c, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))))
-        drawCircle(Hz.teal, 5.dp.toPx(), c)
-        drawText(tm.measure(a.name, place), topLeft = Offset(c.x + 8.dp.toPx(), c.y - 7.dp.toPx()))
+        drawCircle(Color(0xFF1D2733).copy(alpha = 0.45f), rPx, c, style = Stroke(1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))))
+        val markCol = if (isHome) Hz.accent else Color(0xFF0B8A80)
+        drawCircle(markCol.copy(alpha = 0.3f), 10.dp.toPx(), c)
+        drawCircle(markCol, 5.dp.toPx(), c)
+        chip(tm.measure(a.name, place.copy(color = if (isHome) Color(0xFFB4530A) else Color(0xFF0B6E66))), Offset(c.x + 11.dp.toPx(), c.y - 7.dp.toPx()))
         val crowded = st.planes.size > 25 && zoom <= 1f
         st.planes.forEach { p ->
-            val col = planeColor(p)
+            val col = mapColor(p)
             val (la, lo) = motion.pos(p, t)
             val o = at(la, lo)
             val trail = st.trails[p.hex].orEmpty()
@@ -420,20 +463,21 @@ fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, 
             }
             if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return@forEach
             val isSel = p.hex == selected
-            if (isSel) drawCircle(Hz.accent, 13.dp.toPx(), o, style = Stroke(2.dp.toPx()))
-            drawPlane(o, motion.track(p, t).toFloat(), (if (isSel) 11f else 9.5f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.45f) else col, p.helicopter)
+            drawCircle(Color.White.copy(alpha = 0.75f), 17.dp.toPx(), o)
+            if (isSel) drawCircle(Hz.accent, 19.dp.toPx(), o, style = Stroke(3.dp.toPx()))
+            drawPlane(o, motion.track(p, t).toFloat(), (if (isSel) 15f else 14f).dp.toPx(), if (p.onGround) col.copy(alpha = 0.55f) else col, p.helicopter)
             if (!crowded || isSel || p.special != null) {
                 val t1 = tm.measure(p.label, planeName)
-                val sub = if (p.onGround) "am Boden" else p.altM?.let { "${Math.round(it / 100.0) * 100} m" } ?: ""
+                val sub = if (p.onGround) "am Boden" else p.altM?.let { Fmt.altitude(it).substringBefore(" (") } ?: ""
                 val t2 = tm.measure(listOf(sub, p.to?.let { "→ $it" } ?: "").filter { it.isNotEmpty() }.joinToString(" · "), planeSub)
                 val pad = 4.dp.toPx()
                 val bw = maxOf(t1.size.width, t2.size.width) + 2 * pad; val bh = (t1.size.height + t2.size.height).toFloat() + pad
-                val left = (o.x + 12.dp.toPx()).coerceAtMost(size.width - bw - 2); val top = o.y - bh / 2
+                val left = (o.x + 20.dp.toPx()).coerceAtMost(size.width - bw - 2); val top = o.y - bh / 2
                 drawRoundRect(Color(0xE6131820), Offset(left, top), androidx.compose.ui.geometry.Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
                 drawText(t1, topLeft = Offset(left + pad, top + pad / 2))
                 drawText(t2, topLeft = Offset(left + pad, top + pad / 2 + t1.size.height))
             }
         }
-        drawText(tm.measure("Karte: Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), topLeft = Offset(8.dp.toPx(), size.height - 14.dp.toPx()))
+        chip(tm.measure("Karte: © swisstopo · Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), size.height - 16.dp.toPx()), Color(0xB3FFFFFF))
     }
 }
