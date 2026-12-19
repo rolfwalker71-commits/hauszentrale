@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +65,7 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
             }
             stop { HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8) }
+            stop { RadarBox(tv, box.fillMaxWidth()) }
             Text("Nächste Tage", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
             TileRows(tv, w.days.map { d ->
                 1 to @Composable {
@@ -160,17 +162,72 @@ private fun FoehnBox(f: Foehn?, modifier: Modifier) = Column(modifier, verticalA
 @Composable
 private fun HoursBox(w: Weather, modifier: Modifier, count: Int) = Column(modifier) {
     Text("Nächste 24 Stunden", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted, modifier = Modifier.padding(bottom = 6.dp))
-    val hrs = w.hours.take(24).filterIndexed { i, _ -> i % (24 / count) == 0 }.take(count)
+    val all = w.hours.take(24)
+    if (all.size < 2) return@Column
+    val step = (24 / count).coerceAtLeast(1)
+    val hrs = all.filterIndexed { i, _ -> i % step == 0 }.take(count)
+    val cols = hrs.size
     Row {
         hrs.forEach { h ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(Fmt.time(h.time), fontSize = 10.sp, color = Hz.muted)
                 Icon(skyIcon(h.sky), null, tint = skyTint(h.sky), modifier = Modifier.size(18.dp))
-                Text(Fmt.deg(h.temp), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
-                Text("${h.rainChance ?: 0} %", fontSize = 10.sp, color = if ((h.rainChance ?: 0) >= 50) Hz.blue else Hz.muted)
-                Text("${Math.round(h.gust ?: h.wind ?: 0.0)} ${h.windDir ?: ""}", fontSize = 9.5.sp, color = if ((h.gust ?: 0.0) >= 60) Hz.warnText else Hz.faint)
             }
         }
     }
-    Text("Zeile 4: Regenrisiko · Zeile 5: Böen in km/h und Richtung", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
+    // hour j sits where its column would be, so the curve lines up with the times above
+    fun xOf(j: Float, width: Float) = (j / step + 0.5f) / cols * width
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val lo = all.minOf { it.temp }; val hi = all.maxOf { it.temp }
+    val span = (hi - lo).coerceAtLeast(4.0)
+    Canvas(Modifier.fillMaxWidth().height(84.dp).padding(top = 4.dp)) {
+        val top = 20.dp.toPx(); val bottom = size.height - 6.dp.toPx()
+        fun y(t: Double) = (bottom - (t - lo) / span * (bottom - top)).toFloat()
+        val pts = all.mapIndexed { j, h -> Offset(xOf(j.toFloat(), size.width), y(h.temp)) }
+        val line = androidx.compose.ui.graphics.Path().apply {
+            moveTo(pts[0].x, pts[0].y)
+            for (k in 1 until pts.size) {
+                val p0 = pts[k - 1]; val p1 = pts[k]; val mx = (p0.x + p1.x) / 2
+                cubicTo(mx, p0.y, mx, p1.y, p1.x, p1.y)
+            }
+        }
+        val fill = androidx.compose.ui.graphics.Path().apply { addPath(line); lineTo(pts.last().x, size.height); lineTo(pts[0].x, size.height); close() }
+        drawPath(fill, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Hz.accent.copy(alpha = 0.35f), Color.Transparent), startY = top, endY = size.height))
+        // zero line when it freezes in the next day
+        if (lo < 0 && hi > 0) drawLine(Color(0x667FA7D9), Offset(pts[0].x, y(0.0)), Offset(pts.last().x, y(0.0)), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        drawPath(line, Hz.accent, style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+        all.forEachIndexed { j, h ->
+            if (j % step != 0 || j / step >= cols) return@forEachIndexed
+            val p = pts[j]
+            drawCircle(Color(0xFF12161D), 4.dp.toPx(), p); drawCircle(Hz.accent, 3.dp.toPx(), p)
+            val tl = measurer.measure(Fmt.deg(h.temp), androidx.compose.ui.text.TextStyle(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text))
+            drawText(tl, topLeft = Offset(p.x - tl.size.width / 2f, p.y - tl.size.height - 4.dp.toPx()))
+        }
+    }
+    // rain: bar height = risk, strong blue = much rain (mm per hour)
+    Canvas(Modifier.fillMaxWidth().height(34.dp).padding(top = 4.dp)) {
+        val bw = size.width / cols / step * 0.7f
+        drawLine(Color(0x22FFFFFF), Offset(0f, size.height), Offset(size.width, size.height), 1f)
+        all.forEachIndexed { j, h ->
+            if (j / step >= cols) return@forEachIndexed
+            val c = (h.rainChance ?: 0) / 100f
+            if (c <= 0f) return@forEachIndexed
+            val mm = (h.rain ?: 0.0).toFloat()
+            val hgt = (c * size.height).coerceAtLeast(2f)
+            val x = xOf(j.toFloat(), size.width)
+            drawRoundRect(Hz.blue.copy(alpha = (0.3f + (mm / 3f).coerceAtMost(1f) * 0.7f)), Offset(x - bw / 2, size.height - hgt),
+                androidx.compose.ui.geometry.Size(bw, hgt), androidx.compose.ui.geometry.CornerRadius(2f, 2f))
+        }
+    }
+    Row(Modifier.padding(top = 2.dp)) {
+        hrs.forEachIndexed { i, h ->
+            val mm = all.drop(i * step).take(step).sumOf { it.rain ?: 0.0 }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("${h.rainChance ?: 0} %" + (if (mm >= 0.1) " · ${n(mm, 1)}" else ""), fontSize = 9.5.sp, color = if ((h.rainChance ?: 0) >= 50) Hz.blue else Hz.muted, maxLines = 1)
+                Text("${Math.round(h.gust ?: h.wind ?: 0.0)} ${h.windDir ?: ""}", fontSize = 9.5.sp, color = if ((h.gust ?: 0.0) >= 60) Hz.warnText else Hz.faint, maxLines = 1)
+            }
+        }
+    }
+    Text("Kurve: Temperatur · Balken: Regenrisiko (je dunkler, desto mehr Regen; Zahl = mm in ${step} h) · unten: Böen in km/h und Richtung",
+        fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
 }
