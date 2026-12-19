@@ -863,24 +863,30 @@ private fun AgendaSettings(tv: Boolean) {
         }
         val arts by ch.rolfwalker.hauszentrale.home.ShiftArt.arts.collectAsStateWithLifecycle()
         var artMsg by remember { mutableStateOf<Test?>(null) }
-        val pickBackup = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) scope.launch {
-                artMsg = runCatching {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        val text = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
-                        ch.rolfwalker.hauszentrale.home.ShiftArt.importBackup(text)
-                    }
-                }.fold({ (n, p) -> Test.Ok("$n Schichtarten übernommen, $p mit Bild.") }, { Test.Fail(it.message ?: "Fehler") })
-            }
-        }
+        var skLinked by remember { mutableStateOf(ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR)) }
+        var skInput by remember { mutableStateOf("") }
         if (shift.isNotBlank()) {
-            Text("Schichtbilder aus Shiftplanner", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
-            Text(if (arts.isEmpty()) "In der Shiftplanner-App: Mehr → Daten → «Schichtbilder einschliessen» an → Backup teilen → «Schichtbilder in Hauszentrale». Oder die Backup-Datei hier wählen. Danach «Übertragen» an die Boxen."
-                else "${arts.size} Schichtarten, ${arts.count { it.file != null }} mit Bild: " + arts.joinToString(", ") { it.code.ifBlank { it.name } } + ". Nach einer Änderung in Shiftplanner das Backup nochmals teilen.",
+            Text("Schichtbilder aus Schichtklar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+            Text(if (!skLinked) "Einmal einrichten: in Schichtklar unter Widgets «Skript kopieren» drücken und hier einfügen. Danach holt die Hauszentrale die Vorlagen-Bilder selbst (alle 6 Stunden) und ordnet sie den Terminen über den Code zu (F2 · Frühdienst → F2). Geht mit «Übertragen» an die Boxen."
+                else "Verbunden. ${arts.size} Vorlagen, ${arts.count { it.file != null }} mit Bild" + (arts.takeIf { it.isNotEmpty() }?.let { ": " + it.joinToString(", ") { a -> a.code.ifBlank { a.name } } } ?: "") +
+                    (ch.rolfwalker.hauszentrale.home.ShiftArt.syncedAt().takeIf { it > 0 }?.let { " · Stand ${Fmt.ago(it)}" } ?: ""),
                 fontSize = 10.5.sp, color = Hz.muted)
-            if (!tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionButton("Backup-Datei wählen", { pickBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }, primary = arts.isEmpty())
-                if (arts.isNotEmpty()) ActionButton("Bilder entfernen", { ch.rolfwalker.hauszentrale.home.ShiftArt.clear(); artMsg = null })
+            if (!skLinked) {
+                Field("Skript oder Link aus Schichtklar", skInput, { skInput = it }, secret = true, placeholder = "Schichtklar → Widgets → Skript kopieren")
+                ActionButton("Verbinden", {
+                    val link = A.schichtklarLink(skInput)
+                    if (link == null) artMsg = Test.Fail("Darin ist kein Schichtklar-Link zu finden.")
+                    else scope.launch {
+                        artMsg = Test.Running
+                        artMsg = runCatching { ch.rolfwalker.hauszentrale.home.ShiftArt.sync(link) }.fold({ (n, p) ->
+                            ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, link); skLinked = true; skInput = ""
+                            Test.Ok("$n Vorlagen geladen, $p mit Bild.")
+                        }, { Test.Fail(it.message ?: "Fehler") })
+                    }
+                }, primary = true)
+            } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Jetzt neu laden", { scope.launch { artMsg = Test.Running; artMsg = runCatching { ch.rolfwalker.hauszentrale.home.ShiftArt.sync() }.fold({ (n, p) -> Test.Ok("$n Vorlagen, $p mit Bild.") }, { Test.Fail(it.message ?: "Fehler") }) } })
+                ActionButton("Trennen", { ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, ""); ch.rolfwalker.hauszentrale.home.ShiftArt.clear(); skLinked = false; artMsg = null })
             }
             TestResult(artMsg) {}
         }

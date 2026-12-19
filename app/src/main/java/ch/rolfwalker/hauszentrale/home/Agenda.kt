@@ -60,13 +60,12 @@ object Agenda {
 
     fun account() = Settings.calAccount.coerceIn(0, Birthdays.ACCOUNTS - 1)
     fun loginReady() = Settings.calUrl.startsWith("https://") && Birthdays.user(account()).isNotBlank() && Secrets.has(Birthdays.secretId(account()))
-    fun configured() = demoOn || schichtklar() || loginReady() && (Settings.calShow.isNotEmpty() || Settings.calShift.isNotBlank())
-    fun hasShifts() = schichtklar() || Settings.calShift.isNotBlank()
+    fun configured() = demoOn || loginReady() && (Settings.calShow.isNotEmpty() || Settings.calShift.isNotBlank())
+    fun hasShifts() = Settings.calShift.isNotBlank()
 
     /** Shifts straight from Schichtklar (widget link with token): pictures, codes and colours of the shift types. */
     const val SK = "schichtklar"
-    fun schichtklar() = !demoOn && Secrets.has(Secrets.SCHICHTKLAR)
-    fun shiftCal() = if (schichtklar()) SK else Settings.calShift
+    fun shiftCal() = Settings.calShift
     fun shiftName() = Settings.calShiftName.ifBlank { "Schichten" }
 
     /** Every 15 minutes with the weather: reads again after 30 minutes (or at once after a change). */
@@ -102,12 +101,10 @@ object Agenda {
     /** Reads the chosen calendars now; returns an error text or null. */
     suspend fun refresh(ctx: Context): String? = withContext(Dispatchers.IO) {
         if (demoOn || !configured()) return@withContext null
-        val wanted = if (!loginReady()) emptyList() else (Settings.calShow + (if (schichtklar()) "" else Settings.calShift)).filter { it.isNotBlank() }.distinct()
+        val wanted = if (!loginReady()) emptyList() else (Settings.calShow + Settings.calShift).filter { it.isNotBlank() }.distinct()
         val cals = _state.value.calendars
         val all = mutableListOf<CalEvent>(); val errors = mutableListOf<String>(); var ok = false
         val today = LocalDate.now()
-        if (schichtklar()) runCatching { schichtklarEvents(Secrets.get(Secrets.SCHICHTKLAR) ?: "") }
-            .onSuccess { all += it; ok = true }.onFailure { errors += "Schichtklar: " + (it.message ?: "Fehler") }
         val from = minOf(today.minusDays(1), today.withDayOfMonth(1).minusDays(7)); val to = today.plusDays(45)
         for (href in wanted) {
             runCatching { events(href, from, to, cals.firstOrNull { it.href == href }?.color) }
@@ -326,39 +323,6 @@ object Agenda {
         if (base != null && token != null) return base.trimEnd('/') + "/api/widget/data?token=" + token
         if (Regex("[A-Za-z0-9._~-]{20,}").matches(s)) return "https://schichten.rolfwalker.ch/api/widget/data?token=$s"
         return null
-    }
-
-    /** Reads the Schichtklar plan (from the Monday before the 1st of this month, six weeks on). */
-    fun schichtklarEvents(link: String): List<CalEvent> {
-        val url = link.toHttpUrl()
-        val origin = url.scheme + "://" + url.host + (if (url.port != 443) ":" + url.port else "")
-        val body = client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
-            if (r.code == 401) error("Link ungültig, in Schichtklar neu kopieren")
-            if (!r.isSuccessful) error("HTTP ${r.code}")
-            r.body.string()
-        }
-        return parseSchichtklar(body, origin)
-    }
-
-    internal fun parseSchichtklar(body: String, origin: String): List<CalEvent> {
-        val root = kotlinx.serialization.json.Json.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject
-        fun kotlinx.serialization.json.JsonElement?.str() = (this as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
-        fun abs(p: String?) = p?.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http")) it else origin + (if (it.startsWith("/")) it else "/$it") }
-        val out = mutableListOf<CalEvent>()
-        (root["days"] as? kotlinx.serialization.json.JsonArray)?.forEach { d ->
-            val o = d as? kotlinx.serialization.json.JsonObject ?: return@forEach
-            val date = o["date"].str()?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: return@forEach
-            val s = o["shift"] as? kotlinx.serialization.json.JsonObject ?: return@forEach
-            val allDay = (s["allDay"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
-            val t1 = s["start"].str()?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            val t2 = s["end"].str()?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
-            val (start, end) = if (allDay || t1 == null || t2 == null) date.atStartOfDay() to date.plusDays(1).atStartOfDay()
-                else date.atTime(t1) to (if (t2 <= t1) date.plusDays(1) else date).atTime(t2)
-            val color = s["color"].str()?.let { cssColor(it) }
-            out += CalEvent(SK, s["name"].str() ?: s["code"].str() ?: "Schicht", start, end, allDay || t1 == null || t2 == null, null, color,
-                abs(s["thumb"].str() ?: s["image"].str()), s["code"].str()?.takeIf { it.isNotBlank() })
-        }
-        return out
     }
 
     // --- cache ---

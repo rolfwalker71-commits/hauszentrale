@@ -60,7 +60,7 @@ object Transfer {
         "wasteArea", "wasteAreaName", "atcUrl", "carddav1Url", "carddav1User", "carddav2Url", "carddav2User",
         "calUrl", "calAccount", "calShow", "calShift", "calShiftName", "shiftSymbols",
     )
-    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_DEVICE, Secrets.POSCHTE_TOKEN, Secrets.CARDDAV1_PASSWORD, Secrets.CARDDAV2_PASSWORD)
+    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_DEVICE, Secrets.POSCHTE_TOKEN, Secrets.CARDDAV1_PASSWORD, Secrets.CARDDAV2_PASSWORD, Secrets.SCHICHTKLAR)
 
     /** What a payload contains, in words, for the confirmation. */
     fun describe(p: JsonObject): List<String> {

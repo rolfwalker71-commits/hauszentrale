@@ -60,6 +60,41 @@ object ShiftArt {
         cache.put(f, bmp); return bmp
     }
 
+    /** Every 15 minutes with the monitor: fetches the templates from Schichtklar again after 6 hours. */
+    suspend fun tick() {
+        if (!::appCtx.isInitialized || !ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR)) return
+        val prefs = appCtx.getSharedPreferences("shiftart", Context.MODE_PRIVATE)
+        if (System.currentTimeMillis() - prefs.getLong("syncedAt", 0) < 6 * 3600_000L) return
+        runCatching { sync() }
+    }
+
+    /** Fetches the shift types (code, name, colour, clay picture) from Schichtklar; returns (types, with picture). */
+    suspend fun sync(link: String? = null): Pair<Int, Int> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val data = link ?: ch.rolfwalker.hauszentrale.data.Secrets.get(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR) ?: error("Kein Schichtklar-Link")
+        val url = data.replace("/api/widget/data", "/api/widget/types")
+        val origin = Regex("^https://[^/]+").find(url)?.value ?: error("Link ungültig")
+        fun get(u: String) = ch.rolfwalker.hauszentrale.net.Http.client.newCall(okhttp3.Request.Builder().url(u).header("User-Agent", ch.rolfwalker.hauszentrale.net.Http.USER_AGENT).build()).execute()
+        val body = get(url).use { r ->
+            if (r.code == 401) error("Link ungültig, in Schichtklar unter Widgets neu kopieren")
+            if (r.code == 404) error("Schichtklar kennt die Vorlagen-Schnittstelle noch nicht: Container auf das neuste Image aktualisieren")
+            if (!r.isSuccessful) error("HTTP ${r.code}")
+            r.body.string()
+        }
+        val types = (Json.parseToJsonElement(body) as? JsonObject)?.get("types") as? JsonArray ?: error("Unerwartete Antwort")
+        val list = types.mapNotNull { it as? JsonObject }.map { o ->
+            fun s(k: String) = (o[k] as? JsonPrimitive)?.contentOrNull
+            val pic = (s("thumb") ?: s("image"))?.let { p -> if (p.startsWith("http")) p else origin + p }
+            val jpg = pic?.let { p -> runCatching { get(p).use { r -> if (r.isSuccessful) r.body.bytes() else null }?.let { shrink(it) } }.getOrNull() }
+            Triple(s("code").orEmpty(), s("name").orEmpty(), s("color")?.let(::hex)) to jpg
+        }.filter { it.first.first.isNotBlank() || it.first.second.isNotBlank() }
+        if (list.isEmpty()) error("In Schichtklar sind keine Schichtarten angelegt")
+        store(list)
+        appCtx.getSharedPreferences("shiftart", Context.MODE_PRIVATE).edit().putLong("syncedAt", System.currentTimeMillis()).apply()
+        list.size to list.count { it.second != null }
+    }
+
+    fun syncedAt() = if (::appCtx.isInitialized) appCtx.getSharedPreferences("shiftart", Context.MODE_PRIVATE).getLong("syncedAt", 0) else 0L
+
     /** Takes the shift types of a Shiftplanner backup; returns (types, with picture). */
     fun importBackup(text: String): Pair<Int, Int> {
         val root = Json.parseToJsonElement(text) as? JsonObject ?: error("Keine Shiftplanner-Datei")
