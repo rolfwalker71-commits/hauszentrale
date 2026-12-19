@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,7 +54,8 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     LaunchedEffect(Unit) { HouseMonitor.refreshNow(weatherToo = true) }
     Page("Wetter " + Settings.weatherName, onBack, tv) {
         if (w == null) { Text("Wird geladen …", fontSize = 13.sp, color = Hz.muted); return@Page }
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // room around the blocks, so the orange focus ring is never cut off
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
             val travel by Travel.state.collectAsStateWithLifecycle()
             // on the TV every block is a focus stop, so ▼ walks through the page in order and the next 24 hours are not skipped
@@ -61,7 +63,9 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 if (tv) Focusable({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f) { content() } else content()
             }
             stop {
-                if (tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.weight(1f)); FoehnBox(w.foehn, box.weight(1f)) }
+                if (tv) Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NowBox(w, Modifier.weight(1f).fillMaxHeight().then(box)); FoehnBox(w.foehn, Modifier.weight(1f).fillMaxHeight().then(box))
+                }
                 else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
             }
             stop { HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8) }
