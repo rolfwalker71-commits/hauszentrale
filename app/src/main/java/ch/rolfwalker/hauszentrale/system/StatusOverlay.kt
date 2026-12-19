@@ -196,6 +196,8 @@ object StatusOverlay {
 
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(app).apply {
         text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(color); includeFontPadding = false
+        // one line, never broken at the colon of the time
+        isSingleLine = true; maxLines = 1
         typeface = ResourcesCompat.getFont(app, if (bold) R.font.barlow_bold else R.font.barlow_medium)
         setShadowLayer(4f, 0f, 1f, Color.argb(160, 0, 0, 0))
     }
