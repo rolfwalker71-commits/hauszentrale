@@ -69,8 +69,8 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * Bright map tiles, no key needed: the Swisstopo national map (pixelkarte) for Switzerland and its neighbours,
- * Esri World Topo everywhere else and where Swisstopo has none. A few kept in memory.
+ * Colourful map tiles, worldwide and without a key: Esri National Geographic up to zoom 12, closer Esri World Topo
+ * (National Geographic has only placeholders there). A few kept in memory.
  */
 object MapTiles {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -80,17 +80,8 @@ object MapTiles {
     }
     private val loading = HashSet<String>()
     private val failed = HashMap<String, Long>()
-    /** Tiles Swisstopo does not have (outside its area): taken from Esri. */
-    private val noSwiss = HashSet<String>()
     /** Changes when a tile arrived, so the map draws again. */
     val version = MutableStateFlow(0)
-
-    private fun tileLon(x: Int, z: Int) = x.toDouble() / (1 shl z) * 360 - 180
-    private fun tileLat(y: Int, z: Int): Double { val n = PI - 2 * PI * y / (1 shl z); return Math.toDegrees(kotlin.math.atan(kotlin.math.sinh(n))) }
-
-    /** Swisstopo for tiles wholly inside its area (from zoom 7, below that it is a small picture on white). */
-    private fun swiss(z: Int, x: Int, y: Int) = z >= 7 && "$z/$x/$y" !in noSwiss &&
-        tileLon(x, z) >= 5.0 && tileLon(x + 1, z) <= 11.6 && tileLat(y, z) <= 48.4 && tileLat(y + 1, z) >= 45.3
 
     fun get(z: Int, x: Int, y: Int): ImageBitmap? {
         val n = 1 shl z
@@ -109,13 +100,9 @@ object MapTiles {
                     else BitmapFactory.decodeStream(r.body.byteStream(), null, BitmapFactory.Options().apply { inPreferredConfig = android.graphics.Bitmap.Config.RGB_565 })?.asImageBitmap()
                 }
             }.getOrElse { 0 to null }
-            var img: ImageBitmap? = null
-            if (swiss(z, xx, y)) {
-                val (code, im) = load("https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/$key.jpeg")
-                img = im
-                if (im == null && code in 400..404) synchronized(loading) { noSwiss += key }
-            }
-            if (img == null) img = load("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/$z/$y/$xx").second
+            val layer = if (z <= 12) "NatGeo_World_Map" else "World_Topo_Map"
+            var img = load("https://server.arcgisonline.com/ArcGIS/rest/services/$layer/MapServer/tile/$z/$y/$xx").second
+            if (img == null && z <= 12) img = load("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/$z/$y/$xx").second
             synchronized(loading) { loading -= key; if (img == null) failed[key] = System.currentTimeMillis() }
             if (img != null) { cache.put(key, img); version.value++ }
         }
@@ -340,7 +327,7 @@ private fun FollowMap(
         // the aircraft
         val o = screen(la, lo)
         drawPlane(o, (p.track ?: 0.0).toFloat(), 20.dp.toPx(), if (p.onGround) col.copy(alpha = 0.6f) else col, p.helicopter)
-        chip(tm.measure("Karte: © swisstopo · Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
+        chip(tm.measure("Karte: National Geographic, Esri, Garmin, HERE, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
     }
 }
 
@@ -477,6 +464,6 @@ fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, 
                 drawText(t2, topLeft = Offset(left + pad, top + pad / 2 + t1.size.height))
             }
         }
-        chip(tm.measure("Karte: © swisstopo · Esri, HERE, Garmin, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), size.height - 16.dp.toPx()), Color(0xB3FFFFFF))
+        chip(tm.measure("Karte: National Geographic, Esri, Garmin, HERE, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), size.height - 16.dp.toPx()), Color(0xB3FFFFFF))
     }
 }

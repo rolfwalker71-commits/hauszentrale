@@ -407,7 +407,8 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
         val view = st.copy(planes = shown)
         motion.update(view)
         val list: @Composable (Modifier) -> Unit = { m ->
-            LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // room around the rows, so the orange focus ring is not cut off at the edges
+            LazyColumn(m, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(shown, key = { it.hex }) { p ->
                     Focusable(
                         { if (mapMode) { selected = p.hex; follow = p } else selected = if (selected == p.hex) null else p.hex }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f,
