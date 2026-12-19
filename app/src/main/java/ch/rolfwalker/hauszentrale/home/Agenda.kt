@@ -87,9 +87,8 @@ object Agenda {
     fun demo() {
         Settings.calShift = "demo-shift"; Settings.calShowRaw = "demo-cal"; if (Settings.calShiftName.isBlank()) Settings.calShiftName = "Valentyna"
         val t = LocalDate.now()
-        fun sh(n: Long, title: String, h1: Int, h2: Int) = CalEvent("demo-shift", title, t.plusDays(n).atTime(h1, 0), t.plusDays(n).atStartOfDay().plusHours(h2.toLong()), false, null, null,
-            if (title == "Frühdienst") "https://github.com/rolfwalker71-commits/hauszentrale/releases/download/v0.41.0-2026121855/icon.png" else null)
-        fun allDay(n: Long, title: String) = CalEvent("demo-shift", title, t.plusDays(n).atStartOfDay(), t.plusDays(n + 1).atStartOfDay(), true, null, null)
+        fun sh(n: Long, title: String, h1: Int, h2: Int) = CalEvent("demo-shift", title, t.plusDays(n).atTime(h1, 0), t.plusDays(n).atStartOfDay().plusHours(h2.toLong()), false, null, null, null, CODES[title])
+        fun allDay(n: Long, title: String) = CalEvent("demo-shift", title, t.plusDays(n).atStartOfDay(), t.plusDays(n + 1).atStartOfDay(), true, null, null, null, CODES[title])
         val ev = listOf(sh(0, "Frühdienst", 6, 14), sh(1, "Spätdienst", 13, 21), allDay(2, "Frei"), sh(3, "Nachtdienst", 21, 30), sh(5, "Frühdienst", 6, 14), allDay(6, "Urlaub"),
             CalEvent("demo-cal", "Zahnarzt", t.atTime(16, 30), t.atTime(17, 15), false, "Altdorf", 0xFF5B8FD9),
             CalEvent("demo-cal", "Elternabend", t.plusDays(1).atTime(19, 0), t.plusDays(1).atTime(21, 0), false, null, 0xFF4FA35B))
@@ -98,6 +97,7 @@ object Agenda {
         demoOn = true
     }
     @Volatile private var demoOn = false
+    private val CODES = mapOf("Frühdienst" to "F2", "Spätdienst" to "S1", "Nachtdienst" to "N", "Frei" to "FR", "Urlaub" to "U")
 
     /** Reads the chosen calendars now; returns an error text or null. */
     suspend fun refresh(ctx: Context): String? = withContext(Dispatchers.IO) {
@@ -155,8 +155,17 @@ object Agenda {
     fun hasOwnSymbol(title: String) = title.trim().lowercase().let { k -> Settings.shiftSymbols.any { it.substringBefore('|').lowercase() == k } }
 
     /** Look of a shift event: own symbol from the settings, else the Schichtklar code, else guessed from the name. */
-    fun look(e: CalEvent): ShiftLook =
-        if (hasOwnSymbol(e.title) || e.code.isNullOrBlank()) look(e.title, e.color) else ShiftLook(e.code, e.color ?: guess(e.title, null).color)
+    fun look(e: CalEvent): ShiftLook {
+        if (hasOwnSymbol(e.title)) return look(e.title, e.color)
+        val art = ShiftArt.find(e.code, e.title)
+        val color = art?.color ?: e.color
+        return if (!e.code.isNullOrBlank()) ShiftLook(e.code, color ?: guess(e.title, null).color) else guess(e.title, color)
+    }
+
+    fun hasPicture(e: CalEvent?) = e != null && !hasOwnSymbol(e.title) && (e.image != null || ShiftArt.find(e.code, e.title)?.file != null)
+
+    /** Redraw after the shift pictures changed. */
+    fun touch() { _state.value = _state.value.copy() }
 
     /** Symbol and colour of a shift: chosen in the settings, else guessed from the name. */
     fun look(title: String, color: Long? = null): ShiftLook {
@@ -275,7 +284,9 @@ object Agenda {
         // Schichtklar attaches the clay picture of the shift as a link (ATTACH / URL)
         val image = props.filter { it.substringBefore(':').substringBefore(';').uppercase() in setOf("ATTACH", "URL") }
             .map { it.substringAfter(':').trim() }.firstOrNull { it.startsWith("https://") && (it.contains("/uploads/") || Regex("\\.(png|jpe?g|webp)(\\?.*)?$", RegexOption.IGNORE_CASE).containsMatchIn(it)) }
-        return CalEvent(cal, title, start, end, allDay, value("LOCATION")?.let(::text)?.takeIf { it.isNotBlank() }, color, image)
+        // Shiftplanner writes "F2 · Frühdienst": code and name
+        val m = Regex("""^\s*([^\s·]{1,6})\s+·\s+(.+)$""").find(title)
+        return CalEvent(cal, m?.groupValues?.get(2)?.trim() ?: title, start, end, allDay, value("LOCATION")?.let(::text)?.takeIf { it.isNotBlank() }, color, image, m?.groupValues?.get(1))
     }
 
     private fun text(s: String) = s.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\N", " ").replace("\\\\", "\\").trim()

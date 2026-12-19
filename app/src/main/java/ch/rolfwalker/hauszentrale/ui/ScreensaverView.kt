@@ -147,8 +147,8 @@ fun ScreensaverContent() {
             val day = if (late) td.plusDays(1) else td
             if (ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) ch.rolfwalker.hauszentrale.home.Agenda.shiftsOn(day, agenda).firstOrNull()?.let { e ->
                 val look = ch.rolfwalker.hauszentrale.home.Agenda.look(e)
-                add(Note(Icons.Outlined.CalendarMonth, ch.rolfwalker.hauszentrale.home.Agenda.shiftName() + if (late) " morgen" else " heute", if (e.image != null) null else look.symbol,
-                    e.title + if (e.allDay) "" else " · " + ch.rolfwalker.hauszentrale.home.Agenda.timeText(e), Color(look.color), shift = e.takeIf { it.image != null }))
+                add(Note(Icons.Outlined.CalendarMonth, ch.rolfwalker.hauszentrale.home.Agenda.shiftName() + if (late) " morgen" else " heute", if (ch.rolfwalker.hauszentrale.home.Agenda.hasPicture(e)) null else look.symbol,
+                    e.title + if (e.allDay) "" else " · " + ch.rolfwalker.hauszentrale.home.Agenda.timeText(e), Color(look.color), shift = e.takeIf { ch.rolfwalker.hauszentrale.home.Agenda.hasPicture(it) }))
             }
             val evs = ch.rolfwalker.hauszentrale.home.Agenda.upcoming(1, agenda).filter { it.covers(day) }
             if (evs.isNotEmpty()) add(Note(Icons.Outlined.Event, if (late) "Termine morgen" else "Termine heute", null,

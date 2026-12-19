@@ -22,6 +22,7 @@ class App : Application() {
         ch.rolfwalker.hauszentrale.home.Hockey.init(this)
         ch.rolfwalker.hauszentrale.home.Poschte.init(this)
         ch.rolfwalker.hauszentrale.net.Logos.init(this)
+        ch.rolfwalker.hauszentrale.home.ShiftArt.init(this)
         ch.rolfwalker.hauszentrale.home.RobotMaps.init(this)
         // On the TV the monitor runs all the time (warning card over films); on phones only if switched on.
         if (Device.isTv(this) || Settings.monitorInBackground) MonitorService.start(this)

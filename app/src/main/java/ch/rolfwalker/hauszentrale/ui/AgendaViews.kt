@@ -51,7 +51,11 @@ fun dayLabel(d: LocalDate, today: LocalDate = LocalDate.now()) = when (d) {
 fun ShiftBadge(e: CalEvent?, size: Dp = 26.dp) {
     val look = e?.let { Agenda.look(it) }
     val version by ch.rolfwalker.hauszentrale.net.Logos.version.collectAsStateWithLifecycle()
-    val pic = remember(e?.image, version) { e?.image?.takeIf { !Agenda.hasOwnSymbol(e.title) }?.let { ch.rolfwalker.hauszentrale.net.Logos.get(it) } }
+    val arts by ch.rolfwalker.hauszentrale.home.ShiftArt.arts.collectAsStateWithLifecycle()
+    val pic = remember(e?.image, e?.code, e?.title, version, arts) {
+        if (e == null || Agenda.hasOwnSymbol(e.title)) null
+        else ch.rolfwalker.hauszentrale.home.ShiftArt.image(ch.rolfwalker.hauszentrale.home.ShiftArt.find(e.code, e.title)) ?: e.image?.let { ch.rolfwalker.hauszentrale.net.Logos.get(it) }
+    }
     if (pic != null) {
         androidx.compose.foundation.Image(pic, e?.title, Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(Color(0xFFF3EEE8)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
         return
@@ -74,7 +78,7 @@ private fun ShiftLine(d: LocalDate, st: Agenda.State, today: LocalDate, big: Boo
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(dayLabel(d, today), fontSize = if (big) 12.sp else 10.5.sp, fontWeight = if (d == today) FontWeight.Bold else FontWeight.Normal,
             color = if (d == today) Hz.text else Hz.muted, modifier = Modifier.width(if (big) 74.dp else 56.dp), maxLines = 1)
-        ShiftBadge(e, if (e?.image != null) (if (big) 34.dp else 26.dp) else if (big) 26.dp else 20.dp)
+        ShiftBadge(e, if (Agenda.hasPicture(e)) (if (big) 34.dp else 26.dp) else if (big) 26.dp else 20.dp)
         Spacer(Modifier.width(7.dp))
         Text(
             if (e == null) "frei / nichts eingetragen" else e.title + (if (s.size > 1) " +${s.size - 1}" else ""),
@@ -150,7 +154,7 @@ fun AgendaScreen(tv: Boolean, onBack: () -> Unit) {
                         Tile(tv, accent = if (i == 0L) Hz.accent else null, minHeight = 70.dp) {
                             Text(dayLabel(d, today), fontSize = 11.sp, fontWeight = if (i == 0L) FontWeight.Bold else FontWeight.Normal, color = if (i == 0L) Hz.text else Hz.muted)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                ShiftBadge(e, if (e?.image != null) 56.dp else 30.dp); Spacer(Modifier.width(10.dp))
+                                ShiftBadge(e, if (Agenda.hasPicture(e)) 56.dp else 30.dp); Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(e?.title ?: "nichts eingetragen", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (e != null) Hz.text else Hz.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (e != null) TileLine(Agenda.timeText(e) + if (s.size > 1) " · +${s.size - 1}" else "")
@@ -221,7 +225,7 @@ fun ShiftMonth(st: Agenda.State, tv: Boolean) {
                                 color = if (isToday) Hz.text else if (d.dayOfWeek.value >= 6) Hz.muted else Hz.text, modifier = Modifier.align(Alignment.TopStart))
                             if (e != null) {
                                 Box(Modifier.align(Alignment.Center).padding(top = 6.dp)) { ShiftBadge(e, cellH - 22.dp) }
-                                Text(e.code?.takeIf { e.image != null } ?: "", fontSize = 9.sp, color = Hz.muted, maxLines = 1,
+                                Text(e.code?.takeIf { Agenda.hasPicture(e) } ?: "", fontSize = 9.sp, color = Hz.muted, maxLines = 1,
                                     modifier = Modifier.align(Alignment.BottomEnd))
                             }
                             if (appts.isNotEmpty()) Row(Modifier.align(Alignment.TopEnd).padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {

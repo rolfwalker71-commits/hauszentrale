@@ -861,36 +861,30 @@ private fun AgendaSettings(tv: Boolean) {
                 })
             }
         }
-        Text("Schichtplan aus Schichtklar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
-        Text("Mit den Clay-Bildern, Codes und Farben der Schichtarten. In Schichtklar unter Widgets «Skript kopieren» drücken und hier einfügen (oder nur den Link bzw. Token). Er geht mit «Übertragen» an die Boxen.", fontSize = 10.5.sp, color = Hz.muted)
-        var sk by remember { mutableStateOf(ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR)) }
-        var skInput by remember { mutableStateOf("") }
-        var skTest by remember { mutableStateOf<Test?>(null) }
-        if (!sk) {
-            Field("Skript, Link oder Token", skInput, { skInput = it }, secret = true, placeholder = "aus Schichtklar → Widgets")
-            ActionButton("Schichtklar verbinden", {
-                val link = A.schichtklarLink(skInput)
-                if (link == null) skTest = Test.Fail("Darin ist kein Schichtklar-Link zu finden.")
-                else scope.launch {
-                    skTest = Test.Running
-                    runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { A.schichtklarEvents(link) } }
-                        .onSuccess { l ->
-                            ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, link)
-                            sk = true; skInput = ""
-                            if (shiftName.isBlank()) shiftName = "Valentyna"
-                            save()
-                            skTest = Test.Ok("Verbunden: ${l.size} Schichten, ${l.count { it.image != null }} mit Bild.")
-                        }
-                        .onFailure { skTest = Test.Fail(it.message ?: "Fehler") }
-                }
-            }, primary = true)
-        } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("✓ Verbunden", fontSize = 13.sp, color = Hz.okText)
-            ActionButton("Neu laden", { A.reload(); scope.launch { skTest = A.refresh(ctx)?.let { Test.Fail(it) } ?: Test.Ok("${A.state.value.shifts.size} Schichten geladen.") } })
-            ActionButton("Trennen", { ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, ""); sk = false; save() })
+        val arts by ch.rolfwalker.hauszentrale.home.ShiftArt.arts.collectAsStateWithLifecycle()
+        var artMsg by remember { mutableStateOf<Test?>(null) }
+        val pickBackup = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                artMsg = runCatching {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val text = ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                        ch.rolfwalker.hauszentrale.home.ShiftArt.importBackup(text)
+                    }
+                }.fold({ (n, p) -> Test.Ok("$n Schichtarten übernommen, $p mit Bild.") }, { Test.Fail(it.message ?: "Fehler") })
+            }
         }
-        TestResult(skTest) {}
-        if (shift.isNotBlank() || sk) {
+        if (shift.isNotBlank()) {
+            Text("Schichtbilder aus Shiftplanner", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+            Text(if (arts.isEmpty()) "In der Shiftplanner-App: Mehr → Daten → «Schichtbilder einschliessen» an → Backup teilen → «Schichtbilder in Hauszentrale». Oder die Backup-Datei hier wählen. Danach «Übertragen» an die Boxen."
+                else "${arts.size} Schichtarten, ${arts.count { it.file != null }} mit Bild: " + arts.joinToString(", ") { it.code.ifBlank { it.name } } + ". Nach einer Änderung in Shiftplanner das Backup nochmals teilen.",
+                fontSize = 10.5.sp, color = Hz.muted)
+            if (!tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ActionButton("Backup-Datei wählen", { pickBackup.launch(arrayOf("application/json", "application/octet-stream", "text/plain", "*/*")) }, primary = arts.isEmpty())
+                if (arts.isNotEmpty()) ActionButton("Bilder entfernen", { ch.rolfwalker.hauszentrale.home.ShiftArt.clear(); artMsg = null })
+            }
+            TestResult(artMsg) {}
+        }
+        if (shift.isNotBlank()) {
             Field("Name beim Schichtplan", shiftName, { shiftName = it.take(30) }, placeholder = "Valentyna")
             ActionButton("Name speichern", { save() })
             val titles = st.shifts.map { it.title.trim() }.distinct().sorted()

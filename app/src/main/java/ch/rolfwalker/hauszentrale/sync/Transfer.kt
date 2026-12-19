@@ -60,7 +60,7 @@ object Transfer {
         "wasteArea", "wasteAreaName", "atcUrl", "carddav1Url", "carddav1User", "carddav2Url", "carddav2User",
         "calUrl", "calAccount", "calShow", "calShift", "calShiftName", "shiftSymbols",
     )
-    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_DEVICE, Secrets.POSCHTE_TOKEN, Secrets.CARDDAV1_PASSWORD, Secrets.CARDDAV2_PASSWORD, Secrets.SCHICHTKLAR)
+    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_DEVICE, Secrets.POSCHTE_TOKEN, Secrets.CARDDAV1_PASSWORD, Secrets.CARDDAV2_PASSWORD)
 
     /** What a payload contains, in words, for the confirmation. */
     fun describe(p: JsonObject): List<String> {
@@ -75,7 +75,7 @@ object Transfer {
             if (str("weatherName").isNotBlank()) add("Wetter: ${str("weatherName")}")
             if (Secrets.HOCKEY_DEVICE in k) add("Hockey: ${str("hockeyUrl")} · Team ${str("hockeyTeam")} angemeldet")
             if (Secrets.POSCHTE_TOKEN in k) add("Poschte!: ${str("poschteUrl")} angemeldet")
-            if (Secrets.SCHICHTKLAR in k) add("Schichtklar: Schichtplan mit Bildern verbunden")
+            (p["shiftArt"] as? kotlinx.serialization.json.JsonArray)?.let { a -> add("Schichtbilder: ${a.size} Schichtarten, ${a.count { (it as? JsonObject)?.containsKey("jpg") == true }} mit Bild") }
             listOf(1 to Secrets.CARDDAV1_PASSWORD, 2 to Secrets.CARDDAV2_PASSWORD).forEach { (n, id) ->
                 if (str("carddav${n}User").isNotBlank()) add("Geburtstage, Adressbuch $n: ${str("carddav${n}User")}" + if (id in k) " mit Passwort" else "")
             }
@@ -158,6 +158,7 @@ object Transfer {
             put("calUrl", Settings.calUrl); put("calAccount", Settings.calAccount.toString()); put("calShow", Settings.calShowRaw); put("calShift", Settings.calShift); put("calShiftName", Settings.calShiftName); put("shiftSymbols", Settings.shiftSymbolsRaw)
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
+        if (ch.rolfwalker.hauszentrale.home.ShiftArt.has()) put("shiftArt", ch.rolfwalker.hauszentrale.home.ShiftArt.exportJson())
         put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
     }
 
@@ -201,6 +202,7 @@ object Transfer {
         str("people")?.takeIf { it.isNotBlank() }?.let { Settings.people = it.split(',').filter { s -> s.isNotBlank() } }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }
+        (p["shiftArt"] as? kotlinx.serialization.json.JsonArray)?.let { ch.rolfwalker.hauszentrale.home.ShiftArt.importJson(it) }
         p["notify"]?.jsonObject?.let { Notify.pair(it) }
         p["box"]?.jsonObject?.let { applyBox(it) }
         p["secrets"]?.jsonObject?.forEach { (id, v) -> if (id in secretIds) (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { Secrets.set(id, it) } }

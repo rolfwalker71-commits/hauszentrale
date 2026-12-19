@@ -38,6 +38,8 @@ class AgendaTest {
         val ics = "BEGIN:VEVENT\r\nSUMMARY:F2 · Frühdienst\r\nDTSTART:20261218T050000Z\r\nDTEND:20261218T130000Z\r\nURL:https://schichten.rolfwalker.ch/uploads/u1/abc\r\n def.png\r\nATTACH;FMTTYPE=image/png:https://schichten.rolfwalker.ch/uploads/u1/abcdef.png\r\nEND:VEVENT\r\n"
         val l = Agenda.parseIcs(ics, "c", null)
         assertEquals("https://schichten.rolfwalker.ch/uploads/u1/abcdef.png", l[0].image)
+        assertEquals("F2", l[0].code)
+        assertEquals("Frühdienst", l[0].title)
     }
 
     @Test fun parsesEvents() {
