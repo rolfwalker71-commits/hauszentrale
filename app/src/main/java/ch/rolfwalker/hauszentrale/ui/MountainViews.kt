@@ -58,25 +58,6 @@ fun MountainSection(tv: Boolean) {
     LaunchedEffect(Unit) { if (System.currentTimeMillis() - st.updatedAt > 10 * 60_000L) Mountains.refresh() }
     if (st.updatedAt == 0L) { Text("Berge Uri: wird geladen …", fontSize = 11.sp, color = Hz.muted); return }
 
-    if (st.avalanches.isNotEmpty()) {
-        SectionTitle("Lawinengefahr Uri (SLF)" + (st.avalanches.firstOrNull()?.until?.let { " · gültig bis " + Fmt.dateTime(java.time.LocalDateTime.ofInstant(it, java.time.ZoneId.systemDefault())) } ?: ""))
-        TileRows(tv, st.avalanches.map { a ->
-            1 to @Composable {
-                val c = avalancheColor(a.level)
-                Tile(tv, accent = if (a.level >= 3) c else null) {
-                    Text(a.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        BigNumber("${a.level}${a.sub ?: ""}", c, 26)
-                        Spacer(Modifier.width(8.dp))
-                        Text(Mountains.levelName(a.level), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c)
-                    }
-                    TileLine(a.problems.joinToString(", ").ifBlank { "–" })
-                    a.above?.let { TileLine("vor allem über $it m", Hz.faint) }
-                }
-            }
-        })
-    }
-
     if (st.snow.isNotEmpty()) {
         SectionTitle("Schneehöhe (SLF-Messstationen)")
         TileRows(tv, st.snow.map { s ->
@@ -126,6 +107,24 @@ fun MountainSection(tv: Boolean) {
             }
         }
         TileRows(tv, tiles)
+    }
+    if (st.avalanches.isNotEmpty()) {
+        SectionTitle("Lawinengefahr Uri (SLF)" + (st.avalanches.firstOrNull()?.until?.let { " · gültig bis " + Fmt.dateTime(java.time.LocalDateTime.ofInstant(it, java.time.ZoneId.systemDefault())) } ?: ""))
+        TileRows(tv, st.avalanches.map { a ->
+            1 to @Composable {
+                val c = avalancheColor(a.level)
+                Tile(tv, accent = if (a.level >= 3) c else null) {
+                    Text(a.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BigNumber("${a.level}${a.sub ?: ""}", c, 26)
+                        Spacer(Modifier.width(8.dp))
+                        Text(Mountains.levelName(a.level), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c)
+                    }
+                    TileLine(a.problems.joinToString(", ").ifBlank { "–" })
+                    a.above?.let { TileLine("vor allem über $it m", Hz.faint) }
+                }
+            }
+        })
     }
     Text("Daten: SLF (Lawinenbulletin, IMIS-Stationen), Pistenplan Andermatt-Sedrun-Disentis, Open-Meteo (Pollen, UV, Luft). Stand ${Fmt.ago(st.updatedAt)}" + (st.error?.let { " · $it" } ?: ""), fontSize = 10.sp, color = Hz.faint)
 }

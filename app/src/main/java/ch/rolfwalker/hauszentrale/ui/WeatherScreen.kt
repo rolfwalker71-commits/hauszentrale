@@ -55,10 +55,15 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(14.dp)
             val travel by Travel.state.collectAsStateWithLifecycle()
-            if (travel.warnings.any { it.level >= 2 }) WarningsBox(travel, box.fillMaxWidth())
-            if (tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.weight(1f)); FoehnBox(w.foehn, box.weight(1f)) }
-            else { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
-            HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8)
+            // on the TV every block is a focus stop, so ▼ walks through the page in order and the next 24 hours are not skipped
+            val stop = @Composable { content: @Composable () -> Unit ->
+                if (tv) Focusable({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f) { content() } else content()
+            }
+            stop {
+                if (tv) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.weight(1f)); FoehnBox(w.foehn, box.weight(1f)) }
+                else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
+            }
+            stop { HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8) }
             Text("Nächste Tage", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
             TileRows(tv, w.days.map { d ->
                 1 to @Composable {
@@ -80,6 +85,8 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 }
             })
             MountainSection(tv)
+            // warnings (storm, avalanches …) at the end of the page, not on top
+            if (travel.warnings.any { it.level >= 2 }) stop { WarningsBox(travel, box.fillMaxWidth()) }
             Text("Daten: Open-Meteo. Föhn aus dem Druckunterschied Lugano–Zürich (ab 4 hPa möglich, ab 6 hPa Föhn, ab 10 hPa stark).", fontSize = 10.sp, color = Hz.faint)
         }
     }
