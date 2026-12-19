@@ -452,6 +452,7 @@ private fun PlaneRow(p: Plane, focused: Boolean, favorite: Boolean = false) {
                 }
             }
             val route = listOfNotNull(p.fromName, p.toName).takeIf { it.size == 2 }?.joinToString(" → ") ?: p.route
+                ?: p.routeDoubt?.let { "Strecke unklar (Datenbank: $it passt nicht)" }
             Text(listOfNotNull(route, p.typeName ?: p.type).joinToString(" · ").ifBlank { p.reg ?: "" }, fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Column(horizontalAlignment = Alignment.End) {

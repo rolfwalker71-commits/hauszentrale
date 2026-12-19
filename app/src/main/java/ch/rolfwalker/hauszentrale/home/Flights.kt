@@ -58,6 +58,8 @@ data class Plane(
     val fromLon: Double? = null,
     val toLat: Double? = null,
     val toLon: Double? = null,
+    /** The route the database gave ("SVQ → STN") when it cannot be this flight's; from and to are then empty. */
+    val routeDoubt: String? = null,
 ) {
     /** How people say it: LX 1612, else the callsign or the registration. */
     val label: String get() = flight?.takeIf { it.isNotBlank() } ?: callsign?.takeIf { it.isNotBlank() } ?: reg ?: hex.uppercase()
@@ -429,7 +431,7 @@ object Flights {
         val info = o.o("info")
         val airline = info.o("airline")
         fun place(p: JsonObject?) = p?.let { it.s("iata") ?: it.s("icao") }
-        return Plane(
+        val raw = Plane(
             hex = o.s("hex") ?: return null,
             callsign = o.s("callsign")?.trim(),
             flight = info.s("flight"),
@@ -462,6 +464,44 @@ object Flights {
             toLat = info.o("to").d("lat"),
             toLon = info.o("to").d("lon"),
         )
+        return checked(raw)
+    }
+
+    /**
+     * Routes come from a database by callsign; airlines reuse callsigns (Ryanair, easyJet), so it is sometimes
+     * another flight's route. Dropped when the aircraft is far off the line between the airports or flies away
+     * from the destination.
+     */
+    internal fun checked(p: Plane): Plane {
+        val fl = p.fromLat; val fo = p.fromLon; val tl = p.toLat; val to = p.toLon
+        if (fl == null || fo == null || tl == null || to == null || p.onGround) return p
+        val total = gcKm(fl, fo, tl, to)
+        val dFrom = gcKm(fl, fo, p.lat, p.lon); val dTo = gcKm(p.lat, p.lon, tl, to)
+        if (total < 50 || dFrom < 120 || dTo < 120) return p
+        val detour = (dFrom + dTo) / total
+        val heading = p.track?.let { t ->
+            val b = bearing(p.lat, p.lon, tl, to)
+            kotlin.math.abs(((t - b + 540) % 360) - 180)
+        }
+        val wrong = detour > 1.3 || (heading != null && heading > 100 && dTo > 200)
+        if (!wrong) return p
+        return p.copy(
+            from = null, to = null, fromName = null, toName = null, fromLat = null, fromLon = null, toLat = null, toLon = null,
+            routeDoubt = "${p.from ?: "?"} → ${p.to ?: "?"}",
+        )
+    }
+
+    private fun gcKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val p1 = Math.toRadians(lat1); val p2 = Math.toRadians(lat2)
+        val a = Math.pow(kotlin.math.sin((p2 - p1) / 2), 2.0) + kotlin.math.cos(p1) * kotlin.math.cos(p2) * Math.pow(kotlin.math.sin(Math.toRadians(lon2 - lon1) / 2), 2.0)
+        return 2 * 6371.0 * kotlin.math.asin(kotlin.math.sqrt(a.coerceIn(0.0, 1.0)))
+    }
+
+    private fun bearing(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val p1 = Math.toRadians(lat1); val p2 = Math.toRadians(lat2); val dl = Math.toRadians(lon2 - lon1)
+        val y = kotlin.math.sin(dl) * kotlin.math.cos(p2)
+        val x = kotlin.math.cos(p1) * kotlin.math.sin(p2) - kotlin.math.sin(p1) * kotlin.math.cos(p2) * kotlin.math.cos(dl)
+        return (Math.toDegrees(kotlin.math.atan2(y, x)) + 360) % 360
     }
 
     // --- notes over running apps ----------------------------------------------------------------------------

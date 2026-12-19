@@ -224,7 +224,7 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
 
     fun take(p: Plane, at: Long) {
         // keep what the live list knew about the route when the worldwide lookup has none
-        plane = p.copy(
+        plane = if (p.routeDoubt != null) p else p.copy(
             from = p.from ?: plane.from, to = p.to ?: plane.to, fromName = p.fromName ?: plane.fromName, toName = p.toName ?: plane.toName,
             fromLat = p.fromLat ?: plane.fromLat, fromLon = p.fromLon ?: plane.fromLon, toLat = p.toLat ?: plane.toLat, toLon = p.toLon ?: plane.toLon,
             airline = p.airline ?: plane.airline, airlineIcao = p.airlineIcao ?: plane.airlineIcao, airlineLogo = p.airlineLogo ?: plane.airlineLogo,
@@ -361,6 +361,7 @@ private fun FollowDetails(
                 val route = when {
                     p.fromName != null || p.toName != null ->
                         "${p.fromName ?: "?"}${p.from?.let { " ($it)" } ?: ""} → ${p.toName ?: "?"}${p.to?.let { " ($it)" } ?: ""}"
+                    p.routeDoubt != null -> "Strecke unklar: die Datenbank nennt ${p.routeDoubt}, das passt nicht zu diesem Flug"
                     else -> "Strecke unbekannt"
                 }
                 Text(route, fontSize = 12.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
