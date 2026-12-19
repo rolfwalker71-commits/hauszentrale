@@ -120,10 +120,31 @@ object StatusOverlay {
         }
 
         // clock
+        // clock: big time, weekday and date below, then the weather at home
         if (!own && Settings.statusClock) {
-            val now = LocalTime.now()
-            items += pill(null) { addView(text("%02d:%02d".format(now.hour, now.minute), 15f, Color.WHITE, bold = true)) }
-            sig.append("c${now.hour}${now.minute}")
+            val now = java.time.LocalDateTime.now()
+            val w = HouseMonitor.state.value.weather
+            items += pill(null, big = true) {
+                addView(LinearLayout(app).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.END
+                    addView(text("%02d:%02d".format(now.hour, now.minute), 26f, Color.WHITE, bold = true))
+                    addView(text(DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.".format(now.dayOfMonth, now.monthValue), 11f, Color.rgb(200, 205, 212)),
+                        LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2f) })
+                })
+                if (w != null) {
+                    addView(View(app).apply { setBackgroundColor(Color.argb(60, 255, 255, 255)) },
+                        LinearLayout.LayoutParams(dp(1f), dp(30f)).apply { marginStart = dp(10f); marginEnd = dp(9f) })
+                    val night = w.sunrise != null && w.sunset != null && (now.isBefore(w.sunrise) || now.isAfter(w.sunset))
+                    addView(LinearLayout(app).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                        addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(20f))) }, LinearLayout.LayoutParams(dp(20f), dp(20f)))
+                        addView(text(Math.round(w.temp).toString() + "°", 14f, Color.WHITE, bold = true),
+                            LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(1f) })
+                    })
+                    sig.append("w${w.sky}${Math.round(w.temp)}$night")
+                }
+            }
+            sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
         }
 
         if (items.isEmpty()) { remove(); return }
@@ -161,11 +182,13 @@ object StatusOverlay {
         view = null; lastSignature = ""; occupiesTopRight = false
     }
 
-    private fun pill(accent: Int?, content: LinearLayout.() -> Unit) = LinearLayout(app).apply {
+    private val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
+    private fun pill(accent: Int?, big: Boolean = false, content: LinearLayout.() -> Unit) = LinearLayout(app).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(10f), dp(4f), dp(11f), dp(4f))
+        if (big) setPadding(dp(12f), dp(6f), dp(12f), dp(6f)) else setPadding(dp(10f), dp(4f), dp(11f), dp(4f))
         background = GradientDrawable().apply {
-            cornerRadius = dp(14f).toFloat(); setColor(Color.argb(205, 16, 20, 27))
+            cornerRadius = dp(if (big) 16f else 14f).toFloat(); setColor(Color.argb(205, 16, 20, 27))
             setStroke(dp(1f), if (accent != null) Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)) else Color.argb(60, 255, 255, 255))
         }
         content()
