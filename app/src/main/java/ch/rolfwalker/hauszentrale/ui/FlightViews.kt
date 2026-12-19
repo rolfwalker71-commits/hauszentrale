@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +62,7 @@ import ch.rolfwalker.hauszentrale.home.Plane
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -312,27 +314,59 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
     val now = rememberNow()
     val clock = rememberFrameClock()
     val motion = remember { PlaneMotion() }
-    Page("Flüge über dem Haus", onBack, tv) {
+    var follow by remember { mutableStateOf<Plane?>(null) }
+    var panel by remember { mutableStateOf<String?>(null) } // "search" or "place"
+    var query by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Plane>>(emptyList()) }
+    var findMsg by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    follow?.let { f -> FlightFollow(f, tv) { selected = f.hex; follow = null }; return }
+    Page(st.area?.let { "Flüge um ${it.name}" } ?: "Flüge über dem Haus", onBack, tv) {
         if (!st.configured) { Text("Noch nicht eingerichtet: Einstellungen → Flüge (Adresse und Schlüssel des Überflug-Servers).", fontSize = 13.sp, color = Hz.muted); return@Page }
         val head = when {
             st.error != null && st.planes.isEmpty() -> st.error!!
             st.at == 0L -> "Verbinde …"
-            else -> (if (st.planes.size == 1) "1 Flugzeug" else "${st.planes.size} Flugzeuge") + " im Umkreis von ${st.radiusKm.toInt()} km · " + if (st.live) "live" else "Stand ${java.time.Instant.ofEpochMilli(st.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
+            else -> (if (st.planes.size == 1) "1 Flugzeug" else "${st.planes.size} Flugzeuge") + " im Umkreis von ${st.radiusKm.toInt()} km" + (st.area?.let { " um ${it.name}" } ?: "") + " · " + if (st.live) "live" else "Stand ${java.time.Instant.ofEpochMilli(st.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted, modifier = Modifier.weight(1f))
             if (atcUrl.isNotBlank()) {
                 val ph = radio.phase
                 if (ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.ERROR) Text(radio.error ?: "", fontSize = 11.sp, color = Hz.warnText)
+                else if (ph != ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.OFF) Text(radio.station ?: "Frequenz nicht angegeben", fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 260.dp))
                 ActionButton(
                     when (ph) { ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.PLAYING -> "Funk aus"; ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.LOADING -> "Funk lädt …"; else -> "Funk an" },
                     { if (ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.OFF || ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.ERROR) ch.rolfwalker.hauszentrale.home.AtcRadio.start(atcUrl) else ch.rolfwalker.hauszentrale.home.AtcRadio.stop() },
                     primary = ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.PLAYING,
                 )
             }
+            ActionButton("Suchen", { panel = if (panel == "search") null else "search" }, primary = panel == "search")
+            ActionButton("Ort: " + (st.area?.name?.substringBefore(' ') ?: "Zuhause"), { panel = if (panel == "place") null else "place" }, primary = panel == "place")
             ActionButton("Karte", { mapMode = true }, primary = mapMode)
             ActionButton("Radar", { mapMode = false }, primary = !mapMode)
             if (mapMode) ActionButton(if (zoom > 1f) "Ganzes Gebiet" else "Näher", { zoom = if (zoom > 1f) 1f else 2.5f })
+        }
+        if (panel == "place") Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ActionButton("Zuhause", { Flights.setArea(null); selected = null; panel = null }, primary = st.area == null)
+            Flights.AREAS.forEach { a -> ActionButton(a.name, { Flights.setArea(a); selected = null; zoom = 1f; panel = null }, primary = st.area == a) }
+        }
+        if (panel == "search") {
+            fun run() {
+                scope.launch {
+                    findMsg = "Suche …"; found = emptyList()
+                    runCatching { Flights.find(query) }.onSuccess { list ->
+                        found = list
+                        findMsg = when (list.size) { 0 -> "Gerade nicht in der Luft oder nicht empfangen"; 1 -> null; else -> "${list.size} Flugzeuge gefunden" }
+                        if (list.size == 1) { follow = list[0]; panel = null }
+                    }.onFailure { findMsg = it.message ?: "Fehler" }
+                }
+            }
+            Row(Modifier.padding(top = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HzField("Flugnummer, Rufzeichen oder Kennzeichen", query, { query = it }, Modifier.width(if (tv) 380.dp else 220.dp), placeholder = "LX 38, SWR38, HB-JNA")
+                ActionButton("Finden", { run() }, primary = true)
+                findMsg?.let { Text(it, fontSize = 11.sp, color = Hz.muted) }
+                found.takeIf { it.size > 1 }?.take(4)?.forEach { f -> ActionButton(f.label + (f.to?.let { " → $it" } ?: ""), { follow = f; panel = null }) }
+            }
         }
         val favs = ch.rolfwalker.hauszentrale.data.Settings.flightFavorites.ifEmpty { st.favorites.keys.toList() }
         if (favs.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -365,7 +399,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(shown, key = { it.hex }) { p ->
                     Focusable(
-                        { selected = if (selected == p.hex) null else p.hex }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f,
+                        { if (mapMode) { selected = p.hex; follow = p } else selected = if (selected == p.hex) null else p.hex }, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.01f,
                         onLongClick = { Flights.toggleFavorite(p) },
                         onFocus = { if (it && tv) selected = p.hex },
                     ) { f ->
@@ -374,7 +408,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
                 }
             }
         }
-        val map: @Composable (Modifier) -> Unit = { m -> if (mapMode) FlightMap(view, selected, { clock.value }, motion, zoom, m) else Radar(view, selected, { clock.value }, motion, m) }
+        val map: @Composable (Modifier) -> Unit = { m -> if (mapMode) { if (st.area != null) AreaMap(view, selected, { clock.value }, motion, zoom, m) else FlightMap(view, selected, { clock.value }, motion, zoom, m) } else Radar(view, selected, { clock.value }, motion, m) }
         if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             map(if (mapMode) Modifier.weight(1.25f).fillMaxHeight() else Modifier.fillMaxHeight().aspectRatio(1f))
             list(Modifier.weight(1f).fillMaxHeight())
@@ -465,7 +499,7 @@ private fun Radar(st: FlightState, selected: String?, now: () -> Long, motion: P
             return Offset(c.x + k * sin(a).toFloat(), c.y - k * cos(a).toFloat())
         }
         // the view of the landscape (Bristen)
-        drawArc(Hz.teal.copy(alpha = 0.10f), (SkyGeo.AZ_LEFT - 90).toFloat(), 60f, true, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r))
+        if (st.area == null) drawArc(Hz.teal.copy(alpha = 0.10f), (SkyGeo.AZ_LEFT - 90).toFloat(), 60f, true, Offset(c.x - r, c.y - r), Size(2 * r, 2 * r))
         listOf(10.0, 25.0, km).distinct().filter { it <= km }.forEach { ring ->
             val rr = (ring / km * r).toFloat()
             drawCircle(Color.White.copy(alpha = 0.12f), rr, c, style = Stroke(1.dp.toPx(), pathEffect = if (ring == km) null else PathEffect.dashPathEffect(floatArrayOf(6f, 6f))))

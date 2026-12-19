@@ -16,6 +16,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.double
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -51,6 +54,10 @@ data class Plane(
     val to: String?,
     val fromName: String?,
     val toName: String?,
+    val fromLat: Double? = null,
+    val fromLon: Double? = null,
+    val toLat: Double? = null,
+    val toLon: Double? = null,
 ) {
     /** How people say it: LX 1612, else the callsign or the registration. */
     val label: String get() = flight?.takeIf { it.isNotBlank() } ?: callsign?.takeIf { it.isNotBlank() } ?: reg ?: hex.uppercase()
@@ -92,6 +99,8 @@ data class FlightState(
     val homeLon: Double = 0.0,
     /** Favourite callsign → the aircraft while it flies, null when it is not in the air; missing = not checked yet. */
     val favorites: Map<String, Plane?> = emptyMap(),
+    /** The place the live view looks at instead of the house (e.g. an airport), or null for home. */
+    val area: Flights.Area? = null,
 )
 
 /**
@@ -99,6 +108,26 @@ data class FlightState(
  * (5 s), otherwise its latest background snapshot every minute (for the notes over running apps).
  */
 object Flights {
+    /** A place to watch instead of the house. */
+    data class Area(val name: String, val lat: Double, val lon: Double)
+
+    val AREAS = listOf(
+        Area("LSZH Zürich", 47.4581, 8.5481), Area("LFSB Basel", 47.5896, 7.5299), Area("LSZB Bern", 46.9141, 7.4971),
+        Area("LSGG Genf", 46.2381, 6.1090), Area("LSZA Lugano", 46.0040, 8.9106), Area("LSZC Buochs", 46.9744, 8.3969),
+    )
+
+    @Volatile private var area: Area? = null
+
+    private fun watchMessage(): String = area?.let { """{"watch":{"lat":${it.lat},"lon":${it.lon}}}""" } ?: """{"watch":"home"}"""
+
+    /** Live view around another place (null: the house again); only while the flight screen is open. */
+    @Synchronized fun setArea(a: Area?) {
+        if (a == area) return
+        area = a
+        _state.value = _state.value.copy(planes = emptyList(), trails = emptyMap(), at = 0, area = a, error = null)
+        socket?.send(watchMessage())
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val _state = MutableStateFlow(FlightState())
     val state: StateFlow<FlightState> = _state
@@ -163,7 +192,11 @@ object Flights {
 
     /** The flight screen: live every 5 s. */
     @Synchronized fun acquireLive() { liveUsers++; update() }
-    @Synchronized fun releaseLive() { liveUsers = (liveUsers - 1).coerceAtLeast(0); update() }
+    @Synchronized fun releaseLive() {
+        liveUsers = (liveUsers - 1).coerceAtLeast(0)
+        if (liveUsers == 0 && area != null) { area = null; socket?.send(watchMessage()); _state.value = _state.value.copy(planes = emptyList(), trails = emptyMap(), at = 0, area = null) }
+        update()
+    }
 
     /** The home screen: the server's own background data every 20 s (no extra requests to the sources). */
     @Synchronized fun acquireView() { viewUsers++; update() }
@@ -233,6 +266,22 @@ object Flights {
         else { Settings.flightFavorites = Settings.flightFavorites + cs; synchronized(this) { update() }; scope.launch { checkFavorites() } }
     }
 
+    /** One aircraft anywhere (the server follows it worldwide), with its trail of the last two hours, oldest first. */
+    suspend fun track(hex: String): Pair<Plane?, List<Pair<Double, Double>>> {
+        val o = get("/api/track/" + hex.lowercase()) ?: return null to emptyList()
+        val plane = o.o("aircraft")?.let { runCatching { plane(it) }.getOrNull() }
+        val trail = o.a("trail")?.mapNotNull { e -> runCatching { val a = e.jsonArray; a[0].jsonPrimitive.double to a[1].jsonPrimitive.double }.getOrNull() }.orEmpty()
+        return plane to trail
+    }
+
+    /** Flights for a flight number, callsign or registration, worldwide; empty when none is in the air. */
+    suspend fun find(input: String): List<Plane> {
+        val q = input.trim()
+        require(q.length in 2..12) { "Bitte eine Flugnummer wie LX 38, ein Rufzeichen wie SWR38 oder ein Kennzeichen wie HB-JNA" }
+        val o = get("/api/find?q=" + java.net.URLEncoder.encode(q, "UTF-8")) ?: error("Server nicht eingerichtet")
+        return o.a("aircraft")?.mapNotNull { runCatching { plane(it.jsonObject) }.getOrNull() }.orEmpty()
+    }
+
     private val favLock = kotlinx.coroutines.sync.Mutex()
 
     suspend fun checkFavorites() {
@@ -280,7 +329,7 @@ object Flights {
         } ?: return
         socket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                webSocket.send("""{"watch":"home"}""")
+                webSocket.send(watchMessage())
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -350,6 +399,14 @@ object Flights {
     // --- parsing --------------------------------------------------------------------------------------------
 
     private fun take(snap: JsonObject, live: Boolean) {
+        val a = area
+        val tgt = snap.o("target")
+        if (a != null) {
+            // a background snapshot is the house; a late live one may still be the previous place
+            if (!live) return
+            val tl = tgt.d("lat"); val tn = tgt.d("lon")
+            if (tl == null || tn == null || kotlin.math.abs(tl - a.lat) > 0.05 || kotlin.math.abs(tn - a.lon) > 0.05) return
+        }
         val at = snap.l("at") ?: System.currentTimeMillis()
         val radius = snap.o("target").d("radiusKm") ?: _state.value.radiusKm
         val planes = snap.a("aircraft")?.mapNotNull { runCatching { plane(it.jsonObject) }.getOrNull() }.orEmpty()
@@ -364,8 +421,8 @@ object Flights {
         if (stale && viewUsers > 0 && !staleFallback) synchronized(this) { staleFallback = true; update() }
         if (stale && staleFallback) return
         val target = snap.o("target")
-        _state.value = FlightState(true, if (stale) emptyList() else planes, at, radius, live, null, trails, target.d("lat") ?: 0.0, target.d("lon") ?: 0.0, _state.value.favorites)
-        if (!stale) note(planes)
+        _state.value = FlightState(true, if (stale) emptyList() else planes, at, radius, live, null, trails, target.d("lat") ?: 0.0, target.d("lon") ?: 0.0, _state.value.favorites, a)
+        if (!stale && a == null) note(planes)
     }
 
     private fun plane(o: JsonObject): Plane? {
@@ -400,6 +457,10 @@ object Flights {
             to = place(info.o("to")),
             fromName = info.o("from").let { it.s("city") ?: it.s("name") },
             toName = info.o("to").let { it.s("city") ?: it.s("name") },
+            fromLat = info.o("from").d("lat"),
+            fromLon = info.o("from").d("lon"),
+            toLat = info.o("to").d("lat"),
+            toLon = info.o("to").d("lon"),
         )
     }
 
