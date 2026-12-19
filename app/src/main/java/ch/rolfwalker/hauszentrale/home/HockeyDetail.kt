@@ -24,6 +24,20 @@ data class HSched(
     val score get() = if (homeScore != null && awayScore != null) "$homeScore:$awayScore" else null
 }
 
+/** One line of the full league table. */
+data class HTableRow(
+    val rank: Int, val team: HTeam, val gp: Int, val pts: Int, val w: Int, val otw: Int, val sow: Int, val otl: Int, val sol: Int, val l: Int,
+    val gf: Int, val ga: Int, val streak: List<String>, val breakAfter: Boolean,
+)
+data class HSplit(val games: Int, val wins: Int, val otWins: Int, val otLosses: Int, val losses: Int, val points: Int, val gf: Int, val ga: Int)
+data class HPeriod(val label: String, val gf: Int, val ga: Int)
+/** Season figures of the team (regular season). */
+data class HSeason(
+    val games: Int, val home: HSplit, val away: HSplit, val periods: List<HPeriod>,
+    val shotsFor: Double?, val shotsAgainst: Double?, val shootPct: Double?, val savePct: Double?,
+    val ppGoals: Int, val ppOpp: Int, val pkSit: Int, val pkGa: Int,
+)
+
 /**
  * The extra figures for the hockey page (only while it is open) and the events of a running game (also in the
  * background on the TV, for the notifications): one game in full, last and next games, the team's scorers.
@@ -38,6 +52,11 @@ object HockeyDetail {
         val last: List<HSched> = emptyList(),
         val next: List<HSched> = emptyList(),
         val leaders: List<HLeader> = emptyList(),
+        val table: List<HTableRow> = emptyList(),
+        val season: HSeason? = null,
+        /** Head to head with the next opponent, newest first. */
+        val h2hOpp: HTeam? = null,
+        val h2h: List<HSched> = emptyList(),
         val loadedAt: Long = 0,
     )
 
@@ -45,6 +64,8 @@ object HockeyDetail {
     val detail: StateFlow<Detail> = _detail
     private var leadersAt = 0L
     private var leadersTeam = ""
+    private var extrasAt = 0L
+    private var extrasKey = ""
 
     fun clear() { _detail.value = Detail(); leadersAt = 0 }
 
@@ -77,8 +98,39 @@ object HockeyDetail {
                 _detail.value = _detail.value.copy(leaders = l.take(10)); leadersAt = System.currentTimeMillis(); leadersTeam = team
             }
         }
+        // table, season figures and head to head change slowly: every 10 minutes
+        val opp = g?.takeIf { !it.finished }?.let { if (it.isHome) it.away.team else it.home.team }
+            ?: next.firstOrNull()?.let { if (it.home.id == team) it.away else it.home }
+        val key = team + "|" + opp?.id
+        if (key != extrasKey || System.currentTimeMillis() - extrasAt > 10 * 60_000) {
+            val table = runCatching { get("/api/standings")?.o("data")?.a("rows")?.mapNotNull { it.obj()?.let(::tableRow) } }.getOrNull()
+            val season = runCatching { get("/api/season-stats?team=$team")?.o("data")?.let(::season) }.getOrNull()
+            val h2h = opp?.let { o ->
+                runCatching { get("/api/h2h?a=$team&b=${o.id}&seasons=4")?.o("data")?.a("seasons")?.flatMap { se -> se.obj()?.a("games")?.mapNotNull { it.obj()?.let(::sched) }.orEmpty() } }.getOrNull()
+            }
+            val c = _detail.value
+            _detail.value = c.copy(
+                table = table ?: c.table, season = season ?: c.season,
+                h2hOpp = opp, h2h = (h2h ?: c.h2h.takeIf { c.h2hOpp?.id == opp?.id }.orEmpty()).filter { it.status == "finished" }.sortedByDescending { it.date },
+            )
+            if (table != null) { extrasAt = System.currentTimeMillis(); extrasKey = key }
+        }
         val cur = _detail.value
-        _detail.value = (full ?: Detail()).copy(last = last, next = next, leaders = cur.leaders, loadedAt = System.currentTimeMillis())
+        _detail.value = (full ?: Detail()).copy(
+            last = last, next = next, leaders = cur.leaders, table = cur.table, season = cur.season, h2hOpp = cur.h2hOpp, h2h = cur.h2h,
+            loadedAt = System.currentTimeMillis(),
+        )
+    }
+
+    /** Debug preview, see Hockey.demo. */
+    internal fun demo(o: JsonObject) {
+        val g = o.o("game")?.let(::parseGame) ?: Detail()
+        _detail.value = g.copy(
+            last = o.a("last")?.mapNotNull { it.obj()?.let(::sched) }.orEmpty(), next = o.a("next")?.mapNotNull { it.obj()?.let(::sched) }.orEmpty(),
+            leaders = o.a("leaders")?.mapNotNull { it.obj()?.let(::leader) }.orEmpty(), table = o.a("table")?.mapNotNull { it.obj()?.let(::tableRow) }.orEmpty(),
+            season = o.o("season")?.let(::season), h2hOpp = o.o("h2hOpp")?.let { team(it, null) },
+            h2h = o.a("h2h")?.mapNotNull { it.obj()?.let(::sched) }.orEmpty(), loadedAt = System.currentTimeMillis(),
+        )
     }
 
     internal fun parseGame(d: JsonObject): Detail {
@@ -119,6 +171,29 @@ object HockeyDetail {
         o.s("id") ?: return null, o.s("date").orEmpty(), o.s("time"), o.s("status") ?: "scheduled", o.s("decision"),
         team(o.o("home"), o.s("homeTeamId")), team(o.o("away"), o.s("awayTeamId")), o.l("homeScore")?.toInt(), o.l("awayScore")?.toInt(),
     )
+
+    internal fun tableRow(o: JsonObject): HTableRow? {
+        val id = o.s("teamId") ?: return null
+        fun i(k: String) = o.l(k)?.toInt() ?: 0
+        return HTableRow(
+            i("rank"), team(o.o("team"), id), i("gamesPlayed"), i("points"), i("wins"), i("overtimeWins"), i("shootoutWins"),
+            i("overtimeLosses"), i("shootoutLosses"), i("losses"), i("goalsFor"), i("goalsAgainst"), strings(o, "streak"), o.b("zoneBreakAfter") ?: false,
+        )
+    }
+
+    internal fun season(o: JsonObject): HSeason {
+        fun split(x: JsonObject?): HSplit {
+            fun i(k: String) = x?.l(k)?.toInt() ?: 0
+            return HSplit(i("games"), i("wins"), i("otWins"), i("otLosses"), i("losses"), i("points"), i("gf"), i("ga"))
+        }
+        val sh = o.o("shots"); val st = o.o("specialTeams")
+        return HSeason(
+            o.l("games")?.toInt() ?: 0, split(o.o("home")), split(o.o("away")),
+            o.a("periods")?.mapNotNull { it.obj() }?.map { HPeriod(it.s("label").orEmpty(), it.l("gf")?.toInt() ?: 0, it.l("ga")?.toInt() ?: 0) }.orEmpty(),
+            sh?.d("forPerGame"), sh?.d("againstPerGame"), sh?.d("shootingPct"), sh?.d("savePct"),
+            st?.l("ppGoals")?.toInt() ?: 0, st?.l("ppOpportunities")?.toInt() ?: 0, st?.l("pkSituations")?.toInt() ?: 0, st?.l("pkGoalsAgainst")?.toInt() ?: 0,
+        )
+    }
 
     private fun strings(o: JsonObject, key: String) = o.a(key)?.mapNotNull { (it as? JsonPrimitive)?.content }.orEmpty()
 

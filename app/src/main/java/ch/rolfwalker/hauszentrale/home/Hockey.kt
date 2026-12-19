@@ -69,7 +69,7 @@ object Hockey {
 
     fun init(ctx: Context) { app = ctx.applicationContext; _state.value = State(configured = configured()) }
 
-    fun configured() = Settings.hockeyUrl.startsWith("https://") && Settings.hockeyTeam.isNotBlank() && Secrets.has(Secrets.HOCKEY_DEVICE)
+    fun configured() = (ch.rolfwalker.hauszentrale.BuildConfig.DEBUG && ::app.isInitialized && java.io.File(app.getExternalFilesDir(null), "hockeydemo.json").exists()) || Settings.hockeyUrl.startsWith("https://") && Settings.hockeyTeam.isNotBlank() && Secrets.has(Secrets.HOCKEY_DEVICE)
 
     @Synchronized fun acquireView() { users++; update(); scope.launch { refresh() } }
     @Synchronized fun releaseView() { users = (users - 1).coerceAtLeast(0); update() }
@@ -94,6 +94,7 @@ object Hockey {
     }
 
     suspend fun refresh(): String? = withContext(Dispatchers.IO) {
+        if (demo()) return@withContext null
         if (!configured()) { _state.value = State(); return@withContext "Nicht eingerichtet" }
         val err = runCatching { load() }.exceptionOrNull()?.let { it.message ?: "Fehler" }
         if (err != null) _state.value = _state.value.copy(configured = true, error = err)
@@ -124,6 +125,20 @@ object Hockey {
         if (users > 0) runCatching { HockeyDetail.loadPage(st) }
     }
 
+
+    /**
+     * Debug preview without a login: `hockeydemo.json` in the app folder on the external storage (only reachable by adb)
+     * holds a «gameday» answer plus the page data. Nothing is fetched or sent.
+     */
+    private fun demo(): Boolean {
+        if (!ch.rolfwalker.hauszentrale.BuildConfig.DEBUG) return false
+        val f = java.io.File(app.getExternalFilesDir(null), "hockeydemo.json")
+        if (!f.exists()) return false
+        val o = runCatching { json.parseToJsonElement(f.readText()).obj() }.getOrNull() ?: return false
+        _state.value = parse(o.o("gameday").toString())
+        HockeyDetail.demo(o)
+        return true
+    }
 
     private const val COOKIE = "hk_device"
 
