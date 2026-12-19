@@ -18,6 +18,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +48,12 @@ fun dayLabel(d: LocalDate, today: LocalDate = LocalDate.now()) = when (d) {
 @Composable
 fun ShiftBadge(e: CalEvent?, size: Dp = 26.dp) {
     val look = e?.let { Agenda.look(it.title, it.color) }
+    val version by ch.rolfwalker.hauszentrale.net.Logos.version.collectAsStateWithLifecycle()
+    val pic = remember(e?.image, version) { e?.image?.takeIf { !Agenda.hasOwnSymbol(e.title) }?.let { ch.rolfwalker.hauszentrale.net.Logos.get(it) } }
+    if (pic != null) {
+        androidx.compose.foundation.Image(pic, e?.title, Modifier.size(size).clip(RoundedCornerShape(size * 0.28f)).background(Color(0xFFF3EEE8)), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        return
+    }
     Box(
         Modifier.size(size).background(look?.let { Color(it.color) } ?: Color(0x14FFFFFF), RoundedCornerShape(size * 0.28f))
             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(size * 0.28f)),
@@ -64,7 +72,7 @@ private fun ShiftLine(d: LocalDate, st: Agenda.State, today: LocalDate, big: Boo
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(dayLabel(d, today), fontSize = if (big) 12.sp else 10.5.sp, fontWeight = if (d == today) FontWeight.Bold else FontWeight.Normal,
             color = if (d == today) Hz.text else Hz.muted, modifier = Modifier.width(if (big) 74.dp else 56.dp), maxLines = 1)
-        ShiftBadge(e, if (big) 26.dp else 20.dp)
+        ShiftBadge(e, if (e?.image != null) (if (big) 34.dp else 26.dp) else if (big) 26.dp else 20.dp)
         Spacer(Modifier.width(7.dp))
         Text(
             if (e == null) "frei / nichts eingetragen" else e.title + (if (s.size > 1) " +${s.size - 1}" else ""),
@@ -137,7 +145,7 @@ fun AgendaScreen(tv: Boolean, onBack: () -> Unit) {
                         Tile(tv, accent = if (i == 0L) Hz.accent else null, minHeight = 70.dp) {
                             Text(dayLabel(d, today), fontSize = 11.sp, fontWeight = if (i == 0L) FontWeight.Bold else FontWeight.Normal, color = if (i == 0L) Hz.text else Hz.muted)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                ShiftBadge(e, 30.dp); Spacer(Modifier.width(9.dp))
+                                ShiftBadge(e, if (e?.image != null) 56.dp else 30.dp); Spacer(Modifier.width(10.dp))
                                 Column {
                                     Text(e?.title ?: "nichts eingetragen", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (e != null) Hz.text else Hz.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     if (e != null) TileLine(Agenda.timeText(e) + if (s.size > 1) " · +${s.size - 1}" else "")

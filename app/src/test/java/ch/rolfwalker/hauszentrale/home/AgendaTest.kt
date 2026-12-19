@@ -19,6 +19,12 @@ class AgendaTest {
         assertEquals(listOf(true, true, false), rs.map { Agenda.supportsEvents(it) })
     }
 
+    @Test fun readsSchichtklarPicture() {
+        val ics = "BEGIN:VEVENT\r\nSUMMARY:F2 · Frühdienst\r\nDTSTART:20261218T050000Z\r\nDTEND:20261218T130000Z\r\nURL:https://schichten.rolfwalker.ch/uploads/u1/abc\r\n def.png\r\nATTACH;FMTTYPE=image/png:https://schichten.rolfwalker.ch/uploads/u1/abcdef.png\r\nEND:VEVENT\r\n"
+        val l = Agenda.parseIcs(ics, "c", null)
+        assertEquals("https://schichten.rolfwalker.ch/uploads/u1/abcdef.png", l[0].image)
+    }
+
     @Test fun parsesEvents() {
         val ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Frühdienst\r\nDTSTART;TZID=Europe/Zurich:20261218T060000\r\nDTEND;TZID=Europe/Zurich:20261218T140000\r\nCOLOR:orange\r\nEND:VEVENT\r\n" +
             "BEGIN:VEVENT\r\nSUMMARY:Frei\r\nDTSTART;VALUE=DATE:20261219\r\nDTEND;VALUE=DATE:20261220\r\nEND:VEVENT\r\n" +

@@ -26,7 +26,7 @@ import java.util.concurrent.TimeUnit
 data class CalInfo(val href: String, val name: String, val color: Long?)
 
 /** One appointment (recurring ones already expanded by the server). */
-data class CalEvent(val cal: String, val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean, val location: String?, val color: Long?) {
+data class CalEvent(val cal: String, val title: String, val start: LocalDateTime, val end: LocalDateTime, val allDay: Boolean, val location: String?, val color: Long?, val image: String? = null) {
     /** Days it touches (an all-day event ends at midnight of the next day). */
     fun covers(d: LocalDate): Boolean {
         val last = if (allDay || end.toLocalTime() == LocalTime.MIDNIGHT) end.toLocalDate().minusDays(1) else end.toLocalDate()
@@ -82,7 +82,8 @@ object Agenda {
     fun demo() {
         Settings.calShift = "demo-shift"; Settings.calShowRaw = "demo-cal"; if (Settings.calShiftName.isBlank()) Settings.calShiftName = "Valentyna"
         val t = LocalDate.now()
-        fun sh(n: Long, title: String, h1: Int, h2: Int) = CalEvent("demo-shift", title, t.plusDays(n).atTime(h1, 0), t.plusDays(n).atStartOfDay().plusHours(h2.toLong()), false, null, null)
+        fun sh(n: Long, title: String, h1: Int, h2: Int) = CalEvent("demo-shift", title, t.plusDays(n).atTime(h1, 0), t.plusDays(n).atStartOfDay().plusHours(h2.toLong()), false, null, null,
+            if (title == "Frühdienst") "https://github.com/rolfwalker71-commits/hauszentrale/releases/download/v0.41.0-2026121855/icon.png" else null)
         fun allDay(n: Long, title: String) = CalEvent("demo-shift", title, t.plusDays(n).atStartOfDay(), t.plusDays(n + 1).atStartOfDay(), true, null, null)
         val ev = listOf(sh(0, "Frühdienst", 6, 14), sh(1, "Spätdienst", 13, 21), allDay(2, "Frei"), sh(3, "Nachtdienst", 21, 30), sh(5, "Frühdienst", 6, 14), allDay(6, "Urlaub"),
             CalEvent("demo-cal", "Zahnarzt", t.atTime(16, 30), t.atTime(17, 15), false, "Altdorf", 0xFF5B8FD9),
@@ -141,6 +142,9 @@ object Agenda {
     }
 
     private val HM = DateTimeFormatter.ofPattern("HH:mm")
+
+    /** True when a symbol was chosen in the settings for this shift (it then wins over the Schichtklar picture). */
+    fun hasOwnSymbol(title: String) = title.trim().lowercase().let { k -> Settings.shiftSymbols.any { it.substringBefore('|').lowercase() == k } }
 
     /** Symbol and colour of a shift: chosen in the settings, else guessed from the name. */
     fun look(title: String, color: Long? = null): ShiftLook {
@@ -256,7 +260,10 @@ object Agenda {
             ?: value("DURATION")?.let { runCatching { start.plus(java.time.Duration.parse(it.trim())) }.getOrNull() }
             ?: if (allDay) start.plusDays(1) else start.plusHours(1)
         val color = value("COLOR")?.let { cssColor(it) } ?: calColor
-        return CalEvent(cal, title, start, end, allDay, value("LOCATION")?.let(::text)?.takeIf { it.isNotBlank() }, color)
+        // Schichtklar attaches the clay picture of the shift as a link (ATTACH / URL)
+        val image = props.filter { it.substringBefore(':').substringBefore(';').uppercase() in setOf("ATTACH", "URL") }
+            .map { it.substringAfter(':').trim() }.firstOrNull { it.startsWith("https://") && (it.contains("/uploads/") || Regex("\\.(png|jpe?g|webp)(\\?.*)?$", RegexOption.IGNORE_CASE).containsMatchIn(it)) }
+        return CalEvent(cal, title, start, end, allDay, value("LOCATION")?.let(::text)?.takeIf { it.isNotBlank() }, color, image)
     }
 
     private fun text(s: String) = s.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\N", " ").replace("\\\\", "\\").trim()
@@ -290,10 +297,10 @@ object Agenda {
     private fun encodeCals(l: List<CalInfo>) = l.joinToString("\n") { "${it.href}\t${it.name.replace('\t', ' ').replace('\n', ' ')}\t${it.color ?: ""}" }
     private fun decodeCals(s: String) = s.lines().mapNotNull { l -> l.split('\t').takeIf { it.size >= 2 }?.let { CalInfo(it[0], it[1], it.getOrNull(2)?.toLongOrNull()) } }
     private fun encodeEvents(l: List<CalEvent>) = l.joinToString("\n") {
-        listOf(it.cal, it.title, it.start.toString(), it.end.toString(), it.allDay.toString(), it.location ?: "", it.color?.toString() ?: "").joinToString("\t") { f -> f.replace('\t', ' ').replace('\n', ' ') }
+        listOf(it.cal, it.title, it.start.toString(), it.end.toString(), it.allDay.toString(), it.location ?: "", it.color?.toString() ?: "", it.image ?: "").joinToString("\t") { f -> f.replace('\t', ' ').replace('\n', ' ') }
     }
     private fun decodeEvents(s: String) = s.lines().mapNotNull { l ->
-        runCatching { val f = l.split('\t'); CalEvent(f[0], f[1], LocalDateTime.parse(f[2]), LocalDateTime.parse(f[3]), f[4].toBoolean(), f[5].ifBlank { null }, f[6].toLongOrNull()) }.getOrNull()
+        runCatching { val f = l.split('\t'); CalEvent(f[0], f[1], LocalDateTime.parse(f[2]), LocalDateTime.parse(f[3]), f[4].toBoolean(), f[5].ifBlank { null }, f[6].toLongOrNull(), f.getOrNull(7)?.ifBlank { null }) }.getOrNull()
     }
 
     private const val PROP_PRINCIPAL = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:current-user-principal/></d:prop></d:propfind>"""

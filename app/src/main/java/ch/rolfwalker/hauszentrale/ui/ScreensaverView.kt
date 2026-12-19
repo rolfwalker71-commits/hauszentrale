@@ -71,7 +71,7 @@ private val Board = Color(0xE60D1016)
 
 /** One card on the right: symbol, title, a big value and one line of plain text. */
 private data class Note(val icon: ImageVector, val title: String, val value: String?, val text: String, val color: Color,
-    val teams: Pair<ch.rolfwalker.hauszentrale.home.HTeam, ch.rolfwalker.hauszentrale.home.HTeam>? = null)
+    val teams: Pair<ch.rolfwalker.hauszentrale.home.HTeam, ch.rolfwalker.hauszentrale.home.HTeam>? = null, val shift: ch.rolfwalker.hauszentrale.home.CalEvent? = null)
 
 /**
  * Screensaver in railway-station style: the mountain landscape of the hour and weather, a flip clock, a departure
@@ -147,8 +147,8 @@ fun ScreensaverContent() {
             val day = if (late) td.plusDays(1) else td
             if (ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) ch.rolfwalker.hauszentrale.home.Agenda.shiftsOn(day, agenda).firstOrNull()?.let { e ->
                 val look = ch.rolfwalker.hauszentrale.home.Agenda.look(e.title, e.color)
-                add(Note(Icons.Outlined.CalendarMonth, ch.rolfwalker.hauszentrale.home.Agenda.shiftName() + if (late) " morgen" else " heute", look.symbol,
-                    e.title + if (e.allDay) "" else " · " + ch.rolfwalker.hauszentrale.home.Agenda.timeText(e), Color(look.color)))
+                add(Note(Icons.Outlined.CalendarMonth, ch.rolfwalker.hauszentrale.home.Agenda.shiftName() + if (late) " morgen" else " heute", if (e.image != null) null else look.symbol,
+                    e.title + if (e.allDay) "" else " · " + ch.rolfwalker.hauszentrale.home.Agenda.timeText(e), Color(look.color), shift = e.takeIf { it.image != null }))
             }
             val evs = ch.rolfwalker.hauszentrale.home.Agenda.upcoming(1, agenda).filter { it.covers(day) }
             if (evs.isNotEmpty()) add(Note(Icons.Outlined.Event, if (late) "Termine morgen" else "Termine heute", null,
@@ -251,7 +251,8 @@ private fun NoteCard(n: Note) {
     ) {
         if (n.teams != null) Row(verticalAlignment = Alignment.CenterVertically) {
             TeamLogo(n.teams.first, 36.dp); Spacer(Modifier.width(4.dp)); TeamLogo(n.teams.second, 36.dp)
-        } else Box(Modifier.size(34.dp).background(n.color.copy(alpha = 0.16f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+        } else if (n.shift != null) ShiftBadge(n.shift, 44.dp)
+        else Box(Modifier.size(34.dp).background(n.color.copy(alpha = 0.16f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
             Icon(n.icon, null, tint = n.color, modifier = Modifier.size(19.dp))
         }
         Spacer(Modifier.width(11.dp))
