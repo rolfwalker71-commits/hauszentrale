@@ -159,7 +159,10 @@ object StatusOverlay {
         val root = view ?: LinearLayout(app).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         root.removeAllViews()
         items.forEachIndexed { i, v -> root.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(6f) }) }
-        root.alpha = when (Settings.statusDim) { 0 -> 1f; 2 -> 0.55f; else -> 0.8f }
+        // dimming softens only the content; the milky background stays, so nothing behind shines through
+        val dim = when (Settings.statusDim) { 0 -> 1f; 2 -> 0.6f; else -> 0.82f }
+        root.alpha = 1f
+        items.forEach { p -> (p as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).alpha = dim } }
         val cn = Settings.statusCorner
         val dx = dp(listOf(0f, 3f, 6f, 3f, 0f)[drift]); val dy = dp(listOf(0f, 2f, 4f, 6f, 2f)[drift])
         val lp = WindowManager.LayoutParams(
@@ -190,8 +193,8 @@ object StatusOverlay {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         if (big) setPadding(dp(12f), dp(6f), dp(12f), dp(6f)) else setPadding(dp(10f), dp(4f), dp(11f), dp(4f))
         background = GradientDrawable().apply {
-            cornerRadius = dp(if (big) 16f else 14f).toFloat(); setColor(Color.argb(205, 16, 20, 27))
-            setStroke(dp(1f), if (accent != null) Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)) else Color.argb(60, 255, 255, 255))
+            cornerRadius = dp(if (big) 16f else 14f).toFloat(); setColor(Color.argb(238, 52, 58, 68))
+            setStroke(dp(1f), if (accent != null) Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)) else Color.argb(90, 255, 255, 255))
         }
         content()
     }

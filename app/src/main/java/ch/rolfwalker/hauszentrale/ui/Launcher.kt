@@ -46,6 +46,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -127,94 +130,80 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 }
             }
 
-            // hero: selected app, clock, weather
-            Box(Modifier.padding(top = 4.dp).height(200.dp).fillMaxWidth()) {
-            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(300.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("AUSGEWÄHLT", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp, color = Hz.text.copy(alpha = 0.65f))
-                    Text(
-                        selected?.label ?: "Hauszentrale", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 54.sp, lineHeight = 54.sp,
-                        letterSpacing = (-1.5).sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        selected?.let { a -> Fmt.ago(a.lastUsed)?.let { "Zuletzt geöffnet $it" } ?: "Bereit" } ?: "Apps werden geladen …",
-                        fontSize = 14.sp, color = Hz.text.copy(alpha = 0.78f),
-                    )
-                    if (selected != null) Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        ActionButton("Öffnen", { AppRepo.launch(ctx, selected) }, primary = true, icon = Icons.Filled.PlayArrow)
-                        ActionButton("App-Info", { AppRepo.openInfo(ctx, selected.packageName) })
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Focusable({ nav(Screen.Weather) }, Modifier.width(250.dp), focusScale = 1.03f) { WeatherCard(house.weather, Modifier.fillMaxWidth(), compact = true) }
-            }
-            // the clock in the middle of the screen
-            Box(Modifier.align(Alignment.Center)) {
-                if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(100.dp) else AnalogClock(160.dp)
-            }
-            // birthdays right under the clock (just to read; the full list is on the phone and in the settings)
-            if (bdays.configured) ClockBirthdays(bdays, Modifier.align(Alignment.BottomCenter))
-            }
-
-            // favourite apps
-            Row(Modifier.padding(top = 14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                favorites.take(6).forEachIndexed { i, app ->
-                    AppTile(
-                        app, Modifier.weight(1f).then(if (i == 0) Modifier.focusRequester(firstTile) else Modifier),
-                        onFocus = { selectedPkg = app.packageName },
-                        onClick = { AppRepo.launch(ctx, app) },
-                        onLongClick = { menuFor = app },
-                    )
-                }
-                repeat((6 - favorites.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
-                Focusable({ nav(Screen.AllApps) }, Modifier.weight(1f).aspectRatio(16 / 9f), shape = RoundedCornerShape(10.dp), focusScale = 1.1f) { f ->
-                    Column(
-                        Modifier.fillMaxSize().background(if (f) Hz.accent.copy(alpha = 0.35f) else Color(0x0FFFFFFF)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(10.dp)),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(Icons.Outlined.Apps, null, tint = Hz.text.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
-                        Text("Alle Apps", fontSize = 11.sp, color = Hz.text.copy(alpha = 0.8f))
-                    }
-                }
-            }
-
-            Spacer(Modifier.weight(1f))
-
-            // house
-            Row(Modifier.padding(bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Text("Dein Zuhause", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.weight(1f))
-                Text("aktualisiert ${Fmt.time(house.updatedAt)}", fontSize = 9.sp, color = Hz.text.copy(alpha = 0.55f))
-            }
-            // Unterwegs, Hockey and Einkauf first; the Homelab cards follow and are reached by scrolling right
+            // body: sidebar with clock, date, weather and birthdays; on the right apps, content cards and the status line
             val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
             val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
             val lights by ch.rolfwalker.hauszentrale.home.Lamps.state.collectAsStateWithLifecycle()
             val showTravel = ch.rolfwalker.hauszentrale.data.Settings.travelStations.isNotEmpty() || travel.trafficConfigured
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().height(150.dp)) {
-                // room around the cards inside the scroll area, so zoom and focus ring of the outer cards are not clipped
-                val edge = 9.dp
-                val cardW = (maxWidth - edge * 2 - 14.dp * 3) / 4
-                Row(Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).padding(edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    val m = Modifier.width(cardW).fillMaxHeight()
-                    if (lights.configured) Focusable({ nav(Screen.Lights) }, m) { f -> LightCard(lights, f, Modifier.fillMaxSize()) }
-                    if (showTravel) Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) }
-                    if (hockey.configured) Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) }
-                    if (shop.configured) Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) }
-                    Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f ->
-                        RobotCard(house, f, Modifier.fillMaxSize())
+            val statusFirst = remember { FocusRequester() }
+            val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+            // down where nothing lies straight below (empty grid cell, sidebar) goes to the status line
+            Row(Modifier.padding(top = 10.dp).fillMaxWidth().weight(1f).onPreviewKeyEvent { e ->
+                if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionDown) {
+                    if (!focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)) runCatching { statusFirst.requestFocus() }
+                    true
+                } else false
+            }, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                // sidebar
+                Column(
+                    Modifier.width(246.dp).fillMaxHeight().background(Color(0x8C121720), RoundedCornerShape(18.dp))
+                        .border(1.dp, Hz.glassBorder, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    // the weather card below already shows the date
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(96.dp) else AnalogClock(150.dp)
                     }
-                    Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, m) { f ->
-                        NetworkCard(house, f, Modifier.fillMaxSize())
+                    Focusable({ nav(Screen.Weather) }, Modifier.fillMaxWidth(), focusScale = 1.03f) { WeatherCard(house.weather, Modifier.fillMaxWidth(), compact = true) }
+                    if (agenda.configured && ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) SidebarShift(agenda) { nav(Screen.Agenda) }
+                    if (bdays.configured) ClockBirthdays(bdays, Modifier.fillMaxWidth())
+                }
+                // right side
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    // favourite apps; room inside the scroll area, so zoom and focus ring are not clipped
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        val tileW = 128.dp
+                        favorites.forEachIndexed { i, app ->
+                            AppTile(
+                                app, Modifier.width(tileW).then(if (i == 0) Modifier.focusRequester(firstTile) else Modifier),
+                                onFocus = { selectedPkg = app.packageName },
+                                onClick = { AppRepo.launch(ctx, app) },
+                                onLongClick = { menuFor = app },
+                            )
+                        }
+                        Focusable({ nav(Screen.AllApps) }, Modifier.width(tileW).aspectRatio(16 / 9f), shape = RoundedCornerShape(10.dp), focusScale = 1.1f) { f ->
+                            Column(
+                                Modifier.fillMaxSize().background(if (f) Hz.accent.copy(alpha = 0.35f) else Color(0x0FFFFFFF)).border(1.dp, Color(0x38FFFFFF), RoundedCornerShape(10.dp)),
+                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(Icons.Outlined.Apps, null, tint = Hz.text.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                                Text("Alle Apps", fontSize = 11.sp, color = Hz.text.copy(alpha = 0.8f))
+                            }
+                        }
                     }
-                    Focusable({ nav(if (house.proxmox.configured) Screen.Proxmox else Screen.Settings) }, m) { f ->
-                        ProxmoxCard(house, f, Modifier.fillMaxSize())
+                    // content cards, three per row
+                    val cards = buildList<@Composable (Modifier) -> Unit> {
+                        if (lights.configured) add { m -> Focusable({ nav(Screen.Lights) }, m) { f -> LightCard(lights, f, Modifier.fillMaxSize()) } }
+                        if (showTravel) add { m -> Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) } }
+                        if (hockey.configured) add { m -> Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) } }
+                        if (shop.configured) add { m -> Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) } }
                     }
-                    Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, m) { f ->
-                        SynologyCard(house, f, Modifier.fillMaxSize())
+                    // cards sit at the bottom, right above the status line
+                    Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
+                        cards.chunked(3).forEach { row ->
+                            Row(Modifier.fillMaxWidth().weight(1f, fill = false).height(136.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                row.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
                     }
-                    if (agenda.configured && ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) Focusable({ nav(Screen.Agenda) }, m) { f -> TvShiftCard(agenda, f, Modifier.fillMaxSize()) }
                 }
             }
+            // status line: the technical parts, one focusable chip each (left/right, OK opens the page)
+            HomeStatusBar(house, nav, Modifier.padding(top = 10.dp).fillMaxWidth(), statusFirst)
         }
     }
 
@@ -274,4 +263,92 @@ fun AppMenu(app: TvApp, isFavorite: Boolean, onDismiss: () -> Unit) {
         }
     }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+}
+
+/** One line at the bottom of the TV home: network, servers and robot as chips. Left/right moves, OK opens the page. */
+@Composable
+fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modifier, first: FocusRequester? = null) {
+    data class Chip(val label: String, val ok: Boolean?, val screen: Screen, val color: Color? = null)
+    fun warns(s: ch.rolfwalker.hauszentrale.home.Source) = house.alerts.count { it.source == s }
+    val chips = buildList {
+        house.network.let { p ->
+            val n = p.data
+            add(when {
+                !p.configured -> Chip("Netzwerk: aus", null, Screen.Settings)
+                n == null -> Chip("Netzwerk: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Network)
+                else -> Chip("Netzwerk · ${n.hosts.count { it.active }} Geräte", n.connected && p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.NETWORK) == 0, Screen.Network)
+            })
+        }
+        house.proxmox.let { p ->
+            val x = p.data
+            add(when {
+                !p.configured -> Chip("Proxmox: nicht eingerichtet", null, Screen.Settings)
+                x == null -> Chip("Proxmox: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Proxmox)
+                else -> Chip("Proxmox · ${x.runningCount}/${x.guests.size} laufen", p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.PROXMOX) == 0, Screen.Proxmox)
+            })
+        }
+        house.synology.let { p ->
+            val s = p.data
+            add(when {
+                !p.configured -> Chip("Synology: nicht eingerichtet", null, Screen.Settings)
+                s == null -> Chip("Synology: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Synology)
+                else -> Chip("Synology · " + (s.volumes.maxByOrNull { it.percent }?.let { "${Fmt.pct(it.percent)} belegt" } ?: "ok"), p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.SYNOLOGY) == 0, Screen.Synology)
+            })
+        }
+        house.robot.let { p ->
+            val r = p.data
+            add(when {
+                !p.configured -> Chip("Wischroboter: nicht eingerichtet", null, Screen.Settings)
+                r == null -> Chip("Wischroboter: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Robot)
+                else -> Chip("${r.name} · ${r.battery?.let { "$it % · " }.orEmpty()}${r.state.label}", r.errors.isEmpty() && warns(ch.rolfwalker.hauszentrale.home.Source.ROBOT) == 0, Screen.Robot)
+            })
+        }
+    }
+    Row(
+        modifier.background(Color(0xB3121720), RoundedCornerShape(50)).border(1.dp, Hz.glassBorder, RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+      // chips scroll sideways when they do not fit; room inside, so the focus ring stays visible
+      Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        chips.forEachIndexed { i, c ->
+            Focusable({ nav(c.screen) }, if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier, shape = RoundedCornerShape(50), focusScale = 1.05f) { f ->
+                Row(
+                    Modifier.background(if (f) Hz.accent.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Dot(c.color ?: when (c.ok) { true -> Hz.ok; false -> Hz.warn; null -> Hz.muted }, 7.dp)
+                    Spacer(Modifier.width(7.dp))
+                    Text(c.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = if (c.ok == false) Hz.warnText else Hz.text, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+      }
+        Text(Fmt.time(house.updatedAt), fontSize = 9.5.sp, color = Hz.text.copy(alpha = 0.5f), maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp, end = 8.dp))
+    }
+}
+
+/** Sidebar: tomorrow's shift in one line; OK opens the shift plan. */
+@Composable
+private fun SidebarShift(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onClick: () -> Unit) {
+    val A = ch.rolfwalker.hauszentrale.home.Agenda
+    val who = A.shiftName().substringBefore(" [").trim()
+    val e = A.shiftsOn(java.time.LocalDate.now().plusDays(1), st).firstOrNull()
+    Focusable(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.03f) { f ->
+        Column(
+            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text("$who morgen", fontSize = 10.5.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(e?.let { Color(A.look(it).color) } ?: Hz.muted, 9.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when { st.updatedAt == 0L -> "lädt …"; e == null -> "frei"; else -> e.title },
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                if (e != null && !e.allDay) Text("  " + A.timeText(e), fontSize = 12.sp, color = Hz.muted, maxLines = 1, softWrap = false)
+            }
+        }
+    }
 }
