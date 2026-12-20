@@ -51,6 +51,9 @@ data class Board(val station: String, val departures: List<Departure>, val error
 
 /** A road traffic message (ASTRA via opentransportdata.swiss), German text. */
 data class TrafficMsg(val id: String, val type: String, val text: String, val road: String?, val jamKm: Double?, val delayMin: Int?, val closed: Boolean) {
+    /** Roadworks and maintenance (also lane closures because of them): not shown in the list, only real closures are. */
+    val roadworks: Boolean get() = type.contains("Works", true) || type.contains("Maintenance", true) ||
+        Regex("Baustelle|Bauarbeiten|Belagsarbeiten|Unterhaltsarbeiten|Reinigungsarbeiten|Arbeiten", RegexOption.IGNORE_CASE).containsMatchIn(text)
     /** Queue in front of the Gotthard road tunnel. */
     val gotthard get() = text.contains("Gotthard", ignoreCase = true) && (jamKm != null || delayMin != null || type.contains("Abnormal", true))
     val southbound get() = Regex("Basel\\s*(-|->|→|&gt;)+\\s*Chiasso|Richtung (Chiasso|Süden|Airolo)|Nordportal", RegexOption.IGNORE_CASE).containsMatchIn(text)

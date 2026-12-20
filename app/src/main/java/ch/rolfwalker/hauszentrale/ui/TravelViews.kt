@@ -321,9 +321,10 @@ private fun TrafficBox(st: TravelState, modifier: Modifier) {
                         fontSize = 15.sp, fontWeight = FontWeight.Bold, color = when { g == null -> Hz.okText; (g.delayMin ?: 0) >= 30 -> Hz.warn; else -> Hz.accent },
                     )
                 }
-                val others = st.traffic.filter { it != g }
-                if (others.isEmpty()) Text("Keine weiteren Meldungen für deine Strecken.", fontSize = 11.sp, color = Hz.muted)
-                if (others.size > 3) Text("${others.size} Meldungen · mit den Pfeiltasten durchgehen, die gewählte wird ganz angezeigt", fontSize = 10.5.sp, color = Hz.muted)
+                // only closures (passes, closed roads); roadworks are left out
+                val others = st.traffic.filter { it != g && it.closed && !it.roadworks }
+                if (others.isEmpty()) Text("Keine Sperrungen auf deinen Strecken.", fontSize = 11.sp, color = Hz.muted)
+                if (others.size > 3) Text("${others.size} Sperrungen · mit den Pfeiltasten durchgehen, die gewählte wird ganz angezeigt", fontSize = 10.5.sp, color = Hz.muted)
                 others.sortedByDescending { it.closed }.take(80).forEach { TrafficRow(it) }
                 if (g != null) TrafficRow(g)
             }
