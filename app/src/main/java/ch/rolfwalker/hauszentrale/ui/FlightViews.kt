@@ -314,6 +314,9 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
     /** The dark relief map instead of Swisstopo (only around the house). */
     var relief by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var zoom by remember { mutableStateOf(1f) }
+    /** Arrivals and departures board instead of the map, for [boardIcao]. */
+    var board by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var boardIcao by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("LSZH") }
     val now = rememberNow()
     val clock = rememberFrameClock()
     val motion = remember { PlaneMotion() }
@@ -346,10 +349,11 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             ActionButton("Suchen", { panel = if (panel == "search") null else "search" }, primary = panel == "search")
             ActionButton("Ort: " + (st.area?.name?.substringBefore(' ') ?: "Zuhause"), { panel = if (panel == "place") null else "place" }, primary = panel == "place")
             val useRelief = relief && st.area == null
-            ActionButton("Karte", { mapMode = true; if (relief) { relief = false; zoom = 1f } }, primary = mapMode && !useRelief)
-            if (st.area == null) ActionButton("Relief", { mapMode = true; if (!relief) { relief = true; zoom = zoom.coerceIn(0.63f, 4f) } }, primary = mapMode && useRelief)
-            ActionButton("Radar", { mapMode = false }, primary = !mapMode)
-            if (mapMode) {
+            ActionButton("Karte", { board = false; mapMode = true; if (relief) { relief = false; zoom = 1f } }, primary = !board && mapMode && !useRelief)
+            if (st.area == null) ActionButton("Relief", { board = false; mapMode = true; if (!relief) { relief = true; zoom = zoom.coerceIn(0.63f, 4f) } }, primary = !board && mapMode && useRelief)
+            ActionButton("Radar", { board = false; mapMode = false }, primary = !board && !mapMode)
+            ActionButton("Tafel", { if (!board) { board = true; st.area?.let { boardIcao = it.name.take(4) } } }, primary = board)
+            if (mapMode && !board) {
                 // the relief map is sharp up to about 4×; the tile maps go much closer
                 val maxZ = if (useRelief) 4f else ZOOMS.last()
                 val minZ = if (useRelief) 0.63f else ZOOMS.first()
@@ -379,6 +383,19 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
                 findMsg?.let { Text(it, fontSize = 11.sp, color = Hz.muted) }
                 found.takeIf { it.size > 1 }?.take(4)?.forEach { f -> ActionButton(f.label + (f.to?.let { " → $it" } ?: ""), { follow = f; panel = null }) }
             }
+        }
+        if (board) {
+            Row(Modifier.padding(top = 6.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Flights.AREAS.forEach { a -> ActionButton(a.name.substringAfter(' '), { boardIcao = a.name.take(4); findMsg = null }, primary = boardIcao == a.name.take(4)) }
+            }
+            findMsg?.takeIf { panel == null }?.let { Text(it, fontSize = 12.sp, color = Hz.warnText, modifier = Modifier.padding(bottom = 6.dp)) }
+            FlightBoard(boardIcao, tv, { r ->
+                scope.launch {
+                    runCatching { Flights.track(r.hex).first }.getOrNull()?.let { follow = it }
+                        ?: run { findMsg = "${r.flight} wird gerade nicht empfangen"; panel = null }
+                }
+            }, Modifier.fillMaxSize())
+            return@Page
         }
         val favs = ch.rolfwalker.hauszentrale.data.Settings.flightFavorites.ifEmpty { st.favorites.keys.toList() }
         if (favs.isNotEmpty()) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -115,6 +115,28 @@ data class FlightExtra(
     val cloudsHigh: Int = 0,
 )
 
+/** One row of an airport board: the other end is [place]; [time] is the landing or take-off (ms). */
+data class BoardRow(
+    val hex: String,
+    val flight: String,
+    val callsign: String?,
+    val airline: String?,
+    val airlineIcao: String?,
+    val airlineLogo: String?,
+    val airlineColor: Long?,
+    val place: String?,
+    val placeCode: String?,
+    val time: Long?,
+    /** approach, landing, landed, taxi or departed */
+    val status: String,
+    val minutes: Int?,
+    val type: String?,
+    /** [time] is Flightradar24's estimate. */
+    val fr24: Boolean,
+)
+
+data class AirportBoard(val icao: String, val name: String, val at: Long?, val arrivals: List<BoardRow>, val departures: List<BoardRow>)
+
 data class FlightState(
     val configured: Boolean = false,
     val planes: List<Plane> = emptyList(),
@@ -324,6 +346,24 @@ object Flights {
             contrail = sky.s("contrail"), tempC = sky.d("tempC")?.toInt(), humidityIce = sky.d("humidityIce")?.toInt(), levelHpa = sky.d("levelHpa")?.toInt(),
             cloudsLow = sky.o("clouds").d("low")?.toInt() ?: 0, cloudsMid = sky.o("clouds").d("mid")?.toInt() ?: 0, cloudsHigh = sky.o("clouds").d("high")?.toInt() ?: 0,
         )
+    }
+
+    /** Live arrivals and departures around an airport, as the server sees them (no timetable). */
+    suspend fun board(icao: String): AirportBoard {
+        val o = get("/api/board/" + icao.uppercase()) ?: error("Server nicht eingerichtet")
+        fun rows(key: String) = o.a(key)?.mapNotNull { e ->
+            val r = e as? JsonObject ?: return@mapNotNull null
+            val al = r.o("airline")
+            BoardRow(
+                hex = r.s("hex") ?: return@mapNotNull null, flight = r.s("flight") ?: r.s("callsign")?.trim() ?: return@mapNotNull null,
+                callsign = r.s("callsign")?.trim(), airline = al.s("short") ?: al.s("name"), airlineIcao = al.s("icao"), airlineLogo = al.s("logo"),
+                airlineColor = al.s("color")?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { 0xFF000000 or it },
+                place = r.s("place"), placeCode = r.s("placeCode"), time = r.l("time"), status = r.s("status") ?: "approach",
+                minutes = r.d("minutes")?.toInt(), type = r.s("type"), fr24 = r.b("fr24") ?: false,
+            )
+        }.orEmpty()
+        val ap = o.o("airport")
+        return AirportBoard(ap.s("icao") ?: icao, ap.s("city") ?: ap.s("name") ?: icao, o.l("at"), rows("arrivals"), rows("departures"))
     }
 
     /** Flights for a flight number, callsign or registration, worldwide; empty when none is in the air. */
