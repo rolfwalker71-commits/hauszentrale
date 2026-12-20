@@ -291,7 +291,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
             add(when {
                 !p.configured -> if (ch.rolfwalker.hauszentrale.data.Settings.proxmoxUrl.isNotBlank() && ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.PROXMOX_TOKEN)) Chip("Proxmox: lädt …", null, Screen.Proxmox) else Chip("Proxmox: nicht eingerichtet", null, Screen.Settings)
                 x == null -> Chip("Proxmox: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Proxmox)
-                else -> Chip("Proxmox · ${x.runningCount}/${x.guests.size} laufen", p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.PROXMOX) == 0, Screen.Proxmox)
+                else -> Chip("Proxmox · ${x.runningCount}/${x.guests.size}", p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.PROXMOX) == 0, Screen.Proxmox)
             })
         }
         house.synology.let { p ->
@@ -299,7 +299,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
             add(when {
                 !p.configured -> if (ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.SYNOLOGY_PASSWORD)) Chip("Synology: lädt …", null, Screen.Synology) else Chip("Synology: nicht eingerichtet", null, Screen.Settings)
                 s == null -> Chip("Synology: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Synology)
-                else -> Chip("Synology · " + (s.volumes.maxByOrNull { it.percent }?.let { "${Fmt.pct(it.percent)} belegt" } ?: "ok"), p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.SYNOLOGY) == 0, Screen.Synology)
+                else -> Chip("Synology · " + (s.volumes.maxByOrNull { it.percent }?.let { Fmt.pct(it.percent) } ?: "ok"), p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.SYNOLOGY) == 0, Screen.Synology)
             })
         }
         house.robot.let { p ->
@@ -307,24 +307,24 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
             add(when {
                 !p.configured -> if (ch.rolfwalker.hauszentrale.home.Eufy.configured) Chip("Wischroboter: lädt …", null, Screen.Robot) else Chip("Wischroboter: nicht eingerichtet", null, Screen.Settings)
                 r == null -> Chip("Wischroboter: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Robot)
-                else -> Chip("${r.name} · ${r.battery?.let { "$it % · " }.orEmpty()}${r.state.label}", r.errors.isEmpty() && warns(ch.rolfwalker.hauszentrale.home.Source.ROBOT) == 0, Screen.Robot)
+                else -> Chip(listOfNotNull(r.name, r.battery?.let { "$it %" }, r.state.label.takeIf { !it.contains("Station") }).joinToString(" · "), r.errors.isEmpty() && warns(ch.rolfwalker.hauszentrale.home.Source.ROBOT) == 0, Screen.Robot)
             })
         }
         // shopping list (Poschte): open items, orange when something is urgent
         if (shop != null && shop.configured) add(when {
             shop.error != null -> Chip("Einkauf: ${shop.error}", false, Screen.Shopping)
             shop.updatedAt == 0L -> Chip("Einkauf: lädt …", null, Screen.Shopping)
-            shop.open == 0 -> Chip("Einkauf · alles eingekauft", true, Screen.Shopping)
-            else -> Chip("Einkauf · ${shop.open} offen" + if (shop.urgent > 0) " · ${shop.urgent} dringend" else "", shop.urgent == 0, Screen.Shopping)
+            shop.open == 0 -> Chip("Einkauf · erledigt", true, Screen.Shopping)
+            else -> Chip("Einkauf · ${shop.open} offen" + if (shop.urgent > 0) ", ${shop.urgent} dringend" else "", shop.urgent == 0, Screen.Shopping)
         })
     }
     Row(
         modifier.background(Color(0xB3121720), RoundedCornerShape(50)).border(1.dp, Hz.glassBorder, RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .padding(horizontal = 6.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
       // chips scroll sideways when they do not fit; room inside, so the focus ring stays visible
-      Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+      Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         chips.forEachIndexed { i, c ->
             Focusable({ nav(c.screen) }, if (i == 0 && first != null) Modifier.focusRequester(first) else Modifier, shape = RoundedCornerShape(50), focusScale = 1.05f) { f ->
                 Row(
