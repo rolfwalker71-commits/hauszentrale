@@ -128,9 +128,9 @@ object StatusOverlay {
                 addView(LinearLayout(app).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.END
                     // own width (in a vertical layout the default would be the width of the shorter date line)
-                    addView(text("%02d:%02d".format(now.hour, now.minute), 26f, Color.WHITE, bold = true),
+                    addView(text("%02d:%02d".format(now.hour, now.minute), 29f, Color.WHITE, bold = true, heavy = true),
                         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-                    addView(text(DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.".format(now.dayOfMonth, now.monthValue), 11f, Color.rgb(200, 205, 212)),
+                    addView(text(DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.".format(now.dayOfMonth, now.monthValue), 12f, Color.rgb(225, 229, 235), bold = true),
                         LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2f) })
                 })
                 if (w != null) {
@@ -140,7 +140,7 @@ object StatusOverlay {
                     addView(LinearLayout(app).apply {
                         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                         addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(20f))) }, LinearLayout.LayoutParams(dp(20f), dp(20f)))
-                        addView(text(Math.round(w.temp).toString() + "°", 14f, Color.WHITE, bold = true),
+                        addView(text(Math.round(w.temp).toString() + "°", 16f, Color.WHITE, bold = true, heavy = true),
                             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(1f) })
                     })
                     sig.append("w${w.sky}${Math.round(w.temp)}$night")
@@ -160,7 +160,7 @@ object StatusOverlay {
         root.removeAllViews()
         items.forEachIndexed { i, v -> root.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(6f) }) }
         // dimming softens only the content; the milky background stays, so nothing behind shines through
-        val dim = when (Settings.statusDim) { 0 -> 1f; 2 -> 0.6f; else -> 0.82f }
+        val dim = when (Settings.statusDim) { 0 -> 1f; 2 -> 0.78f; else -> 0.9f }
         root.alpha = 1f
         items.forEach { p -> (p as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).alpha = dim } }
         val cn = Settings.statusCorner
@@ -193,17 +193,19 @@ object StatusOverlay {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         if (big) setPadding(dp(12f), dp(6f), dp(12f), dp(6f)) else setPadding(dp(10f), dp(4f), dp(11f), dp(4f))
         background = GradientDrawable().apply {
-            cornerRadius = dp(if (big) 16f else 14f).toFloat(); setColor(Color.argb(238, 52, 58, 68))
+            cornerRadius = dp(if (big) 16f else 14f).toFloat(); setColor(Color.argb(250, 44, 50, 60))
             setStroke(dp(1f), if (accent != null) Color.argb(170, Color.red(accent), Color.green(accent), Color.blue(accent)) else Color.argb(90, 255, 255, 255))
         }
         content()
     }
 
-    private fun text(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(app).apply {
+    private fun text(s: String, size: Float, color: Int, bold: Boolean = false, heavy: Boolean = false) = TextView(app).apply {
         text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(color); includeFontPadding = false
         // one line, never broken at the colon of the time
         isSingleLine = true; maxLines = 1
         typeface = ResourcesCompat.getFont(app, if (bold) R.font.barlow_bold else R.font.barlow_medium)
+        // heavier than the bold font: for the clock and temperature over bright films
+        if (heavy) paint.isFakeBoldText = true
         setShadowLayer(4f, 0f, 1f, Color.argb(160, 0, 0, 0))
     }
 

@@ -169,7 +169,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        val tileW = 100.dp
+                        val tileW = 80.dp
                         favorites.forEachIndexed { i, app ->
                             AppTile(
                                 app, Modifier.width(tileW).then(if (i == 0) Modifier.focusRequester(firstTile) else Modifier),
