@@ -26,6 +26,8 @@ object Secrets {
     const val SCHICHTKLAR = "schichtklarLink"
     const val CARDDAV1_PASSWORD = "carddav1Password"
     const val CARDDAV2_PASSWORD = "carddav2Password"
+    /** Xiaomi lamps: JSON list with name, device id, address and token. */
+    const val LAMPS = "lamps"
 
     private const val ALIAS = "ch.rolfwalker.hauszentrale.secrets"
     private lateinit var prefs: SharedPreferences

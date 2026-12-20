@@ -53,9 +53,9 @@ class MainActivity : ComponentActivity() {
                 LifecycleResumeEffect(Unit) {
                     HouseMonitor.acquire()
                     ch.rolfwalker.hauszentrale.home.Travel.acquireView()
-                    ch.rolfwalker.hauszentrale.home.Hockey.acquire(); ch.rolfwalker.hauszentrale.home.Poschte.acquire()
+                    ch.rolfwalker.hauszentrale.home.Hockey.acquire(); ch.rolfwalker.hauszentrale.home.Poschte.acquire(); ch.rolfwalker.hauszentrale.home.Lamps.acquire()
                     Alerts.launcherVisible = true
-                    onPauseOrDispose { HouseMonitor.release(); ch.rolfwalker.hauszentrale.home.Travel.releaseView(); ch.rolfwalker.hauszentrale.home.Hockey.release(); ch.rolfwalker.hauszentrale.home.Poschte.release(); Alerts.launcherVisible = false }
+                    onPauseOrDispose { HouseMonitor.release(); ch.rolfwalker.hauszentrale.home.Travel.releaseView(); ch.rolfwalker.hauszentrale.home.Hockey.release(); ch.rolfwalker.hauszentrale.home.Poschte.release(); ch.rolfwalker.hauszentrale.home.Lamps.release(); Alerts.launcherVisible = false }
                 }
                 val favorites = remember(apps, Settings.favorites) { AppRepo.favorites(apps) }
                 val nav: (Screen) -> Unit = { stack.add(it) }
@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Shopping -> ch.rolfwalker.hauszentrale.ui.ShoppingScreen(tv, back)
                     Screen.Birthdays -> ch.rolfwalker.hauszentrale.ui.BirthdayScreen(tv, back)
                     Screen.Agenda -> ch.rolfwalker.hauszentrale.ui.AgendaScreen(tv, back)
+                    Screen.Lights -> ch.rolfwalker.hauszentrale.ui.LightScreen(tv, back)
                 }
                 LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
             }

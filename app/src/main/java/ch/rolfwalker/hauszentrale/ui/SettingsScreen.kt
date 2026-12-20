@@ -98,6 +98,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
             SynologySettings()
             FritzSettings()
             EufySettings()
+            LampSettings()
             WeatherSettings()
             FlightSettings(tv)
             TravelSettings(tv)
@@ -560,6 +561,37 @@ private fun EufySettings() {
             }, primary = true)
             if (Secrets.has(Secrets.EUFY_PASSWORD)) ActionButton("Anmeldung löschen", { Secrets.set(Secrets.EUFY_PASSWORD, ""); Eufy.forget(); test = null; HouseMonitor.refreshRobot() })
         }
+        TestResult(test) {}
+    }
+}
+
+@Composable
+private fun LampSettings() {
+    val scope = rememberCoroutineScope()
+    val st by ch.rolfwalker.hauszentrale.home.Lamps.state.collectAsStateWithLifecycle()
+    var name by remember { mutableStateOf("") }
+    var token by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+    Group("Licht (Xiaomi / Yeelight)") {
+        Text("Steuert Xiaomi-Lampen direkt im Heimnetz, ohne Cloud. Jede Lampe braucht ihr Geräte-Token (32 Zeichen). Du liest es einmal mit deinem Mi-Konto aus, z. B. mit dem «Xiaomi Cloud Tokens Extractor». Die Lampe sucht die Hauszentrale dann selbst im Netz. Das Token bleibt verschlüsselt auf diesem Gerät; es ändert sich nur, wenn die Lampe neu eingerichtet wird.", fontSize = 10.5.sp, color = Hz.muted)
+        st.lamps.forEach { l ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(l.name, fontSize = 13.sp, color = Hz.text)
+                    Text(listOf(l.model, if (l.reachable) "erreichbar" else l.error ?: "").filter { it.isNotBlank() }.joinToString(" · "), fontSize = 10.5.sp, color = Hz.muted)
+                }
+                ActionButton("Entfernen", { ch.rolfwalker.hauszentrale.home.Lamps.remove(l.did) })
+            }
+        }
+        Field("Name", name, { name = it }, placeholder = "z. B. Nachttisch links")
+        Field("Token", token, { token = it }, secret = true, placeholder = "32 Zeichen, 0–9 und a–f")
+        ActionButton("Lampe suchen und hinzufügen", {
+            val n = name; val t = token
+            scope.launch {
+                test = Test.Running
+                test = runCatching { ch.rolfwalker.hauszentrale.home.Lamps.add(n, t) }.fold({ token = ""; name = ""; Test.Ok(it) }, { Test.Fail(it.message ?: "Fehler") })
+            }
+        }, primary = true)
         TestResult(test) {}
     }
 }
