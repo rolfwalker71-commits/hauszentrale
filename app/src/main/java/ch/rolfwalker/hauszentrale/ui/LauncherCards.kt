@@ -48,7 +48,7 @@ private fun TvCard(focused: Boolean, modifier: Modifier, content: @Composable Co
 fun TvTravelCard(st: TravelState, focused: Boolean, modifier: Modifier) {
     val now = rememberMinute()
     TvCard(focused, modifier) {
-        CardHeader(Icons.Outlined.Train, "Unterwegs")
+        CardHeader(Icons.Outlined.Train, "Unterwegs (+30' ab jetzt)")
         // start page: only departures at least 30 minutes from now (the full board shows the rest)
         val reach = now + maxOf(Settings.travelMinutes, 30) * 60_000L
         val deps = st.boards.flatMap { it.departures }.filter { !it.cancelled && it.real >= reach }.sortedBy { it.real }.take(3)
