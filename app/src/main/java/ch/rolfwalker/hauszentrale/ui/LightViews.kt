@@ -151,3 +151,21 @@ fun LightCard(st: Lamps.State, focused: Boolean, modifier: Modifier) {
         )
     }
 }
+
+/** Header chip on the TV home: how many lamps are on; OK opens the light page. */
+@Composable
+fun LightPill(st: Lamps.State) {
+    val on = st.lamps.filter { it.reachable && it.on }
+    Row(
+        Modifier.background(if (on.isNotEmpty()) Color(0x33FFC860) else Color(0x14FFFFFF), RoundedCornerShape(50))
+            .border(1.dp, if (on.isNotEmpty()) Color(0x80FFC860) else Color(0x30FFFFFF), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Lightbulb, null, tint = if (on.isNotEmpty()) Color(0xFFFFC860) else Hz.text.copy(alpha = 0.8f), modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            when { st.updatedAt == 0L -> "Licht"; on.isEmpty() -> "Licht aus"; on.size == st.lamps.size -> "Licht: alle an"; else -> "Licht: ${on.size} an" },
+            fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Hz.text,
+        )
+    }
+}

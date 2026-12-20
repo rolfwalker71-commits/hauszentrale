@@ -115,6 +115,11 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { WarnPill(travel) }
                     Spacer(Modifier.width(10.dp))
                 }
+                val lamps by ch.rolfwalker.hauszentrale.home.Lamps.state.collectAsStateWithLifecycle()
+                if (lamps.configured) {
+                    Focusable({ nav(Screen.Lights) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { LightPill(lamps) }
+                    Spacer(Modifier.width(10.dp))
+                }
                 if (flights.configured) {
                     Focusable({ nav(Screen.Flights) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { FlightPill(flights) }
                     Spacer(Modifier.width(10.dp))
@@ -133,7 +138,6 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
             // body: sidebar with clock, date, weather and birthdays; on the right apps, content cards and the status line
             val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
             val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
-            val lights by ch.rolfwalker.hauszentrale.home.Lamps.state.collectAsStateWithLifecycle()
             val showTravel = ch.rolfwalker.hauszentrale.data.Settings.travelStations.isNotEmpty() || travel.trafficConfigured
             val statusFirst = remember { FocusRequester() }
             val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -186,17 +190,17 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     }
                     // content cards, three per row
                     val cards = buildList<@Composable (Modifier) -> Unit> {
-                        if (lights.configured) add { m -> Focusable({ nav(Screen.Lights) }, m) { f -> LightCard(lights, f, Modifier.fillMaxSize()) } }
                         if (showTravel) add { m -> Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) } }
                         if (hockey.configured) add { m -> Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) } }
                         if (shop.configured) add { m -> Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) } }
                     }
                     // cards sit at the bottom, right above the status line
                     Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
-                        cards.chunked(3).forEach { row ->
+                        val cols = cards.size.coerceIn(1, 3)
+                        cards.chunked(cols).forEach { row ->
                             Row(Modifier.fillMaxWidth().weight(1f, fill = false).height(136.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 row.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
@@ -345,9 +349,10 @@ private fun SidebarShift(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onCli
                 Spacer(Modifier.width(8.dp))
                 Text(
                     when { st.updatedAt == 0L -> "lädt …"; e == null -> "frei"; else -> e.title },
-                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
-                if (e != null && !e.allDay) Text("  " + A.timeText(e), fontSize = 12.sp, color = Hz.muted, maxLines = 1, softWrap = false)
+                // time in its own column on the right
+                if (e != null && !e.allDay) Text(A.timeText(e), fontSize = 12.sp, color = Hz.muted, maxLines = 1, softWrap = false)
             }
         }
     }
