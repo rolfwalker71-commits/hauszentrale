@@ -196,7 +196,6 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     val cards = buildList<@Composable (Modifier) -> Unit> {
                         if (showTravel) add { m -> Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) } }
                         if (hockey.configured) add { m -> Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) } }
-                        if (shop.configured) add { m -> Focusable({ nav(Screen.Shopping) }, m) { f -> TvShoppingCard(shop, f, Modifier.fillMaxSize()) } }
                     }
                     // cards sit at the bottom, right above the status line
                     Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
@@ -211,7 +210,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 }
             }
             // status line: the technical parts, one focusable chip each (left/right, OK opens the page)
-            HomeStatusBar(house, nav, Modifier.padding(top = 10.dp).fillMaxWidth(), statusFirst)
+            HomeStatusBar(house, nav, Modifier.padding(top = 10.dp).fillMaxWidth(), statusFirst, shop = ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle().value)
         }
     }
 
@@ -275,7 +274,7 @@ fun AppMenu(app: TvApp, isFavorite: Boolean, onDismiss: () -> Unit) {
 
 /** One line at the bottom of the TV home: network, servers and robot as chips. Left/right moves, OK opens the page. */
 @Composable
-fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modifier, first: FocusRequester? = null) {
+fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modifier, first: FocusRequester? = null, shop: ch.rolfwalker.hauszentrale.home.Poschte.State? = null) {
     data class Chip(val label: String, val ok: Boolean?, val screen: Screen, val color: Color? = null)
     fun warns(s: ch.rolfwalker.hauszentrale.home.Source) = house.alerts.count { it.source == s }
     val chips = buildList {
@@ -311,6 +310,13 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
                 else -> Chip("${r.name} · ${r.battery?.let { "$it % · " }.orEmpty()}${r.state.label}", r.errors.isEmpty() && warns(ch.rolfwalker.hauszentrale.home.Source.ROBOT) == 0, Screen.Robot)
             })
         }
+        // shopping list (Poschte): open items, orange when something is urgent
+        if (shop != null && shop.configured) add(when {
+            shop.error != null -> Chip("Einkauf: ${shop.error}", false, Screen.Shopping)
+            shop.updatedAt == 0L -> Chip("Einkauf: lädt …", null, Screen.Shopping)
+            shop.open == 0 -> Chip("Einkauf · alles eingekauft", true, Screen.Shopping)
+            else -> Chip("Einkauf · ${shop.open} offen" + if (shop.urgent > 0) " · ${shop.urgent} dringend" else "", shop.urgent == 0, Screen.Shopping)
+        })
     }
     Row(
         modifier.background(Color(0xB3121720), RoundedCornerShape(50)).border(1.dp, Hz.glassBorder, RoundedCornerShape(50))
