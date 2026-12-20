@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -171,7 +172,8 @@ fun TravelScreen(tv: Boolean, onBack: () -> Unit) {
         ) { page ->
             if (page < boards.size) BoardPage(boards[page], now, tv, box, firsts[page]) { detail = it.key }
             else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.focusRequester(firsts[page]).focusable()) {}
+                // a real (full width) focus target: a zero-size one made the pager jump to the page before when the content changed
+                Box(Modifier.fillMaxWidth().height(1.dp).focusRequester(firsts[page]).focusable()) {}
                 if (st.activeWarnings.isNotEmpty()) WarningsBox(st, box.fillMaxWidth())
                 TrafficBox(st, box.fillMaxWidth())
                 if (st.activeWarnings.isEmpty()) WarningsBox(st, box.fillMaxWidth())
@@ -201,7 +203,7 @@ private fun BoardPage(b: Board, now: Long, tv: Boolean, box: Modifier, first: an
         b.error?.let { Text(it, fontSize = 11.sp, color = Hz.warnText) }
         if (list.isEmpty()) {
             Text(if (b.error == null) "Wird geladen …" else "Keine Abfahrten", fontSize = 12.sp, color = Hz.muted)
-            Box(Modifier.focusRequester(first).focusable()) {}
+            Box(Modifier.fillMaxWidth().height(1.dp).focusRequester(first).focusable()) {}
         }
         list.forEachIndexed { i, d ->
             Focusable({ onOpen(d) }, (if (i == 0) Modifier.focusRequester(first) else Modifier).fillMaxWidth(), shape = RoundedCornerShape(8.dp), focusScale = 1f) { f ->
