@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rolfwalker.hauszentrale.home.FlightState
 import ch.rolfwalker.hauszentrale.home.Flights
 import ch.rolfwalker.hauszentrale.home.Plane
+import ch.rolfwalker.hauszentrale.home.nextPass
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import kotlinx.coroutines.delay
@@ -398,6 +399,20 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
                 }
             }
         }
+        // the next aircraft that will pass near the house, if it keeps its course
+        st.nextPass(now)?.let { ps ->
+            val min = ((ps.at - now) / 60_000).toInt()
+            Focusable({ selected = ps.plane.hex; follow = ps.plane }, Modifier.padding(top = 6.dp), shape = RoundedCornerShape(50)) { f ->
+                Row(
+                    Modifier.background(Hz.accent.copy(alpha = if (f) 0.32f else 0.16f), RoundedCornerShape(50)).border(1.dp, Hz.accent.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (min < 1) "Jetzt über dem Haus" else "In $min Min über dem Haus", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Hz.accent)
+                    Spacer(Modifier.width(8.dp))
+                    Text(passText(ps), fontSize = 12.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         // favourites in the air far away join the list (and the map, when they are on it)
         val shown = remember(st.planes, st.favorites) {
@@ -492,6 +507,17 @@ fun AirlineBadge(p: Plane, size: androidx.compose.ui.unit.Dp) {
 
 fun compassName(b: Double) = compass(b)
 
+/** "nördlich" etc.: where something is, seen from home. */
+fun sideName(b: Double) = listOf("nördlich", "nordöstlich", "östlich", "südöstlich", "südlich", "südwestlich", "westlich", "nordwestlich")[(((b + 22.5) % 360) / 45).toInt()]
+
+/** "EZY18KL · Genf → Hamburg · 1,2 km nördlich, um 14:09" */
+internal fun passText(ps: ch.rolfwalker.hauszentrale.home.Pass): String {
+    val p = ps.plane
+    val route = if (p.fromName != null || p.toName != null) "${p.fromName ?: p.from ?: "?"} → ${p.toName ?: p.to ?: "?"}" else p.typeName ?: p.type
+    val where = if (ps.closestKm < 0.4) "genau darüber" else Fmt.km(ps.closestKm).substringBefore(" (") + " " + sideName(ps.side)
+    return listOfNotNull(p.label, route, "$where, um ${Fmt.clock(ps.at)}").joinToString(" · ")
+}
+
 private fun compass(b: Double) = listOf("N", "NO", "O", "SO", "S", "SW", "W", "NW")[(((b + 22.5) % 360) / 45).toInt()]
 
 /** Top-down view: house in the middle, north up, rings, the direction the landscape looks to, short trails. */
@@ -581,6 +607,11 @@ fun FlightCard(st: FlightState, focused: Boolean, modifier: Modifier = Modifier)
     GlassCard(modifier, focused) {
         CardHeader(Icons.Outlined.Flight, "Über dem Haus", tag = if (st.at > 0) "${st.planes.size}" else null)
         val list = st.planes.filter { !it.onGround }.take(3)
+        val now = System.currentTimeMillis()
+        st.nextPass(now)?.let { ps ->
+            val min = ((ps.at - now) / 60_000).toInt()
+            Text((if (min < 1) "Jetzt: " else "In $min Min: ") + passText(ps), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         when {
             st.error != null && st.planes.isEmpty() -> Text(st.error ?: "", fontSize = 11.sp, color = Hz.warnText, maxLines = 2)
             st.at == 0L -> Text("Wird geladen …", fontSize = 11.sp, color = Hz.muted)

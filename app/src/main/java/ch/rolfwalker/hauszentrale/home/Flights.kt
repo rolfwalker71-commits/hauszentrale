@@ -87,6 +87,34 @@ data class Plane(
     }
 }
 
+/** A flight this aircraft made since yesterday (OpenSky); airports as ICAO codes. */
+data class PastFlight(val callsign: String?, val from: String?, val to: String?, val departed: Long, val arrived: Long)
+
+/**
+ * What the Überflug server adds for one aircraft when it has the keys: times from Flightradar24, past flights from
+ * OpenSky, contrails and clouds at its level from Open-Meteo. Each part may be missing.
+ */
+data class FlightExtra(
+    val takeoff: Long? = null,
+    val runwayTakeoff: String? = null,
+    val landed: Long? = null,
+    val runwayLanded: String? = null,
+    /** Flightradar24's arrival estimate (ms). */
+    val eta: Long? = null,
+    val to: String? = null,
+    /** Where it really goes when it differs (diversion). */
+    val toActual: String? = null,
+    val history: List<PastFlight> = emptyList(),
+    /** persistent, short or none; null when unknown. */
+    val contrail: String? = null,
+    val tempC: Int? = null,
+    val humidityIce: Int? = null,
+    val levelHpa: Int? = null,
+    val cloudsLow: Int = 0,
+    val cloudsMid: Int = 0,
+    val cloudsHigh: Int = 0,
+)
+
 data class FlightState(
     val configured: Boolean = false,
     val planes: List<Plane> = emptyList(),
@@ -274,6 +302,28 @@ object Flights {
         val plane = o.o("aircraft")?.let { runCatching { plane(it) }.getOrNull() }
         val trail = o.a("trail")?.mapNotNull { e -> runCatching { val a = e.jsonArray; a[0].jsonPrimitive.double to a[1].jsonPrimitive.double }.getOrNull() }.orEmpty()
         return plane to trail
+    }
+
+    /** FR24 times, OpenSky history and the sky at its level; null when the server has none of it (older server, no keys). */
+    suspend fun extra(p: Plane): FlightExtra? {
+        val q = buildList {
+            p.callsign?.trim()?.takeIf { it.isNotEmpty() }?.let { add("callsign=" + java.net.URLEncoder.encode(it, "UTF-8")) }
+            if (p.altM != null && !p.onGround) { add("lat=${p.lat}"); add("lon=${p.lon}"); add("alt=${p.altM.toInt()}") }
+        }.joinToString("&")
+        val o = runCatching { get("/api/extra/" + p.hex.lowercase() + if (q.isEmpty()) "" else "?$q") }.getOrNull() ?: return null
+        val t = o.o("times")
+        val sky = o.o("sky")
+        val history = o.a("history")?.mapNotNull { e ->
+            val h = e as? JsonObject ?: return@mapNotNull null
+            PastFlight(h.s("callsign")?.trim(), h.s("from"), h.s("to"), h.l("departed") ?: return@mapNotNull null, h.l("arrived") ?: 0L)
+        }.orEmpty()
+        if (t == null && sky == null && history.isEmpty()) return null
+        return FlightExtra(
+            takeoff = t.l("takeoff"), runwayTakeoff = t.s("runwayTakeoff"), landed = t.l("landed"), runwayLanded = t.s("runwayLanded"),
+            eta = t.l("eta"), to = t.s("to"), toActual = t.s("toActual"), history = history,
+            contrail = sky.s("contrail"), tempC = sky.d("tempC")?.toInt(), humidityIce = sky.d("humidityIce")?.toInt(), levelHpa = sky.d("levelHpa")?.toInt(),
+            cloudsLow = sky.o("clouds").d("low")?.toInt() ?: 0, cloudsMid = sky.o("clouds").d("mid")?.toInt() ?: 0, cloudsHigh = sky.o("clouds").d("high")?.toInt() ?: 0,
+        )
     }
 
     /** Flights for a flight number, callsign or registration, worldwide; empty when none is in the air. */
@@ -521,3 +571,29 @@ object Flights {
         if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && !ch.rolfwalker.hauszentrale.system.Alerts.launcherVisible && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) WarningOverlay.flight(app, pick)
     }
 }
+
+/** When an aircraft comes closest to the house if it keeps its course and speed: [side] is where it then is, seen from home. */
+data class Pass(val plane: Plane, val at: Long, val closestKm: Double, val side: Double)
+
+/** Straight-line forecast on a flat map around the house; null on the ground, slow, turning away or not coming near. */
+fun Plane.pass(now: Long, maxKm: Double = 3.0, maxMinutes: Double = 15.0): Pass? {
+    if (onGround) return null
+    val t = track ?: return null
+    val v = speedKmh ?: return null
+    if (v < 60) return null
+    val b = Math.toRadians(bearing)
+    val px = distKm * kotlin.math.sin(b)
+    val py = distKm * kotlin.math.cos(b)
+    val vx = v / 60.0 * kotlin.math.sin(Math.toRadians(t))
+    val vy = v / 60.0 * kotlin.math.cos(Math.toRadians(t))
+    val minutes = -(px * vx + py * vy) / (vx * vx + vy * vy)
+    if (minutes <= 0.1 || minutes > maxMinutes) return null
+    val cx = px + vx * minutes
+    val cy = py + vy * minutes
+    val closest = kotlin.math.hypot(cx, cy)
+    if (closest > maxKm) return null
+    return Pass(this, now + (minutes * 60_000).toLong(), closest, (Math.toDegrees(kotlin.math.atan2(cx, cy)) + 360) % 360)
+}
+
+/** The next aircraft to pass near the house, soonest first. */
+fun FlightState.nextPass(now: Long): Pass? = if (area != null) null else planes.mapNotNull { it.pass(now) }.minByOrNull { it.at }

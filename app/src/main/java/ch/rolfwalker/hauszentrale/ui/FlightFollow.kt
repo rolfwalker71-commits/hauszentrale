@@ -221,6 +221,16 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
         error = null
     }
 
+    // Flightradar24 times, OpenSky history and the sky at its level: only while this view is open (FR24 costs credits)
+    var extra by remember { mutableStateOf<ch.rolfwalker.hauszentrale.home.FlightExtra?>(null) }
+    LaunchedEffect(hex) {
+        delay(1_500) // first the position, so the sky is asked for the right level
+        while (true) {
+            Flights.extra(plane)?.let { extra = it }
+            delay(5 * 60_000)
+        }
+    }
+
     LaunchedEffect(hex) {
         runCatching { Flights.track(hex) }.onSuccess { (p, tr) ->
             if (tr.size > 1) trail = tr
@@ -254,7 +264,7 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
                 if (delta != 0) ActionButton("Ganze Strecke", { delta = 0 })
                 if (tv) ActionButton("Zurück", onBack)
             }
-            FollowDetails(p, orig, dest, leftKm, landed, quietMin, seenAt, error, tv, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp))
+            FollowDetails(p, extra, orig, dest, leftKm, landed, quietMin, seenAt, error, tv, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp))
         }
     }
 }
@@ -326,13 +336,13 @@ private fun FollowMap(
         // the aircraft
         val o = screen(la, lo)
         drawPlane(o, (p.track ?: 0.0).toFloat(), 20.dp.toPx(), if (p.onGround) col.copy(alpha = 0.6f) else col, p.helicopter)
-        chip(tm.measure("Karte: Esri, HERE, Garmin, USGS, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
+        chip(tm.measure("Karte: Esri, HERE, Garmin, USGS, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server, Zeiten Flightradar24, frühere Flüge OpenSky, Wetter Open-Meteo", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
     }
 }
 
 @Composable
 private fun FollowDetails(
-    p: Plane, orig: Pair<Double, Double>?, dest: Pair<Double, Double>?, leftKm: Double?, landed: Boolean, quietMin: Int, seenAt: Long,
+    p: Plane, x: ch.rolfwalker.hauszentrale.home.FlightExtra?, orig: Pair<Double, Double>?, dest: Pair<Double, Double>?, leftKm: Double?, landed: Boolean, quietMin: Int, seenAt: Long,
     error: String?, tv: Boolean, modifier: Modifier,
 ) {
     Column(modifier.background(Color(0xEE131820), RoundedCornerShape(14.dp)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -354,6 +364,7 @@ private fun FollowDetails(
                 Text(listOfNotNull(p.typeName ?: p.type, p.reg, p.callsign?.takeIf { it != p.label }).joinToString(" · "), fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val status = when {
+                x?.landed != null -> "Gelandet ${Fmt.clock(x.landed)}" + (x.runwayLanded?.let { " · Piste $it" } ?: "")
                 landed -> "Gelandet" + (p.toName?.let { " in $it" } ?: "")
                 p.onGround -> "Am Boden"
                 quietMin >= 2 -> "Kein Signal seit ${Fmt.clock(seenAt)}"
@@ -371,7 +382,8 @@ private fun FollowDetails(
             Stat("Kurs", p.track?.let { "${Math.round(it) % 360}° ${compassName(it)}" } ?: "–", Modifier.weight(0.8f))
             Stat("Steigen", p.vrateMs?.let { v -> if (kotlin.math.abs(v) < 1) "gleich" else (if (v > 0) "↑ " else "↓ ") + "${Math.round(kotlin.math.abs(v) * 60)} m/min" } ?: "–", Modifier.weight(0.9f))
             Stat("Noch", leftKm?.let { if (landed) "–" else Fmt.km(it).substringBefore(" (") } ?: "–", Modifier.weight(0.9f))
-            Stat("Ankunft ca.", eta?.let { Fmt.clock(it) } ?: if (landed) "gelandet" else "–", Modifier.weight(0.9f))
+            val fr24 = x?.eta?.takeIf { x.landed == null && !landed }
+            Stat(if (fr24 != null) "Ankunft FR24" else "Ankunft ca.", fr24?.let { Fmt.clock(it) } ?: eta?.let { Fmt.clock(it) } ?: if (landed || x?.landed != null) "gelandet" else "–", Modifier.weight(0.9f), highlight = fr24 != null)
         }
         if (orig != null && dest != null) {
             val done = gcKm(orig.first, orig.second, p.lat, p.lon)
@@ -385,14 +397,47 @@ private fun FollowDetails(
                 Text(p.to ?: "", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
             }
         }
+        if (x != null) ExtraLines(x)
+    }
+}
+
+/** Take-off and diversion (Flightradar24), contrails and clouds (Open-Meteo), earlier flights (OpenSky). */
+@Composable
+private fun ExtraLines(x: ch.rolfwalker.hauszentrale.home.FlightExtra) {
+    val facts = buildList {
+        x.takeoff?.let { add("Gestartet ${Fmt.clock(it)}" + (x.runwayTakeoff?.let { r -> ", Piste $r" } ?: "")) }
+        x.toActual?.let { add("Umgeleitet nach $it" + (x.to?.let { t -> " statt $t" } ?: "")) }
+        x.contrail?.let { c ->
+            val t = x.tempC?.let { t -> " (${if (t < 0) "−" else ""}${kotlin.math.abs(t)} °C, ${Math.round(t * 9 / 5.0 + 32).toString().replace("-", "−")} °F)" } ?: ""
+            add(when (c) { "persistent" -> "Kondensstreifen bleibt stehen"; "short" -> "Kondensstreifen nur kurz"; else -> "Kein Kondensstreifen" } + t)
+        }
+        if (x.contrail != null) {
+            val cover = maxOf(x.cloudsLow, x.cloudsMid)
+            add("Sicht von unten: " + when { cover >= 85 -> "verdeckt"; cover >= 50 -> "teilweise"; else -> "frei" })
+        }
+    }
+    if (facts.isNotEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        Text(facts.joinToString("  ·  "), fontSize = 12.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    // earlier legs: the current one is already on screen
+    val past = x.history.filter { it.arrived > 0 && System.currentTimeMillis() - it.arrived > 20 * 60_000 }.take(4)
+    if (past.isNotEmpty()) {
+        val today = java.time.LocalDate.now()
+        fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { if (it == today) "" else "gestern " }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Vorher: " + past.joinToString("  ·  ") { "${day(it.departed)}${Fmt.clock(it.departed)} ${it.from ?: "?"}–${it.to ?: "?"}" },
+            fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
-private fun Stat(title: String, value: String, modifier: Modifier) {
+private fun Stat(title: String, value: String, modifier: Modifier, highlight: Boolean = false) {
     Column(modifier) {
         Text(title, fontSize = 11.sp, color = Hz.muted)
-        Text(value, fontFamily = Grotesk, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(value, fontFamily = Grotesk, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (highlight) Hz.accent else Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
