@@ -176,6 +176,7 @@ fun TravelScreen(tv: Boolean, onBack: () -> Unit) {
                 Box(Modifier.fillMaxWidth().height(1.dp).focusRequester(firsts[page]).focusable()) {}
                 if (st.activeWarnings.isNotEmpty()) WarningsBox(st, box.fillMaxWidth())
                 TrafficBox(st, box.fillMaxWidth())
+                PassesBox(st, box.fillMaxWidth())
                 if (st.activeWarnings.isEmpty()) WarningsBox(st, box.fillMaxWidth())
             }
         }
@@ -327,6 +328,36 @@ private fun TrafficBox(st: TravelState, modifier: Modifier) {
                 if (others.size > 3) Text("${others.size} Sperrungen · mit den Pfeiltasten durchgehen, die gewählte wird ganz angezeigt", fontSize = 10.5.sp, color = Hz.muted)
                 others.sortedByDescending { it.closed }.take(80).forEach { TrafficRow(it) }
                 if (g != null) TrafficRow(g)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassesBox(st: TravelState, modifier: Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.DirectionsCar, null, tint = Hz.accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Pässe", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text, modifier = Modifier.weight(1f))
+            if (st.passesAt > 0) Text("Quelle: TCS · " + Fmt.clock(st.passesAt), fontSize = 10.sp, color = Hz.faint)
+        }
+        when {
+            st.passes.isEmpty() && st.passesError != null -> Text(st.passesError, fontSize = 11.5.sp, color = Hz.muted)
+            st.passes.isEmpty() -> Text("Wird geladen …", fontSize = 12.sp, color = Hz.muted)
+            else -> st.passes.forEach { p ->
+                val c = when (p.status) { 0 -> Hz.okText; 1 -> Hz.accent; 2 -> Hz.warn; else -> Hz.muted }
+                Focusable({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), focusScale = 1f) { f ->
+                    Column(Modifier.fillMaxWidth().background(if (f) Color(0x1FFFFFFF) else Color.Transparent).padding(horizontal = 5.dp, vertical = 3.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Dot(c, 8.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(p.name, fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f))
+                            Text(p.statusText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c)
+                        }
+                        p.info?.let { Text(it, fontSize = 10.5.sp, color = Hz.muted, maxLines = if (f) 6 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp)) }
+                    }
+                }
             }
         }
     }

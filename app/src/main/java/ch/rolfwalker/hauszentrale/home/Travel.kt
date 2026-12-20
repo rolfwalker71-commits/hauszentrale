@@ -59,6 +59,9 @@ data class TrafficMsg(val id: String, val type: String, val text: String, val ro
     val southbound get() = Regex("Basel\\s*(-|->|→|&gt;)+\\s*Chiasso|Richtung (Chiasso|Süden|Airolo)|Nordportal", RegexOption.IGNORE_CASE).containsMatchIn(text)
 }
 
+/** A mountain pass from the TCS pass page: 0 open, 1 open with restrictions, 2 closed, -1 unknown. */
+data class PassInfo(val key: String, val name: String, val status: Int, val statusText: String, val info: String?)
+
 /** A MeteoSwiss warning for the chosen postcode. */
 data class WeatherWarning(val type: Int, val level: Int, val from: Long, val to: Long?, val text: String, val outlook: Boolean) {
     val name get() = WARN_NAMES[type] ?: "Warnung"
@@ -80,6 +83,9 @@ data class TravelState(
     val warnings: List<WeatherWarning> = emptyList(),
     val warningsAt: Long = 0,
     val warningsError: String? = null,
+    val passes: List<PassInfo> = emptyList(),
+    val passesAt: Long = 0,
+    val passesError: String? = null,
 ) {
     /** The worst Gotthard queue right now (southbound first). */
     val gotthard: TrafficMsg? get() = traffic.filter { it.gotthard && !it.closed }.sortedWith(compareByDescending<TrafficMsg> { it.southbound }.thenByDescending { it.delayMin ?: 0 }).firstOrNull()
@@ -112,7 +118,7 @@ object Travel {
 
     @Synchronized fun acquireView() { viewUsers++; update() }
     @Synchronized fun releaseView() { viewUsers = (viewUsers - 1).coerceAtLeast(0); update() }
-    @Synchronized fun acquireLive() { liveUsers++; update(); scope.launch { refreshBoards() } }
+    @Synchronized fun acquireLive() { liveUsers++; update(); scope.launch { refreshBoards(); if (System.currentTimeMillis() - _state.value.passesAt > 30 * 60_000L) refreshPasses() } }
     @Synchronized fun releaseLive() { liveUsers = (liveUsers - 1).coerceAtLeast(0); update() }
     @Synchronized fun acquire() { bgUsers++; update() }
     @Synchronized fun release() { bgUsers = (bgUsers - 1).coerceAtLeast(0); update() }
@@ -138,6 +144,7 @@ object Travel {
             while (isActive) {
                 if (n % 3 == 0) refreshWarnings()          // every 15 minutes
                 refreshTraffic()                           // every 5 minutes
+                if (n % 6 == 0) refreshPasses()            // every 30 minutes
                 n++; delay(300_000)
             }
         }
@@ -222,6 +229,44 @@ object Travel {
         if (fresh.isEmpty() || !canNote()) return
         val w = fresh.first()
         WarningOverlay.weather(app, w, Settings.warnPlz)
+    }
+
+    // --- passes (TCS) ------------------------------------------------------------------------------------------
+
+    /** The passes on Rolf's routes, in this order (keys as on the TCS page). */
+    private val PASS_KEYS = listOf("gotthardpass", "furkapass", "sustenpass", "klausenpass", "oberalppass")
+    private const val PASS_URL = "https://www.tcs.ch/de/tools/verkehrsinfo/paesse-in-der-schweiz.php"
+
+    suspend fun refreshPasses() = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url(PASS_URL).header("Accept-Language", "de-CH").build()
+            Http.client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) error("TCS antwortet mit ${r.code}")
+                parsePasses(r.body.string())
+            }
+        }.onSuccess { list ->
+            _state.value = _state.value.copy(passes = list, passesAt = System.currentTimeMillis(),
+                passesError = if (list.isEmpty()) "Pässe: keine Angabe (TCS-Seite hat sich geändert?)" else null)
+        }.onFailure { _state.value = _state.value.copy(passesError = it.message ?: "Fehler") }
+    }
+
+    /** Reads the pass list of the TCS page (HTML, one `<li class="item" data-search="…">` per pass). */
+    fun parsePasses(html: String): List<PassInfo> {
+        val items = html.split("<li class=\"item\" data-search=\"").drop(1).associateBy { it.substringBefore('"') }
+        fun clean(t: String) = android.text.Html.fromHtml(t, android.text.Html.FROM_HTML_MODE_LEGACY).toString().replace(Regex("\\s+"), " ").trim()
+        return PASS_KEYS.mapNotNull { k ->
+            val it = items[k] ?: return@mapNotNull null
+            val name = Regex("<h2>(.*?)</h2>", RegexOption.DOT_MATCHES_ALL).find(it)?.groupValues?.get(1)?.let(::clean)?.substringBefore(",") ?: return@mapNotNull null
+            val st = Regex("title=\"Status\"[^>]*/>\\s*([^<]+?)\\s*</div>").find(it)?.groupValues?.get(1)?.let(::clean).orEmpty()
+            val code = when {
+                st.startsWith("Geschlossen", true) -> 2
+                st.contains("einschränk", true) -> 1
+                st.startsWith("Offen", true) -> 0
+                else -> -1
+            }
+            val info = Regex("status-additional-info\">(.*?)(</br>|<br|<span)", RegexOption.DOT_MATCHES_ALL).find(it)?.groupValues?.get(1)?.let(::clean)?.takeIf { t -> t.isNotBlank() }
+            PassInfo(k, name, code, st.ifBlank { "unbekannt" }, info)
+        }
     }
 
     // --- road traffic ------------------------------------------------------------------------------------------
