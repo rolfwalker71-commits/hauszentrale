@@ -49,9 +49,10 @@ fun TvTravelCard(st: TravelState, focused: Boolean, modifier: Modifier) {
     val now = rememberMinute()
     TvCard(focused, modifier) {
         CardHeader(Icons.Outlined.Train, "Unterwegs")
-        val reach = now + Settings.travelMinutes * 60_000L
+        // start page: only departures at least 30 minutes from now (the full board shows the rest)
+        val reach = now + maxOf(Settings.travelMinutes, 30) * 60_000L
         val deps = st.boards.flatMap { it.departures }.filter { !it.cancelled && it.real >= reach }.sortedBy { it.real }.take(3)
-        if (deps.isEmpty()) Text(if (st.boardsAt == 0L) "Wird geladen …" else "Keine Abfahrten", fontSize = 11.sp, color = Hz.muted)
+        if (deps.isEmpty()) Text(if (st.boardsAt == 0L) "Wird geladen …" else "Keine Abfahrten ab 30 Min", fontSize = 11.sp, color = Hz.muted)
         deps.forEach { d ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(d.line, fontSize = 9.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Clip,
