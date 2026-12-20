@@ -60,6 +60,10 @@ object Settings {
         travelMinutes = p.getInt("travelMinutes", 0)
         warnPlz = p.getString("warnPlz", "6460")!!
         warnOverlayLevel = p.getInt("warnOverlayLevel", 3)
+        civilOn = p.getBoolean("civilOn", true)
+        civilCantons = p.getString("civilCantons", "UR")!!
+        civilChip = p.getBoolean("civilChip", true)
+        civilCard = p.getBoolean("civilCard", true)
         trafficWatch = p.getString("trafficWatch", DEFAULT_TRAFFIC_WATCH)!!.split(',').map { it.trim() }.filter { it.isNotBlank() }
         gotthardAlertMin = p.getInt("gotthardAlertMin", 30)
         people = p.getString("people", "")!!.split(',').filter { it.isNotBlank() }
@@ -203,6 +207,12 @@ object Settings {
     var warnPlz by pref("warnPlz", "6460")
     /** TV: warnings from this level on appear over running apps (2–5; 6 = never). */
     var warnOverlayLevel by prefI("warnOverlayLevel", 3)
+    /** Alertswiss: on/off, cantons (abbreviations, comma separated; nationwide messages always), red chip over apps, card when new. */
+    var civilOn by prefB("civilOn", true)
+    var civilCantons by pref("civilCantons", "UR")
+    var civilChip by prefB("civilChip", true)
+    var civilCard by prefB("civilCard", true)
+    fun civilCantonSet() = civilCantons.split(',', ' ', ';').map { it.trim().uppercase() }.filter { it.length == 2 }.toSet()
     /** Traffic messages (opentransportdata.swiss) containing one of these words are shown; key in [Secrets]. */
     var trafficWatch by prefList("trafficWatch")
     /** TV: note when the delay at the Gotthard reaches this many minutes (0 = never). */

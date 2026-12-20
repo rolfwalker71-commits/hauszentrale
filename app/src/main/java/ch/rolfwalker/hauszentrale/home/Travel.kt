@@ -243,12 +243,11 @@ object Travel {
 
     // --- Alertswiss -------------------------------------------------------------------------------------------
 
-    /** Cantons whose messages are shown (besides nationwide ones). */
-    private val CIVIL_CANTONS = setOf("UR")
     private const val CIVIL_URL = "https://www.alert.swiss/content/alertswiss-internet/de/home/_jcr_content/polyalert.alertswiss_alerts.actual.json"
     private val shownCivil = mutableSetOf<String>()
 
     suspend fun refreshCivil() = withContext(Dispatchers.IO) {
+        if (!Settings.civilOn) { _state.value = _state.value.copy(civil = emptyList(), civilAt = 0, civilError = null); return@withContext }
         runCatching {
             val req = Request.Builder().url(CIVIL_URL).header("Accept-Language", "de").build()
             val body = Http.client.newCall(req).execute().use { r ->
@@ -259,11 +258,11 @@ object Travel {
         }.onSuccess { list ->
             _state.value = _state.value.copy(civil = list, civilAt = System.currentTimeMillis(), civilError = null)
             val fresh = list.filter { !it.allClear && shownCivil.add(it.id) }
-            if (fresh.isNotEmpty() && canNote()) WarningOverlay.civil(app, fresh.first())
+            if (fresh.isNotEmpty() && Settings.civilCard && canNote()) WarningOverlay.civil(app, fresh.first())
         }.onFailure { _state.value = _state.value.copy(civilError = it.message ?: "Fehler") }
     }
 
-    fun parseCivil(body: String): List<CivilAlert> {
+    fun parseCivil(body: String, cantons: Set<String> = Settings.civilCantonSet()): List<CivilAlert> {
         fun clean(t: String?) = t.orEmpty().replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "").replace("&nbsp;", " ").replace("&amp;", "&").trim()
         return json.parseToJsonElement(body).obj().a("alerts").orEmpty().mapNotNull { e ->
             val o = e.obj() ?: return@mapNotNull null
@@ -271,8 +270,8 @@ object Travel {
             // no tests
             if (o.b("testAlert") == true || o.b("technicalTestAlert") == true || id.startsWith("TEST")) return@mapNotNull null
             val areas = o.a("areas").orEmpty().mapNotNull { it.obj() }
-            val cantons = areas.flatMap { a -> a.a("regions").orEmpty().mapNotNull { it.obj().s("region") } }.toSet()
-            if (o.b("nationWide") != true && cantons.none { it in CIVIL_CANTONS }) return@mapNotNull null
+            val regions = areas.flatMap { a -> a.a("regions").orEmpty().mapNotNull { it.obj().s("region") } }.toSet()
+            if (o.b("nationWide") != true && regions.none { it in cantons }) return@mapNotNull null
             CivilAlert(
                 id = id, title = clean(o.o("title").s("title")).ifBlank { o.s("event") ?: "Meldung" },
                 text = clean(o.o("description").s("description")), event = o.s("event"), publisher = o.s("publisherName"),

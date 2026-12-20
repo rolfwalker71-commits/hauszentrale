@@ -71,7 +71,7 @@ object StatusOverlay {
 
     private fun render() {
         // an Alertswiss message for the canton stays on screen over every app, even with the bar switched off
-        val civil = ch.rolfwalker.hauszentrale.home.Travel.state.value.civil.firstOrNull { !it.allClear }
+        val civil = ch.rolfwalker.hauszentrale.home.Travel.state.value.civil.firstOrNull { !it.allClear }?.takeIf { Settings.civilChip }
         if (!Device.isTv(app) || !Device.canDrawOverlays(app) || (!Settings.statusBar && civil == null)) { remove(); return }
         // only over other apps (Zattoo, YouTube …): the start page and the screensaver show all of it themselves
         if (Alerts.launcherVisible || Alerts.screensaverVisible) { remove(); return }

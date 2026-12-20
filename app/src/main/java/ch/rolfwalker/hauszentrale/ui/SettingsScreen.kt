@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -65,16 +69,49 @@ import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import ch.rolfwalker.hauszentrale.update.UpdateSection
 import kotlinx.coroutines.launch
 
+/** The areas of the settings: an overview with one tile each, a tile opens its own short page. */
+private enum class Sec(val title: String, val tvOnly: Boolean = false, val phoneOnly: Boolean = false) {
+    Transfer("Übertragen"), Warn("Warnungen und Ton"), Notify("Handy-Mitteilungen"),
+    Proxmox("Proxmox"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"),
+    Weather("Wetter"), Travel("Unterwegs"), Civil("Alertswiss"), Flights("Flüge"),
+    Hockey("Hockey"), Shopping("Einkaufsliste"), Birthdays("Geburtstage"), Agenda("Kalender und Schichten"), Waste("Abfuhr"),
+    Look("Anzeige und Uhr"), StatusBar("Statusleiste", tvOnly = true), Saver("Bildschirmschoner", tvOnly = true), Update("Update und Info"),
+}
+
+/** One line under the tile title: what is set up. */
+private fun secStatus(s: Sec): String? = when (s) {
+    Sec.Proxmox -> if (Settings.proxmoxUrl.isNotBlank() && Secrets.has(Secrets.PROXMOX_TOKEN)) "eingerichtet" else "nicht eingerichtet"
+    Sec.Synology -> if (Secrets.has(Secrets.SYNOLOGY_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
+    Sec.Fritz -> if (Settings.fritzUrl.isNotBlank() && Secrets.has(Secrets.FRITZ_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
+    Sec.Guest -> Settings.guestSsid.ifBlank { "von der Fritzbox" }
+    Sec.Eufy -> if (Settings.eufyEmail.isNotBlank() && Secrets.has(Secrets.EUFY_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
+    Sec.Lights -> ch.rolfwalker.hauszentrale.home.Lamps.state.value.lamps.size.let { if (it == 0) "keine Lampe" else if (it == 1) "1 Lampe" else "$it Lampen" }
+    Sec.Travel -> Settings.travelStations.size.let { "$it Haltestelle" + (if (it == 1) "" else "n") } + if (Secrets.has(Secrets.TRAFFIC_TOKEN)) " · Verkehr" else ""
+    Sec.Civil -> if (Settings.civilOn) "ein · " + Settings.civilCantonSet().sorted().joinToString(", ") else "aus"
+    Sec.Flights -> if (Settings.flightServer.isNotBlank()) "eingerichtet" else "nicht eingerichtet"
+    Sec.Waste -> if (Settings.wasteArea > 0) Settings.wasteAreaName else "aus"
+    Sec.Warn -> "Speicher ab ${Settings.storageWarnPercent} %"
+    else -> null
+}
+
 @Composable
 fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var transfer by remember { mutableStateOf<Boolean?>(null) }
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var last by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     when (transfer) {
         true -> { ReceiveScreen(tv) { transfer = null }; return }
         false -> { SendScreen(tv) { transfer = null }; return }
         null -> {}
     }
-    Page("Einstellungen", onBack, tv) {
+    val sec = open?.let { runCatching { Sec.valueOf(it) }.getOrNull() }
+    if (sec == null) {
+        Page("Einstellungen", onBack, tv) { SettingsOverview(tv, last) { last = it.name; open = it.name } }
+        return
+    }
+    androidx.activity.compose.BackHandler { open = null }
+    Page("Einstellungen · " + sec.title, { open = null }, tv) {
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         // TV: up and down go through the page in order. The arrow search by position skipped the narrow buttons
         // under a field (Speichern, Anmelden, Hinzufügen) and jumped to the next wide row instead.
@@ -86,28 +123,21 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 else -> false
             }
         } else Modifier
+        // first element focused when the page opens
+        LaunchedEffect(sec) { if (tv) { kotlinx.coroutines.delay(150); runCatching { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Next) } } }
         Column(linear.verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Group("Zugangsdaten übertragen") {
+            when (sec) {
+                Sec.Transfer -> {
+    Group("Zugangsdaten übertragen") {
                 Text(if (tv) "Am Handy eintippen statt mit der Fernbedienung: Die Verbindungen vom Handy oder von einer eingerichteten Box übernehmen, verschlüsselt im WLAN, mit Prüfcode. «An andere Box senden» gibt alles an weitere Boxen weiter, auch Anzeige, Einblendungen, Lieblings-Apps und gekoppelte Handys." else "Die hier eingetragenen Verbindungen verschlüsselt an die Hauszentrale auf dem Fernseher senden.", fontSize = 10.5.sp, color = Hz.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (tv) { ActionButton("Übernehmen", { transfer = true }, primary = true); ActionButton("An andere Box senden", { transfer = false }) }
                     else { ActionButton("An Fernseher senden", { transfer = false }, primary = true); ActionButton("Empfangen", { transfer = true }) }
                 }
             }
-            ProxmoxSettings()
-            SynologySettings()
-            FritzSettings()
-            EufySettings()
-            LampSettings()
-            WeatherSettings()
-            FlightSettings(tv)
-            TravelSettings(tv)
-            HockeySettings(tv)
-            PoschteSettings()
-            BirthdaySettings(tv)
-            AgendaSettings(tv)
-
-            Group("Warnungen") {
+                }
+                Sec.Warn -> {
+    Group("Warnungen") {
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte oben rechts, verschwindet nach einigen Sekunden (Zurück schliesst sie sofort)", Settings.overlay) { Settings.overlay = it }
                 if (tv) Toggle("Wischroboter-Status einblenden", "Wenn er etwas Neues tut: putzt, wäscht Mopp, fährt zur Station, lädt …", Settings.robotNotes) { Settings.robotNotes = it }
                 if (tv) Toggle("Heimkommen melden", "Wenn eine Person aus «Wer ist daheim» (Seite Netzwerk) heimkommt", Settings.presenceNotes) { Settings.presenceNotes = it }
@@ -136,19 +166,13 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                     }
                 }
             }
-
-            if (tv) NotifyTvSettings() else NotifyPhoneSettings()
-
-            Group("Hintergrund") {
-                Toggle("Berglandschaft", "Echter Horizont von Altdorf mit dem Bristen; Stimmung nach Tageszeit, Wetter und Föhn", Settings.landscape) { Settings.landscape = it }
-            }
-
-            Group("Uhr") {
-                Toggle("Klappzahlen-Uhr", "Digitale Uhr mit Fallblatt-Karten statt der Zeigeruhr (braucht am wenigsten Leistung)", Settings.flipClock) { Settings.flipClock = it }
-                if (!Settings.flipClock) Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }
-            }
-
-            Group("Gäste-WLAN (QR-Code)") {
+                }
+                Sec.Notify -> if (tv) NotifyTvSettings() else NotifyPhoneSettings()
+                Sec.Proxmox -> ProxmoxSettings()
+                Sec.Synology -> SynologySettings()
+                Sec.Fritz -> FritzSettings()
+                Sec.Guest -> {
+    Group("Gäste-WLAN (QR-Code)") {
                 var gs by remember { mutableStateOf(Settings.guestSsid) }
                 var gp by remember { mutableStateOf("") }
                 var show by remember { mutableStateOf(false) }
@@ -168,8 +192,19 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 }
                 if (show) GuestWifiDialog { show = false }
             }
-
-            Group("Abfuhr (ZAKU Sammelkalender)") {
+                }
+                Sec.Eufy -> EufySettings()
+                Sec.Lights -> LampSettings()
+                Sec.Weather -> WeatherSettings()
+                Sec.Travel -> TravelSettings(tv)
+                Sec.Civil -> CivilSettings(tv)
+                Sec.Flights -> FlightSettings(tv)
+                Sec.Hockey -> HockeySettings(tv)
+                Sec.Shopping -> PoschteSettings()
+                Sec.Birthdays -> BirthdaySettings(tv)
+                Sec.Agenda -> AgendaSettings(tv)
+                Sec.Waste -> {
+    Group("Abfuhr (ZAKU Sammelkalender)") {
                 val scope = androidx.compose.runtime.rememberCoroutineScope()
                 var areas by remember { mutableStateOf<List<ch.rolfwalker.hauszentrale.home.Waste.Area>?>(null) }
                 var place by remember { mutableStateOf<String?>(null) }
@@ -196,8 +231,21 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                     }
                 }
             }
-
-            if (tv) Group("Bildschirmschoner") {
+                }
+                Sec.Look -> {
+    Group("Hintergrund") {
+                Toggle("Berglandschaft", "Echter Horizont von Altdorf mit dem Bristen; Stimmung nach Tageszeit, Wetter und Föhn", Settings.landscape) { Settings.landscape = it }
+            }
+        
+            Group("Uhr") {
+                Toggle("Klappzahlen-Uhr", "Digitale Uhr mit Fallblatt-Karten statt der Zeigeruhr (braucht am wenigsten Leistung)", Settings.flipClock) { Settings.flipClock = it }
+                if (!Settings.flipClock) Toggle("Bahnhofsuhr-Gang", "Sekundenzeiger dreht in 58,5 Sekunden, wartet oben und der Minutenzeiger springt", Settings.stationClock) { Settings.stationClock = it }
+            }
+                    if (tv) LauncherSettings()
+                }
+                Sec.StatusBar -> StatusBarSettings()
+                Sec.Saver -> {
+    if (tv) Group("Bildschirmschoner") {
                 val active = remember { runCatching { AndroidSettings.Secure.getString(ctx.contentResolver, "screensaver_components").orEmpty() }.getOrDefault("").contains(ctx.packageName) }
                 Text(
                     if (active) "Die Hauszentrale ist als Bildschirmschoner eingerichtet: Berglandschaft mit grosser Uhr, unten wechseln Abfahrten, Warnungen und Roboter."
@@ -212,13 +260,45 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                     })
                 }
             }
-
-            if (tv) LauncherSettings()
-            if (tv) StatusBarSettings()
-
-            UpdateSection(alwaysShow = true)
-            Text("Hauszentrale ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Wetter: Open-Meteo", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.padding(bottom = 24.dp))
+                }
+                Sec.Update -> {
+                    UpdateSection(alwaysShow = true)
+                    Text("Hauszentrale ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · Wetter: Open-Meteo", fontSize = 10.sp, color = Hz.faint)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
         }
+    }
+}
+
+/** Tiles, four in a row, grouped as on the old long page; the last opened one gets the focus back. */
+@Composable
+private fun SettingsOverview(tv: Boolean, last: String?, onOpen: (Sec) -> Unit) {
+    val list = Sec.entries.filter { !(it.tvOnly && !tv) && !(it.phoneOnly && tv) }
+    val cols = if (tv) 4 else 2
+    val reqs = remember(list.size) { List(list.size) { androidx.compose.ui.focus.FocusRequester() } }
+    LaunchedEffect(Unit) {
+        if (tv) { kotlinx.coroutines.delay(150); runCatching { reqs[list.indexOfFirst { it.name == last }.coerceAtLeast(0)].requestFocus() } }
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        list.chunked(cols).forEachIndexed { r, row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                row.forEachIndexed { c, s ->
+                    val i = r * cols + c
+                    Focusable({ onOpen(s) }, Modifier.weight(1f).height(74.dp).focusRequester(reqs[i]), shape = RoundedCornerShape(14.dp), focusScale = 1.04f) { f ->
+                        Column(
+                            Modifier.fillMaxSize().background(if (f) Hz.accent.copy(alpha = 0.22f) else Hz.glass, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(s.title, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Hz.text, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            secStatus(s)?.let { Text(it, fontSize = 11.sp, color = if (it.startsWith("nicht") || it == "aus") Hz.muted else Hz.okText, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) }
+                        }
+                    }
+                }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+        Text("Hauszentrale ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", fontSize = 10.sp, color = Hz.faint)
     }
 }
 
@@ -402,6 +482,41 @@ private fun TravelSettings(tv: Boolean) {
                 gotthard = when (gotthard) { 0 -> 15; 15 -> 30; 30 -> 45; 45 -> 60; 60 -> 90; else -> 0 }; Settings.gotthardAlertMin = gotthard
             })
         }
+    }
+}
+
+@Composable
+private fun CivilSettings(tv: Boolean) {
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(Settings.civilOn) }
+    var cantons by remember { mutableStateOf(Settings.civilCantons) }
+    var chip by remember { mutableStateOf(Settings.civilChip) }
+    var card by remember { mutableStateOf(Settings.civilCard) }
+    var test by remember { mutableStateOf<Test?>(null) }
+
+    Group("Alertswiss (Bevölkerungsschutz)") {
+        Text("Meldungen von Bund und Kantonen über alert.swiss: Meldungen für die ganze Schweiz kommen immer, dazu die der gewählten Kantone.", fontSize = 10.5.sp, color = Hz.muted)
+        Toggle("Alertswiss-Meldungen", "Kasten auf der Seite Unterwegs, Chip auf der Startseite", on) { on = it; Settings.civilOn = it; ch.rolfwalker.hauszentrale.home.Travel.restart(); scope.launch { ch.rolfwalker.hauszentrale.home.Travel.refreshCivil() } }
+        Field("Kantone (Kürzel, mit Komma)", cantons, { cantons = it.uppercase().filter { c -> c.isLetter() || c == ',' || c == ' ' } }, placeholder = "UR")
+        if (tv) {
+            Toggle("Roter Chip über Apps", "Bleibt sichtbar, solange eine Meldung gilt, auch bei ausgeschalteter Statusleiste", chip) { chip = it; Settings.civilChip = it; ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh() }
+            Toggle("Neue Meldung als Karte einblenden", "Rote Karte für 20 Sekunden über dem laufenden Film", card) { card = it; Settings.civilCard = it }
+        }
+        ActionButton("Speichern und testen", {
+            Settings.civilCantons = cantons.trim().ifBlank { "UR" }; cantons = Settings.civilCantons
+            scope.launch {
+                test = Test.Running
+                val travel = ch.rolfwalker.hauszentrale.home.Travel
+                travel.refreshCivil()
+                val st = travel.state.value
+                test = when {
+                    !Settings.civilOn -> Test.Ok("Alertswiss ist ausgeschaltet")
+                    st.civilError != null -> Test.Fail(st.civilError)
+                    else -> Test.Ok("Verbunden · ${st.civil.size} Meldung" + (if (st.civil.size == 1) "" else "en") + " für " + Settings.civilCantonSet().sorted().joinToString(", ") + " und die ganze Schweiz")
+                }
+            }
+        }, primary = true)
+        TestResult(test) {}
     }
 }
 

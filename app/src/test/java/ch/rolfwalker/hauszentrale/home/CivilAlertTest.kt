@@ -12,7 +12,7 @@ class CivilAlertTest {
 
     @Test fun keepsUriAndNationwideOnly() {
         val body = """{"alerts":[${alert("A", "VS")},${alert("B", "UR")},${alert("C", "BE", nation = true)},${alert("TEST-1", "UR")},${alert("D", "UR", test = true)}]}"""
-        val list = Travel.parseCivil(body)
+        val list = Travel.parseCivil(body, setOf("UR"))
         assertEquals(listOf("B", "C"), list.map { it.id })
         assertEquals("Text\nZeile 2", list[0].text)
         assertEquals(listOf("Tun Sie dies."), list[0].instructions)

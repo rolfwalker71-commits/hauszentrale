@@ -179,7 +179,7 @@ fun TravelScreen(tv: Boolean, onBack: () -> Unit) {
                 TrafficBox(st, box.fillMaxWidth())
                 PassesBox(st, box.fillMaxWidth())
                 if (st.activeWarnings.isEmpty()) WarningsBox(st, box.fillMaxWidth())
-                if (st.civil.isEmpty()) CivilBox(st, box.fillMaxWidth())
+                if (st.civil.isEmpty() && Settings.civilOn) CivilBox(st, box.fillMaxWidth())
             }
         }
         Text("Fahrplan: transport.opendata.ch · Verkehr: ASTRA über opentransportdata.swiss · Pässe: TCS · Warnungen: MeteoSchweiz, Alertswiss (BABS)", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
@@ -385,13 +385,13 @@ private fun CivilBox(st: TravelState, modifier: Modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Warning, null, tint = if (st.civil.isNotEmpty()) red else Hz.muted, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(7.dp))
-            Text("Alertswiss Uri", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text, modifier = Modifier.weight(1f))
+            Text("Alertswiss " + Settings.civilCantonSet().sorted().joinToString(", "), fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text, modifier = Modifier.weight(1f))
             Text("Bevölkerungsschutz", fontSize = 10.sp, color = Hz.faint)
         }
         when {
             st.civilError != null && st.civilAt == 0L -> Text(st.civilError, fontSize = 11.5.sp, color = Hz.warnText)
             st.civilAt == 0L -> Text("Wird geladen …", fontSize = 12.sp, color = Hz.muted)
-            st.civil.isEmpty() -> Text("Keine Meldungen für Uri und die ganze Schweiz.", fontSize = 12.sp, color = Hz.okText)
+            st.civil.isEmpty() -> Text("Keine Meldungen für " + Settings.civilCantonSet().sorted().joinToString(", ") + " und die ganze Schweiz.", fontSize = 12.sp, color = Hz.okText)
             else -> st.civil.forEach { a ->
                 val c = if (a.allClear) Hz.okText else red
                 Focusable({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), focusScale = 1f) { f ->
