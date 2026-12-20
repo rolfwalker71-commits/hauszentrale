@@ -51,7 +51,7 @@ object StatusOverlay {
         started = true
         app = ctx.applicationContext
         KitchenTimer.init(app)
-        scope.launch { combine(HouseMonitor.state, Hockey.state, KitchenTimer.state) { _, _, _ -> }.collect { refresh() } }
+        scope.launch { combine(HouseMonitor.state, Hockey.state, KitchenTimer.state, ch.rolfwalker.hauszentrale.home.Travel.state) { _, _, _, _ -> }.collect { refresh() } }
         tick()
     }
 
@@ -70,12 +70,25 @@ object StatusOverlay {
     private fun dp(v: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, app.resources.displayMetrics).toInt()
 
     private fun render() {
-        if (!Device.isTv(app) || !Device.canDrawOverlays(app) || !Settings.statusBar) { remove(); return }
+        // an Alertswiss message for the canton stays on screen over every app, even with the bar switched off
+        val civil = ch.rolfwalker.hauszentrale.home.Travel.state.value.civil.firstOrNull { !it.allClear }
+        if (!Device.isTv(app) || !Device.canDrawOverlays(app) || (!Settings.statusBar && civil == null)) { remove(); return }
         // only over other apps (Zattoo, YouTube …): the start page and the screensaver show all of it themselves
         if (Alerts.launcherVisible || Alerts.screensaverVisible) { remove(); return }
-        val own = false
+        val own = !Settings.statusBar   // bar off: only the Alertswiss chip
         val items = mutableListOf<View>()
         val sig = StringBuilder()
+
+        // Alertswiss: red chip as long as the message is active
+        if (civil != null) {
+            val red = Color.rgb(255, 80, 80)
+            items += pill(red) {
+                background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat(); setColor(Color.argb(245, 150, 28, 28)); setStroke(dp(1f), Color.rgb(255, 150, 140)) }
+                addView(text("⚠ ALERTSWISS  ", 12f, Color.rgb(255, 215, 210), bold = true))
+                addView(text(civil.title.take(40), 14f, Color.WHITE, bold = true))
+            }
+            sig.append("a${civil.id}${civil.title}")
+        }
 
         // warnings: a red dot with the number
         val alerts = HouseMonitor.state.value.alerts.size
@@ -106,8 +119,8 @@ object StatusOverlay {
         }
 
         // kitchen timer
-        val t = KitchenTimer.state.value
-        val justEnded = t == null && System.currentTimeMillis() - KitchenTimer.endedAt < 60_000
+        val t = KitchenTimer.state.value.takeIf { !own }
+        val justEnded = !own && t == null && System.currentTimeMillis() - KitchenTimer.endedAt < 60_000
         if (Settings.statusTimer && (t != null || justEnded)) {
             val left = t?.leftSec() ?: 0
             val c = if (t == null || left <= 10) Color.rgb(236, 110, 160) else Color.rgb(250, 185, 210)
@@ -162,13 +175,14 @@ object StatusOverlay {
         // dimming softens only the content; the milky background stays, so nothing behind shines through
         val dim = when (Settings.statusDim) { 0 -> 1f; 2 -> 0.78f; else -> 0.9f }
         root.alpha = 1f
-        items.forEach { p -> (p as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).alpha = dim } }
+        items.drop(if (civil != null) 1 else 0).forEach { p -> (p as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).alpha = dim } }
         val cn = Settings.statusCorner
         val dx = dp(listOf(0f, 3f, 6f, 3f, 0f)[drift]); val dy = dp(listOf(0f, 2f, 4f, 6f, 2f)[drift])
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            // no FLAG_NOT_TOUCHABLE: Android caps pass-through overlays at 80 % opacity (the clock looked see-through), and a TV has no touches
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = (if (cn >= 2) Gravity.BOTTOM else Gravity.TOP) or (if (cn % 2 == 0) Gravity.END else Gravity.START)
