@@ -281,7 +281,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
         house.network.let { p ->
             val n = p.data
             add(when {
-                !p.configured -> Chip("Netzwerk: aus", null, Screen.Settings)
+                !p.configured -> if (ch.rolfwalker.hauszentrale.home.Fritz.configured) Chip("Netzwerk: lädt …", null, Screen.Network) else Chip("Netzwerk: aus", null, Screen.Settings)
                 n == null -> Chip("Netzwerk: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Network)
                 else -> Chip("Netzwerk · ${n.hosts.count { it.active }} Geräte", n.connected && p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.NETWORK) == 0, Screen.Network)
             })
@@ -289,7 +289,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
         house.proxmox.let { p ->
             val x = p.data
             add(when {
-                !p.configured -> Chip("Proxmox: nicht eingerichtet", null, Screen.Settings)
+                !p.configured -> if (ch.rolfwalker.hauszentrale.data.Settings.proxmoxUrl.isNotBlank() && ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.PROXMOX_TOKEN)) Chip("Proxmox: lädt …", null, Screen.Proxmox) else Chip("Proxmox: nicht eingerichtet", null, Screen.Settings)
                 x == null -> Chip("Proxmox: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Proxmox)
                 else -> Chip("Proxmox · ${x.runningCount}/${x.guests.size} laufen", p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.PROXMOX) == 0, Screen.Proxmox)
             })
@@ -297,7 +297,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
         house.synology.let { p ->
             val s = p.data
             add(when {
-                !p.configured -> Chip("Synology: nicht eingerichtet", null, Screen.Settings)
+                !p.configured -> if (ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.SYNOLOGY_PASSWORD)) Chip("Synology: lädt …", null, Screen.Synology) else Chip("Synology: nicht eingerichtet", null, Screen.Settings)
                 s == null -> Chip("Synology: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Synology)
                 else -> Chip("Synology · " + (s.volumes.maxByOrNull { it.percent }?.let { "${Fmt.pct(it.percent)} belegt" } ?: "ok"), p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.SYNOLOGY) == 0, Screen.Synology)
             })
@@ -305,7 +305,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
         house.robot.let { p ->
             val r = p.data
             add(when {
-                !p.configured -> Chip("Wischroboter: nicht eingerichtet", null, Screen.Settings)
+                !p.configured -> if (ch.rolfwalker.hauszentrale.home.Eufy.configured) Chip("Wischroboter: lädt …", null, Screen.Robot) else Chip("Wischroboter: nicht eingerichtet", null, Screen.Settings)
                 r == null -> Chip("Wischroboter: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Robot)
                 else -> Chip("${r.name} · ${r.battery?.let { "$it % · " }.orEmpty()}${r.state.label}", r.errors.isEmpty() && warns(ch.rolfwalker.hauszentrale.home.Source.ROBOT) == 0, Screen.Robot)
             })
