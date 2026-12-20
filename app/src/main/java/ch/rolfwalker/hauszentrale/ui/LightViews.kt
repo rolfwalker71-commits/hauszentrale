@@ -83,6 +83,7 @@ fun LightScreen(tv: Boolean, onBack: () -> Unit) {
 
 @Composable
 private fun LampRow(l: Lamps.LampState, tv: Boolean, run: (suspend () -> String?) -> Unit) {
+    if (tv) { LampRowTv(l, run); return }
     Column(
         Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(14.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(14.dp)).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -112,6 +113,44 @@ private fun LampRow(l: Lamps.LampState, tv: Boolean, run: (suspend () -> String?
             whites.forEach { p -> ActionButton(p.label, { run { Lamps.colorTemp(l.did, p.kelvin!!) } }) }
             Spacer(Modifier.width(6.dp))
             colours.forEach { p -> ColourButton(p) { run { Lamps.color(l.did, p.rgb!!) } } }
+        }
+    }
+}
+
+/** TV: name and state on the left, all buttons in two lines to the right; three lamps fit on one screen. */
+@Composable
+private fun LampRowTv(l: Lamps.LampState, run: (suspend () -> String?) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(14.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.width(170.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp).background(lampColor(l), CircleShape))
+                Spacer(Modifier.width(8.dp))
+                Text(l.name, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                when {
+                    l.error != null -> l.error
+                    !l.reachable -> "…"
+                    !l.on -> "aus"
+                    else -> "ein · ${l.bright} %" + if (l.colorMode == 2 && l.ct > 0) " · ${l.ct} K" else ""
+                },
+                fontSize = 11.sp, color = if (l.error != null) Hz.warnText else Hz.muted, maxLines = 2, modifier = Modifier.padding(start = 20.dp),
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                ActionButton(if (l.on) "Aus" else "Ein", { run { Lamps.power(l.did, !l.on) } }, primary = !l.on)
+                Spacer(Modifier.width(6.dp))
+                listOf(10, 40, 70, 100).forEach { p -> ActionButton("$p %", { run { Lamps.bright(l.did, p) } }) }
+            }
+            Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                whites.forEach { p -> ActionButton(p.label, { run { Lamps.colorTemp(l.did, p.kelvin!!) } }) }
+                Spacer(Modifier.width(6.dp))
+                colours.forEach { p -> ColourButton(p) { run { Lamps.color(l.did, p.rgb!!) } } }
+            }
         }
     }
 }
