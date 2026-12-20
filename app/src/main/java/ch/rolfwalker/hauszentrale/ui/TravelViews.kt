@@ -174,13 +174,15 @@ fun TravelScreen(tv: Boolean, onBack: () -> Unit) {
             else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 // a real (full width) focus target: a zero-size one made the pager jump to the page before when the content changed
                 Box(Modifier.fillMaxWidth().height(1.dp).focusRequester(firsts[page]).focusable()) {}
+                if (st.civil.isNotEmpty()) CivilBox(st, box.fillMaxWidth())
                 if (st.activeWarnings.isNotEmpty()) WarningsBox(st, box.fillMaxWidth())
                 TrafficBox(st, box.fillMaxWidth())
                 PassesBox(st, box.fillMaxWidth())
                 if (st.activeWarnings.isEmpty()) WarningsBox(st, box.fillMaxWidth())
+                if (st.civil.isEmpty()) CivilBox(st, box.fillMaxWidth())
             }
         }
-        Text("Fahrplan: transport.opendata.ch · Verkehr: ASTRA über opentransportdata.swiss · Warnungen: MeteoSchweiz", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
+        Text("Fahrplan: transport.opendata.ch · Verkehr: ASTRA über opentransportdata.swiss · Pässe: TCS · Warnungen: MeteoSchweiz, Alertswiss (BABS)", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp))
     }
     detail?.let { k ->
         val d = st.boards.flatMap { it.departures }.firstOrNull { it.key == k }
@@ -373,6 +375,55 @@ private fun TrafficRow(m: TrafficMsg) {
             Spacer(Modifier.width(7.dp))
             Text(m.text, fontSize = 11.sp, color = Hz.text.copy(alpha = 0.9f), maxLines = if (f || open) 20 else 2, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
         }
+    }
+}
+
+@Composable
+private fun CivilBox(st: TravelState, modifier: Modifier) {
+    val red = Color(0xFFFF5A5A)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Warning, null, tint = if (st.civil.isNotEmpty()) red else Hz.muted, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(7.dp))
+            Text("Alertswiss Uri", fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = Hz.text, modifier = Modifier.weight(1f))
+            Text("Bevölkerungsschutz", fontSize = 10.sp, color = Hz.faint)
+        }
+        when {
+            st.civilError != null && st.civilAt == 0L -> Text(st.civilError, fontSize = 11.5.sp, color = Hz.warnText)
+            st.civilAt == 0L -> Text("Wird geladen …", fontSize = 12.sp, color = Hz.muted)
+            st.civil.isEmpty() -> Text("Keine Meldungen für Uri und die ganze Schweiz.", fontSize = 12.sp, color = Hz.okText)
+            else -> st.civil.forEach { a ->
+                val c = if (a.allClear) Hz.okText else red
+                Focusable({}, Modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), focusScale = 1f) { f ->
+                    Column(
+                        Modifier.fillMaxWidth().background(c.copy(alpha = 0.10f), RoundedCornerShape(8.dp)).border(1.dp, c.copy(alpha = 0.45f), RoundedCornerShape(8.dp)).padding(9.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text((if (a.allClear) "Entwarnung: " else "") + a.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c, modifier = Modifier.weight(1f))
+                            a.publisher?.let { Text(it, fontSize = 10.sp, color = Hz.muted) }
+                        }
+                        Text(listOfNotNull(a.event, a.area, a.sent).joinToString(" · "), fontSize = 11.sp, color = Hz.muted)
+                        if (a.text.isNotBlank()) Text(a.text, fontSize = 11.sp, color = Hz.text.copy(alpha = 0.9f), maxLines = if (f) 20 else 4, overflow = TextOverflow.Ellipsis, lineHeight = 14.sp)
+                        if (f) a.instructions.forEach { Text("• " + it, fontSize = 11.sp, color = Hz.text) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun CivilPill(st: TravelState) {
+    val a = st.civil.firstOrNull { !it.allClear } ?: return
+    val red = Color(0xFFFF5A5A)
+    Row(
+        Modifier.background(red.copy(alpha = 0.18f), RoundedCornerShape(50)).border(1.dp, red.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Warning, null, tint = red, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Alertswiss: " + a.title.take(28), fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1)
     }
 }
 

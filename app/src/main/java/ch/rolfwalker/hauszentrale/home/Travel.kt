@@ -62,6 +62,12 @@ data class TrafficMsg(val id: String, val type: String, val text: String, val ro
 /** A mountain pass from the TCS pass page: 0 open, 1 open with restrictions, 2 closed, -1 unknown. */
 data class PassInfo(val key: String, val name: String, val status: Int, val statusText: String, val info: String?)
 
+/** An Alertswiss message (civil protection of the cantons and the federation). */
+data class CivilAlert(
+    val id: String, val title: String, val text: String, val event: String?, val publisher: String?, val area: String?,
+    val severity: String, val allClear: Boolean, val instructions: List<String>, val sent: String?,
+)
+
 /** A MeteoSwiss warning for the chosen postcode. */
 data class WeatherWarning(val type: Int, val level: Int, val from: Long, val to: Long?, val text: String, val outlook: Boolean) {
     val name get() = WARN_NAMES[type] ?: "Warnung"
@@ -86,6 +92,9 @@ data class TravelState(
     val passes: List<PassInfo> = emptyList(),
     val passesAt: Long = 0,
     val passesError: String? = null,
+    val civil: List<CivilAlert> = emptyList(),
+    val civilAt: Long = 0,
+    val civilError: String? = null,
 ) {
     /** The worst Gotthard queue right now (southbound first). */
     val gotthard: TrafficMsg? get() = traffic.filter { it.gotthard && !it.closed }.sortedWith(compareByDescending<TrafficMsg> { it.southbound }.thenByDescending { it.delayMin ?: 0 }).firstOrNull()
@@ -145,6 +154,7 @@ object Travel {
                 if (n % 3 == 0) refreshWarnings()          // every 15 minutes
                 refreshTraffic()                           // every 5 minutes
                 if (n % 6 == 0) refreshPasses()            // every 30 minutes
+                refreshCivil()                             // every 5 minutes
                 n++; delay(300_000)
             }
         }
@@ -229,6 +239,49 @@ object Travel {
         if (fresh.isEmpty() || !canNote()) return
         val w = fresh.first()
         WarningOverlay.weather(app, w, Settings.warnPlz)
+    }
+
+    // --- Alertswiss -------------------------------------------------------------------------------------------
+
+    /** Cantons whose messages are shown (besides nationwide ones). */
+    private val CIVIL_CANTONS = setOf("UR")
+    private const val CIVIL_URL = "https://www.alert.swiss/content/alertswiss-internet/de/home/_jcr_content/polyalert.alertswiss_alerts.actual.json"
+    private val shownCivil = mutableSetOf<String>()
+
+    suspend fun refreshCivil() = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = Request.Builder().url(CIVIL_URL).header("Accept-Language", "de").build()
+            val body = Http.client.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) error("Alertswiss antwortet mit ${r.code}")
+                r.body.string()
+            }
+            parseCivil(body)
+        }.onSuccess { list ->
+            _state.value = _state.value.copy(civil = list, civilAt = System.currentTimeMillis(), civilError = null)
+            val fresh = list.filter { !it.allClear && shownCivil.add(it.id) }
+            if (fresh.isNotEmpty() && canNote()) WarningOverlay.civil(app, fresh.first())
+        }.onFailure { _state.value = _state.value.copy(civilError = it.message ?: "Fehler") }
+    }
+
+    fun parseCivil(body: String): List<CivilAlert> {
+        fun clean(t: String?) = t.orEmpty().replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "").replace("&nbsp;", " ").replace("&amp;", "&").trim()
+        return json.parseToJsonElement(body).obj().a("alerts").orEmpty().mapNotNull { e ->
+            val o = e.obj() ?: return@mapNotNull null
+            val id = o.s("identifier") ?: return@mapNotNull null
+            // no tests
+            if (o.b("testAlert") == true || o.b("technicalTestAlert") == true || id.startsWith("TEST")) return@mapNotNull null
+            val areas = o.a("areas").orEmpty().mapNotNull { it.obj() }
+            val cantons = areas.flatMap { a -> a.a("regions").orEmpty().mapNotNull { it.obj().s("region") } }.toSet()
+            if (o.b("nationWide") != true && cantons.none { it in CIVIL_CANTONS }) return@mapNotNull null
+            CivilAlert(
+                id = id, title = clean(o.o("title").s("title")).ifBlank { o.s("event") ?: "Meldung" },
+                text = clean(o.o("description").s("description")), event = o.s("event"), publisher = o.s("publisherName"),
+                area = areas.mapNotNull { a -> a.o("description").s("description") }.joinToString(", ").ifBlank { null },
+                severity = o.s("severity").orEmpty(), allClear = o.b("allClear") == true,
+                instructions = o.a("instructions").orEmpty().mapNotNull { it.obj().s("text")?.let(::clean) }.filter { it.isNotBlank() },
+                sent = o.s("sent"),
+            )
+        }
     }
 
     // --- passes (TCS) ------------------------------------------------------------------------------------------

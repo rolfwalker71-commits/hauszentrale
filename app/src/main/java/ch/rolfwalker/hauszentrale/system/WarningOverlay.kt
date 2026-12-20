@@ -61,6 +61,14 @@ object WarningOverlay {
         place(ctx, 15_000) { build(ctx, "METEOSCHWEIZ · STUFE ${w.level}", now, "${w.name}-Warnung für $plz", detail, "Details: Home-Taste → Wetter", c, ct, 15_000) }
     }
 
+    /** An Alertswiss message for the canton: red card, 20 seconds. */
+    fun civil(ctx: Context, a: ch.rolfwalker.hauszentrale.home.CivilAlert) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val detail = listOfNotNull(a.area, a.text.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.firstOrNull()?.take(200)).joinToString("\n")
+        place(ctx, 20_000) { build(ctx, "ALERTSWISS" + (a.publisher?.let { " · " + it.uppercase() } ?: ""), now, a.title, detail, "Details: Home-Taste → Unterwegs", Color.rgb(255, 80, 80), Color.rgb(255, 170, 160), 20_000) }
+    }
+
     /** A long queue at the Gotthard: orange card, 12 seconds. */
     fun traffic(ctx: Context, m: ch.rolfwalker.hauszentrale.home.TrafficMsg) {
         if (!Settings.overlay) return
