@@ -86,7 +86,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 else -> false
             }
         } else Modifier
-        Column(linear.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(linear.verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Group("Zugangsdaten übertragen") {
                 Text(if (tv) "Am Handy eintippen statt mit der Fernbedienung: Die Verbindungen vom Handy oder von einer eingerichteten Box übernehmen, verschlüsselt im WLAN, mit Prüfcode. «An andere Box senden» gibt alles an weitere Boxen weiter, auch Anzeige, Einblendungen, Lieblings-Apps und gekoppelte Handys." else "Die hier eingetragenen Verbindungen verschlüsselt an die Hauszentrale auf dem Fernseher senden.", fontSize = 10.5.sp, color = Hz.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

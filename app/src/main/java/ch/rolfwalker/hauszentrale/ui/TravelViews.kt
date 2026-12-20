@@ -170,7 +170,7 @@ fun TravelScreen(tv: Boolean, onBack: () -> Unit) {
             pageSpacing = 16.dp, userScrollEnabled = !tv, verticalAlignment = Alignment.Top,
         ) { page ->
             if (page < boards.size) BoardPage(boards[page], now, tv, box, firsts[page]) { detail = it.key }
-            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(Modifier.focusRequester(firsts[page]).focusable()) {}
                 if (st.activeWarnings.isNotEmpty()) WarningsBox(st, box.fillMaxWidth())
                 TrafficBox(st, box.fillMaxWidth())
@@ -191,7 +191,7 @@ private fun Modifier.androidxClickable(onClick: () -> Unit) = this.then(Modifier
 private fun BoardPage(b: Board, now: Long, tv: Boolean, box: Modifier, first: androidx.compose.ui.focus.FocusRequester, onOpen: (Departure) -> Unit) {
     val list = b.departures.filter { it.real > now - 60_000 }
     val reach = now + Settings.travelMinutes * 60_000L
-    Column(box.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(box.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
             Icon(if (list.firstOrNull()?.category in setOf("B", "BUS", "NFB")) Icons.Outlined.DirectionsBus else Icons.Outlined.Train, null, tint = Hz.blue, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(7.dp))

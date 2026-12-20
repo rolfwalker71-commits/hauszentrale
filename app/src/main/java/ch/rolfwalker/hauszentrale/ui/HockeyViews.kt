@@ -182,7 +182,7 @@ private fun GamePage(st: Hockey.State, d: ch.rolfwalker.hauszentrale.home.Hockey
             GameStats(d, box)
             Scorers(d, box.weight(1f))
         }
-    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GameCard(st, box)
         Course(d, box.fillMaxWidth())
         GameStats(d, box.fillMaxWidth())
@@ -291,7 +291,7 @@ private fun SeasonPage(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, t
     if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Figures(box.weight(1.4f).fillMaxHeight())
         Scorers(d, box.weight(1f).fillMaxHeight(), wide = true)
-    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Figures(box.fillMaxWidth())
         Scorers(d, box.fillMaxWidth(), wide = true)
     }
@@ -322,7 +322,7 @@ private fun SchedulePage(st: Hockey.State, d: ch.rolfwalker.hauszentrale.home.Ho
     }
     if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Results(box.weight(1f).fillMaxHeight()); Coming(box.weight(1f).fillMaxHeight())
-    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Results(box.fillMaxWidth()); Coming(box.fillMaxWidth())
     }
 }
@@ -332,7 +332,7 @@ private fun SchedulePage(st: Hockey.State, d: ch.rolfwalker.hauszentrale.home.Ho
 private fun H2hPage(st: Hockey.State, d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, box: Modifier) {
     val teamId = st.team?.id
     val opp = d.h2hOpp
-    Column(box.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(box.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         TileTitle("DIREKTVERGLEICH", opp?.let { "gegen ${it.name.ifBlank { it.abbr }}, letzte 4 Saisons" })
         if (opp == null) { Text("Kein nächster Gegner bekannt", fontSize = 11.sp, color = Hz.muted); return@Column }
         if (d.h2h.isEmpty()) { Text(if (d.loadedAt == 0L) "Lade …" else "Keine Spiele gegeneinander", fontSize = 11.sp, color = Hz.muted); return@Column }

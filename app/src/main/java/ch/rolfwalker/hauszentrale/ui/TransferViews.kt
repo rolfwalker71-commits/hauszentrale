@@ -65,7 +65,7 @@ fun ReceiveScreen(tv: Boolean, onBack: () -> Unit) {
 
     BackHandler(onBack = onBack)
     Page(if (tv) "Übernehmen" else "Empfangen", onBack, tv) {
-        Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             when (val e = event) {
                 null -> Text("Wird vorbereitet …", color = Hz.muted)
                 is Transfer.RxEvent.Waiting -> Column(box, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -137,7 +137,7 @@ fun SendScreen(tv: Boolean, onBack: () -> Unit) {
 
     BackHandler(onBack = onBack)
     Page(if (tv) "An andere Box senden" else "An Fernseher senden", onBack, tv) {
-        Column(Modifier.verticalScroll(rememberScrollState()).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val s = sender
             if (s == null) {
                 Column(box, verticalArrangement = Arrangement.spacedBy(6.dp)) {

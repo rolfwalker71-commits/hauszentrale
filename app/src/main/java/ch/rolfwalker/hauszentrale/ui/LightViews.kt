@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,12 +61,15 @@ fun LightScreen(tv: Boolean, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var msg by remember { mutableStateOf<String?>(null) }
     DisposableEffect(Unit) { Lamps.acquireView(); onDispose { Lamps.releaseView() } }
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.runtime.LaunchedEffect(Unit) { if (tv) runCatching { first.requestFocus() } }
     fun run(block: suspend () -> String?) = scope.launch { msg = block() }
 
     Page("Licht", onBack, tv) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 12.dp)) {
+        // room inside the scroll area, so the focus ring and zoom of the outer buttons are not clipped
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionButton("Alle ein", { run { Lamps.all(true); null } }, primary = true)
+                ActionButton("Alle ein", { run { Lamps.all(true); null } }, Modifier.focusRequester(first), primary = true)
                 ActionButton("Alle aus", { run { Lamps.all(false); null } })
                 Spacer(Modifier.width(8.dp))
                 msg?.let { Text(it, fontSize = 12.sp, color = Hz.warnText) }
@@ -98,7 +102,7 @@ private fun LampRow(l: Lamps.LampState, tv: Boolean, run: (suspend () -> String?
                 fontSize = 12.sp, color = if (l.error != null) Hz.warnText else Hz.muted, modifier = Modifier.weight(1f),
             )
         }
-        val row = Modifier.then(if (tv) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+        val row = Modifier.then(if (tv) Modifier else Modifier.horizontalScroll(rememberScrollState())).padding(vertical = 3.dp, horizontal = 3.dp)
         Row(row, horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             ActionButton(if (l.on) "Aus" else "Ein", { run { Lamps.power(l.did, !l.on) } }, primary = !l.on)
             Spacer(Modifier.width(6.dp))

@@ -7,3 +7,4 @@
 - Proxmox 192.168.5.101:8006 (API-Token), Synology https://192.168.5.5:5501 (DSM API), Wetter Altdorf UR (Open-Meteo).
 - Fokus auf TV: oranger Ring (`ui/Components.kt` Focusable), Knöpfe werden orange.
 - Schweizer Rechtschreibung (kein ß), Datum dd.mm.yyyy, Zeit hh:mm.
+- **Fokus-Ring nie abschneiden (jede neue Ansicht):** Scroll-Bereiche (`verticalScroll`/`horizontalScroll`/`LazyColumn`/`LazyRow`) clippen den Inhalt. Darum immer Innenabstand *nach* dem Scroll-Modifier (`.verticalScroll(..).padding(horizontal = 6–8.dp, vertical = 8–10.dp)` bzw. `contentPadding`), damit Zoom und oranger Ring der äussersten Elemente ganz sichtbar bleiben. Vor dem Release auf der Box mit Fokus auf dem obersten Element prüfen.
