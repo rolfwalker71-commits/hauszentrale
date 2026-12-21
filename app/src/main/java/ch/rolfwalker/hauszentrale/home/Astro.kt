@@ -9,9 +9,8 @@ import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * Sun, planets and bright stars for the sky over the landscape, computed on the device.
- * Planets after Paul Schlyter ("How to compute planetary positions", about 1–2° for Jupiter and Saturn, enough for the picture);
- * star places J2000, precession left out (under 0,4°).
+ * Sun and bright stars for the sky over the landscape, computed on the device.
+ * Sun after Paul Schlyter ("How to compute planetary positions"); star places J2000, precession left out (under 0,4°).
  */
 object Astro {
     data class Body(val name: String, val alt: Double, val az: Double, val mag: Double, val planet: Boolean, val label: Boolean)
@@ -28,31 +27,6 @@ object Astro {
         val alt = deg(asin(sin(phi) * sin(dec) + cos(phi) * cos(dec) * cos(h)))
         val az = norm(deg(atan2(sin(h), cos(h) * sin(phi) - tan(dec) * cos(phi))) + 180)
         return alt to az
-    }
-
-    private class Orbit(val n: Double, val n1: Double, val i: Double, val i1: Double, val w: Double, val w1: Double, val a: Double, val e: Double, val e1: Double, val m: Double, val m1: Double)
-
-    private val planets = listOf(
-        "Venus" to Orbit(76.6799, 2.46590E-5, 3.3946, 2.75E-8, 54.8910, 1.38374E-5, 0.723330, 0.006773, -1.302E-9, 48.0052, 1.6021302244),
-        "Mars" to Orbit(49.5574, 2.11081E-5, 1.8497, -1.78E-8, 286.5016, 2.92961E-5, 1.523688, 0.093405, 2.516E-9, 18.6021, 0.5240207766),
-        "Jupiter" to Orbit(100.4542, 2.76854E-5, 1.3030, -1.557E-7, 273.8777, 1.64505E-5, 5.20256, 0.048498, 4.469E-9, 19.8950, 0.0830853001),
-        "Saturn" to Orbit(113.6634, 2.38980E-5, 2.4886, -1.081E-7, 339.3939, 2.97661E-5, 9.55475, 0.055546, -9.499E-9, 316.9670, 0.0334442282),
-    )
-    private val planetMag = mapOf("Venus" to -4.2, "Jupiter" to -2.2, "Mars" to 0.5, "Saturn" to 0.7)
-
-    /** Heliocentric ecliptic x, y, z (AU) of an orbit at day number d (Schlyter: 0 = 31.12.1999 0h UT). */
-    private fun helio(o: Orbit, d: Double): DoubleArray {
-        val n = rad(o.n + o.n1 * d); val i = rad(o.i + o.i1 * d); val w = rad(o.w + o.w1 * d)
-        val e = o.e + o.e1 * d; val m = rad(norm(o.m + o.m1 * d))
-        var ea = m + e * sin(m) * (1 + e * cos(m))
-        repeat(6) { ea -= (ea - e * sin(ea) - m) / (1 - e * cos(ea)) }
-        val xv = o.a * (cos(ea) - e); val yv = o.a * sqrt(1 - e * e) * sin(ea)
-        val v = atan2(yv, xv); val r = sqrt(xv * xv + yv * yv)
-        return doubleArrayOf(
-            r * (cos(n) * cos(v + w) - sin(n) * sin(v + w) * cos(i)),
-            r * (sin(n) * cos(v + w) + cos(n) * sin(v + w) * cos(i)),
-            r * (sin(v + w) * sin(i)),
-        )
     }
 
     /** Geocentric ecliptic x, y (AU) of the sun. */
@@ -75,23 +49,6 @@ object Astro {
         val s = sunXY(d)
         val (ra, dec) = toEquatorial(s[0], s[1], s[2], d)
         return horizontal(ra, dec, t, lat, lon)
-    }
-
-    fun planets(t: Instant, lat: Double, lon: Double): List<Body> {
-        val d = jd(t) - 2451543.5
-        val s = sunXY(d)
-        return planets.map { (name, o) ->
-            val h = helio(o, d)
-            val (ra, dec) = toEquatorial(h[0] + s[0], h[1] + s[1], h[2] + s[2], d)
-            val (alt, az) = horizontal(ra, dec, t, lat, lon)
-            Body(name, alt, az, planetMag[name] ?: 1.0, planet = true, label = true)
-        }
-    }
-
-    /** RA and Dec (degrees) of a planet, for the tests. */
-    internal fun raDec(name: String, t: Instant): Pair<Double, Double> {
-        val d = jd(t) - 2451543.5; val s = sunXY(d); val h = helio(planets.first { it.first == name }.second, d)
-        return toEquatorial(h[0] + s[0], h[1] + s[1], h[2] + s[2], d)
     }
 
     /** Name, RA (hours), Dec (degrees), magnitude, labelled in the picture. */

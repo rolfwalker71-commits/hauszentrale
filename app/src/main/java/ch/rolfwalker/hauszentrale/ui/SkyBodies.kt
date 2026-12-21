@@ -35,7 +35,7 @@ internal fun skyPixel(alt: Double, az: Double): Offset? {
 }
 
 /**
- * The sun by day, bright stars and planets by night, at their real places over the Bristen, and a light that changes
+ * The sun by day, bright stars by night, at their real places over the Bristen, and a light that changes
  * smoothly with the height of the sun between the fixed pictures (golden near the horizon, darker in the dusk).
  * Recomputed once a minute; nothing moves in between, so it costs next to nothing.
  */
@@ -52,7 +52,7 @@ fun SkyBodies(w: Weather?, mood: Mood, modifier: Modifier = Modifier) {
     val night = mood == Mood.NIGHT
     val bodies = remember(now / 60_000, night, clear) {
         if (!night || !clear || sun.first > -6) emptyList()
-        else (Astro.planets(t, lat, lon) + Astro.stars(t, lat, lon)).filter { it.alt > 0.5 }
+        else Astro.stars(t, lat, lon).filter { it.alt > 0.5 }
     }
     val tm = rememberCachedMeasurer()
     val label = TextStyle(fontSize = 8.sp, color = Color.White.copy(alpha = 0.55f))
