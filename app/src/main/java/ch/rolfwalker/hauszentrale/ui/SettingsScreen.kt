@@ -236,6 +236,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
     Group("Hintergrund") {
                 Toggle("Berglandschaft", "Echter Horizont von Altdorf mit dem Bristen; Stimmung nach Tageszeit, Wetter und Föhn", Settings.landscape) { Settings.landscape = it }
                 if (Settings.landscape) Toggle("Wetter im Bild", "Schnee, Regen, Wolken, Nebel und Föhnwolken bewegen sich nach dem aktuellen Wetter über die Landschaft", Settings.skyAnim) { Settings.skyAnim = it }
+                if (Settings.landscape && tv) Toggle("Flugzeuge im Bild", "Flugzeuge über dem Haus ziehen auf der Startseite mit Kennung und Höhe über den Himmel (braucht den Flug-Server)", Settings.skyPlanes) { Settings.skyPlanes = it }
             }
         
             Group("Uhr") {
