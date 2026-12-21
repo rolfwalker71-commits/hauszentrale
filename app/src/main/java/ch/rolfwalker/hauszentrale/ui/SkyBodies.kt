@@ -35,7 +35,7 @@ internal fun skyPixel(alt: Double, az: Double): Offset? {
 }
 
 /**
- * The sun by day, bright stars by night, at their real places over the Bristen, and a light that changes
+ * The sun by day at its real place over the Bristen, and a light that changes
  * smoothly with the height of the sun between the fixed pictures (golden near the horizon, darker in the dusk).
  * Recomputed once a minute; nothing moves in between, so it costs next to nothing.
  */
@@ -50,13 +50,6 @@ fun SkyBodies(w: Weather?, mood: Mood, modifier: Modifier = Modifier) {
     val sun = remember(now / 60_000) { Astro.sun(t, lat, lon) }
     val clear = w?.sky == null || w.sky == Sky.CLEAR || w.sky == Sky.PARTLY
     val night = mood == Mood.NIGHT
-    val bodies = remember(now / 60_000, night, clear) {
-        if (!night || !clear || sun.first > -6) emptyList()
-        else Astro.stars(t, lat, lon).filter { it.alt > 0.5 }
-    }
-    val tm = rememberCachedMeasurer()
-    val label = TextStyle(fontSize = 8.sp, color = Color.White.copy(alpha = 0.55f))
-    val planetLabel = TextStyle(fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFFE9B0).copy(alpha = 0.8f))
     fun ridge(x: Float) = skyline?.getOrNull(x.toInt().coerceIn(0, 1919))?.toFloat() ?: SkyGeo.HORIZON
     Canvas(modifier.fillMaxSize()) {
         val sc = maxOf(size.width / SkyGeo.IMG_W, size.height / SkyGeo.IMG_H)
@@ -77,23 +70,6 @@ fun SkyBodies(w: Weather?, mood: Mood, modifier: Modifier = Modifier) {
                 val c = screen(p); val r = 14f * sc
                 drawCircle(Brush.radialGradient(listOf(Color(0xFFFFF1C8).copy(alpha = 0.35f), Color.Transparent), c, r * 9), r * 9, c)
                 drawCircle(Color(0xFFFFF6DE), r, c)
-            }
-        }
-        // stars and planets
-        bodies.forEach { b ->
-            val p = skyPixel(b.alt, b.az) ?: return@forEach
-            if (p.y > ridge(p.x) - 3) return@forEach
-            val c = screen(p)
-            val r = ((2.6 - b.mag * 0.55).coerceIn(0.8, 4.2) * sc * 1.4).toFloat()
-            if (b.planet) {
-                drawCircle(Brush.radialGradient(listOf(Color(0xFFFFE9B0).copy(alpha = 0.3f), Color.Transparent), c, r * 4), r * 4, c)
-                drawCircle(Color(0xFFFFF3D6), r, c)
-            } else {
-                drawCircle(Color.White.copy(alpha = (0.95 - b.mag * 0.18).coerceIn(0.35, 0.95).toFloat()), r, c)
-            }
-            if (b.label) {
-                val tl = tm.measure(b.name, if (b.planet) planetLabel else label)
-                drawText(tl, topLeft = Offset(c.x + r + 4f * sc, c.y - tl.size.height / 2f))
             }
         }
     }
