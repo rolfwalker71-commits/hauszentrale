@@ -68,6 +68,7 @@ fun LandscapeBackground(weather: Weather?, modifier: Modifier = Modifier.fillMax
             if (m == Mood.NIGHT && img != null) SkyMoon()
         }
     }
+    SkyBodies(weather, mood)
     if (ch.rolfwalker.hauszentrale.data.Settings.skyAnim) SkyWeather(weather, mood == Mood.NIGHT)
     }
 }
