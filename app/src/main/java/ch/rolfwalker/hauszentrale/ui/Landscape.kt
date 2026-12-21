@@ -62,6 +62,9 @@ fun LandscapeBackground(weather: Weather?, modifier: Modifier = Modifier.fillMax
                 runCatching { ctx.assets.open("backgrounds/${m.file}.webp").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
             }
         }
-        img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+            if (m == Mood.NIGHT && img != null) SkyMoon()
+        }
     }
 }

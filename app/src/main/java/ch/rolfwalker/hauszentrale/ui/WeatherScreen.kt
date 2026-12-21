@@ -69,6 +69,7 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
             }
             stop { HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8) }
+            stop { MoonBox(box.fillMaxWidth()) }
             stop { RadarBox(tv, box.fillMaxWidth()) }
             Text("Nächste Tage", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
             TileRows(tv, w.days.map { d ->
@@ -93,7 +94,7 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
             MountainSection(tv)
             // warnings (storm, avalanches …) at the end of the page, not on top
             if (travel.warnings.any { it.level >= 2 }) stop { WarningsBox(travel, box.fillMaxWidth()) }
-            Text("Daten: Open-Meteo. Föhn aus dem Druckunterschied Lugano–Zürich (ab 4 hPa möglich, ab 6 hPa Föhn, ab 10 hPa stark).", fontSize = 10.sp, color = Hz.faint)
+            Text("Daten: Open-Meteo. Föhn aus dem Druckunterschied Lugano–Zürich (ab 4 hPa möglich, ab 6 hPa Föhn, ab 10 hPa stark). Mond auf der Box berechnet.", fontSize = 10.sp, color = Hz.faint)
         }
     }
 }
