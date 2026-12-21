@@ -63,6 +63,7 @@ object Settings {
         civilOn = p.getBoolean("civilOn", true)
         civilCantons = p.getString("civilCantons", "UR")!!
         civilChip = p.getBoolean("civilChip", true)
+        skyAnim = p.getBoolean("skyAnim", true)
         civilCard = p.getBoolean("civilCard", true)
         trafficWatch = p.getString("trafficWatch", DEFAULT_TRAFFIC_WATCH)!!.split(',').map { it.trim() }.filter { it.isNotBlank() }
         gotthardAlertMin = p.getInt("gotthardAlertMin", 30)
@@ -211,6 +212,7 @@ object Settings {
     var civilOn by prefB("civilOn", true)
     var civilCantons by pref("civilCantons", "UR")
     var civilChip by prefB("civilChip", true)
+    var skyAnim by prefB("skyAnim", true)
     var civilCard by prefB("civilCard", true)
     fun civilCantonSet() = civilCantons.split(',', ' ', ';').map { it.trim().uppercase() }.filter { it.length == 2 }.toSet()
     /** Traffic messages (opentransportdata.swiss) containing one of these words are shown; key in [Secrets]. */

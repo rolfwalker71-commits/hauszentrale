@@ -56,7 +56,8 @@ fun LandscapeBackground(weather: Weather?, modifier: Modifier = Modifier.fillMax
     LaunchedEffect(weather) {
         while (true) { mood = pickMood(weather); delay(5 * 60_000L) }
     }
-    Crossfade(mood, modifier, animationSpec = tween(2500), label = "landscape") { m ->
+    androidx.compose.foundation.layout.Box(modifier) {
+    Crossfade(mood, Modifier.fillMaxSize(), animationSpec = tween(2500), label = "landscape") { m ->
         val img by produceState<ImageBitmap?>(null, m) {
             value = withContext(Dispatchers.IO) {
                 runCatching { ctx.assets.open("backgrounds/${m.file}.webp").use { BitmapFactory.decodeStream(it)?.asImageBitmap() } }.getOrNull()
@@ -66,5 +67,7 @@ fun LandscapeBackground(weather: Weather?, modifier: Modifier = Modifier.fillMax
             img?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
             if (m == Mood.NIGHT && img != null) SkyMoon()
         }
+    }
+    if (ch.rolfwalker.hauszentrale.data.Settings.skyAnim) SkyWeather(weather, mood == Mood.NIGHT)
     }
 }
