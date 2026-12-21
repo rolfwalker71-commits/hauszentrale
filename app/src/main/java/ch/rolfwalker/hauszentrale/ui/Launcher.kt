@@ -93,10 +93,6 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
     ) {
         if (landscape) {
             LandscapeBackground(house.weather)
-            if (flights.configured && ch.rolfwalker.hauszentrale.data.Settings.skyPlanes) {
-                androidx.compose.runtime.DisposableEffect(Unit) { ch.rolfwalker.hauszentrale.home.Flights.acquireView(); onDispose { ch.rolfwalker.hauszentrale.home.Flights.releaseView() } }
-                SkyPlanes(flights)
-            }
             Box(Modifier.fillMaxSize().drawBehind {
                 drawRect(Brush.radialGradient(listOf(glow.copy(alpha = 0.30f), Color.Transparent), Offset(size.width * 0.16f, size.height * 0.02f), size.width * 0.4f))
             })
