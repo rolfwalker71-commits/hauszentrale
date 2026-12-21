@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -157,6 +158,22 @@ fun SkyMoon(modifier: Modifier = Modifier) {
     if (x < -r || x > SkyGeo.IMG_W + r) return
     val ridge = skyline?.getOrNull(x.toInt().coerceIn(0, 1919))?.toFloat() ?: SkyGeo.HORIZON
     if (y + r * 0.3f > ridge) return
+    // info box below the moon, joined to it by a thin line
+    val t = Instant.ofEpochMilli(now)
+    val lines = remember(now / 600_000) {
+        val today = LocalDate.now()
+        val lat = Settings.weatherLat; val lon = Settings.weatherLon
+        val nextSet = listOf(today, today.plusDays(1)).firstNotNullOfOrNull { d -> Moon.riseSet(d, lat, lon).second?.takeIf { it > t } }
+        val full = Moon.next(t, true)
+        listOfNotNull(
+            "${m.name} · ${Math.round(m.illum * 100)} %",
+            nextSet?.let { "Untergang " + at(it, "HH:mm") },
+            "Vollmond " + Fmt.dayShort(full.at.atZone(ZoneId.systemDefault()).toLocalDate()) + " " + at(full.at, "dd.MM.") + if (full.superMoon) " · Supermond" else "",
+        )
+    }
+    val tm = rememberCachedMeasurer()
+    val head = androidx.compose.ui.text.TextStyle(fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = Color.White.copy(alpha = 0.92f))
+    val sub = androidx.compose.ui.text.TextStyle(fontSize = 9.sp, color = Color.White.copy(alpha = 0.7f))
     Canvas(modifier.fillMaxSize()) {
         val scale = maxOf(size.width / SkyGeo.IMG_W, size.height / SkyGeo.IMG_H)
         val ox = (size.width - SkyGeo.IMG_W * scale) / 2; val oy = (size.height - SkyGeo.IMG_H * scale) / 2
@@ -164,6 +181,19 @@ fun SkyMoon(modifier: Modifier = Modifier) {
         val rr = r * scale
         drawCircle(Brush.radialGradient(listOf(moonLight.copy(alpha = (0.05 + 0.18 * m.illum).toFloat()), Color.Transparent), c, rr * 4.5f), rr * 4.5f, c)
         drawMoon(c, rr, m.illum, m.waxing, Color(0xFF1C2230))
+        val texts = lines.mapIndexed { i, l -> tm.measure(l, if (i == 0) head else sub) }
+        val pad = 8.dp.toPx()
+        val bw = texts.maxOf { it.size.width } + 2 * pad
+        val bh = texts.sumOf { it.size.height } + 2 * pad
+        val top = c.y + rr + 34.dp.toPx()
+        val left = (c.x - bw / 2).coerceIn(8.dp.toPx(), size.width - bw - 8.dp.toPx())
+        val line = Color.White.copy(alpha = 0.45f)
+        drawLine(line, Offset(c.x, c.y + rr + 5.dp.toPx()), Offset(c.x, top), 1.dp.toPx())
+        drawCircle(line, 2.dp.toPx(), Offset(c.x, top))
+        drawRoundRect(Color(0xCC161B24), Offset(left, top), androidx.compose.ui.geometry.Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()))
+        drawRoundRect(line.copy(alpha = 0.3f), Offset(left, top), androidx.compose.ui.geometry.Size(bw, bh), androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+        var ty = top + pad
+        texts.forEach { drawText(it, topLeft = Offset(left + pad, ty)); ty += it.size.height }
     }
 }
 
