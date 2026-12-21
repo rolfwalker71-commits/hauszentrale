@@ -155,7 +155,7 @@ fun SkyMoon(modifier: Modifier = Modifier) {
     val x = ((m.az - SkyGeo.AZ_LEFT) * SkyGeo.PX_PER_DEG).toFloat()
     val y = (SkyGeo.HORIZON - shown * SkyGeo.PX_PER_DEG).toFloat()
     val r = 22f
-    if (x < -r || x > SkyGeo.IMG_W + r) return
+    if (x < r * 3 || x > SkyGeo.IMG_W - r * 3) return // only when the whole moon (and its glow) is in the picture
     val ridge = skyline?.getOrNull(x.toInt().coerceIn(0, 1919))?.toFloat() ?: SkyGeo.HORIZON
     if (y + r * 0.3f > ridge) return
     // info box below the moon, joined to it by a thin line
