@@ -941,6 +941,7 @@ private fun StatusBarSettings() {
             Toggle("Hockey live", "Spielstand mit Logos, Drittel und Spielzeit, nur während des Spiels", Settings.statusHockey) { Settings.statusHockey = it; upd() }
             Toggle("Warnungspunkt", "Roter Punkt mit Anzahl, wenn Proxmox, Synology, Netz oder Roboter eine Warnung haben", Settings.statusWarn) { Settings.statusWarn = it; upd() }
             Toggle("Küchentimer", "Läuft mit, wenn du am Handy einen Timer startest", Settings.statusTimer) { Settings.statusTimer = it; upd() }
+            Toggle("Regen-Vorwarnung", "«Regen in 20 Min», wenn es trocken ist und in der nächsten Stunde Regen oder Schnee kommt", Settings.statusRain) { Settings.statusRain = it; upd() }
             Toggle("Abfuhr morgen", "Am Vorabend von 18:00 bis 23:00, zum Beispiel «Morgen Karton»", Settings.statusWaste) { Settings.statusWaste = it; upd() }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionButton("Ecke: " + corners[Settings.statusCorner.coerceIn(0, 3)], { pick = 0 })

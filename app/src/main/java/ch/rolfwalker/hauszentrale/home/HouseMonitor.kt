@@ -193,7 +193,7 @@ object HouseMonitor {
         val now = LocalDateTime.now()
         var s = _state.value
 
-        if (System.currentTimeMillis() - weatherAt > 15 * 60_000) {
+        if (System.currentTimeMillis() - weatherAt > 10 * 60_000) {
             runCatching { WeatherApi.load() }.onSuccess { s = s.copy(weather = it); weatherAt = System.currentTimeMillis() }
         }
         if (::app.isInitialized) runCatching { Waste.tick(app) }

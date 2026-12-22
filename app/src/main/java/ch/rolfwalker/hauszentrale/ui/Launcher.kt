@@ -111,6 +111,10 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Spacer(Modifier.width(10.dp))
                 }
                 if (wasteOpen) WasteDialog { wasteOpen = false }
+                house.weather?.rainSoon()?.let { (min, snow) ->
+                    Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { RainPill(min, snow) }
+                    Spacer(Modifier.width(10.dp))
+                }
                 val moonDay = remember(java.time.LocalDate.now()) { moonToday() }
                 moonDay?.let { e ->
                     Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { MoonPill(e) }

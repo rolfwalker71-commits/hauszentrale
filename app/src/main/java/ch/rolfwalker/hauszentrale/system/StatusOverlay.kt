@@ -132,6 +132,15 @@ object StatusOverlay {
             sig.append("t$left")
         }
 
+        // rain on the way within the hour
+        val rain = if (!own && Settings.statusRain) HouseMonitor.state.value.weather?.rainSoon() else null
+        if (rain != null) {
+            items += pill(Color.rgb(110, 170, 255)) {
+                addView(text((if (rain.second) "❄ Schnee" else "☂ Regen") + " in ${rain.first} Min", 13f, Color.WHITE, bold = true))
+            }
+            sig.append("r${rain.first}${rain.second}")
+        }
+
         // collection of tomorrow, the evening before
         val hour = java.time.LocalTime.now().hour
         val pickup = if (!own && Settings.statusWaste && hour in 18..22)

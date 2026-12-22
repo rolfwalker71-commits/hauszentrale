@@ -162,3 +162,18 @@ fun SmallWeather(w: Weather?, iconSize: Dp = 18.dp) {
         Text(Fmt.deg(w.temp), fontSize = 13.sp, fontWeight = FontWeight.Medium, color = Hz.text)
     }
 }
+
+
+/** «Regen in 20 Min»: rain (or snow) within the hour while it is still dry. */
+@Composable
+fun RainPill(minutes: Int, snow: Boolean) {
+    val blue = Color(0xFF6EAAFF)
+    Row(
+        Modifier.background(blue.copy(alpha = 0.16f), RoundedCornerShape(50)).border(1.dp, blue.copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(skyIcon(if (snow) ch.rolfwalker.hauszentrale.home.Sky.SNOW else ch.rolfwalker.hauszentrale.home.Sky.RAIN), null, tint = blue, modifier = Modifier.size(13.dp))
+        Spacer(Modifier.width(6.dp))
+        Text((if (snow) "Schnee" else "Regen") + " in $minutes Min", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1)
+    }
+}

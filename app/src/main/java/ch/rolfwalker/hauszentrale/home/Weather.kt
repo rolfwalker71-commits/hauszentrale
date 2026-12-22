@@ -63,7 +63,24 @@ data class Weather(
     val gust: Double? = null,
     val pressure: Double? = null,
     val foehn: Foehn? = null,
-)
+    /** Precipitation per 15 minutes (mm), the next two hours. */
+    val rain15: List<Pair<LocalDateTime, Double>> = emptyList(),
+) {
+    /**
+     * Rain (or snow) on the way: dry now, then at least 0,2 mm in a quarter of an hour within the next 60 minutes.
+     * Returns the minutes until it starts (rounded to 5) and whether it falls as snow; null when nothing comes.
+     */
+    fun rainSoon(now: LocalDateTime = LocalDateTime.now()): Pair<Int, Boolean>? {
+        if (rain15.isEmpty()) return null
+        // each value is the sum of the quarter hour that ends at its time
+        val current = rain15.firstOrNull { it.first.isAfter(now) } ?: return null
+        if (current.second >= 0.1) return null
+        val next = rain15.firstOrNull { it.first.isAfter(current.first) && it.second >= 0.2 } ?: return null
+        val min = java.time.Duration.between(now, next.first.minusMinutes(15)).toMinutes().toInt()
+        if (min > 60) return null
+        return ((min + 4) / 5 * 5).coerceAtLeast(5) to (temp < 1.0)
+    }
+}
 
 data class Place(val name: String, val detail: String, val lat: Double, val lon: Double)
 
@@ -76,6 +93,9 @@ object WeatherApi {
             .addQueryParameter("current", "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,is_day")
             .addQueryParameter("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max,precipitation_sum,wind_gusts_10m_max,uv_index_max")
             .addQueryParameter("hourly", "temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m,wind_gusts_10m,wind_direction_10m,freezing_level_height,is_day")
+            .addQueryParameter("minutely_15", "precipitation")
+            .addQueryParameter("forecast_minutely_15", "9")
+            .addQueryParameter("past_minutely_15", "1")
             .addQueryParameter("timezone", "Europe/Zurich")
             .addQueryParameter("forecast_days", "7")
             .build()
@@ -131,6 +151,14 @@ object WeatherApi {
             gust = cur.d("wind_gusts_10m"),
             pressure = cur.d("pressure_msl"),
             foehn = runCatching { foehn() }.getOrNull(),
+            rain15 = runCatching {
+                val m = o.o("minutely_15")
+                val t = m.a("time").orEmpty(); val p = m.a("precipitation").orEmpty()
+                t.indices.mapNotNull { i ->
+                    val time = runCatching { LocalDateTime.parse(t[i].toString().trim('"')) }.getOrNull() ?: return@mapNotNull null
+                    time to (p.getOrNull(i)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null)
+                }
+            }.getOrDefault(emptyList()),
         )
     }
 
