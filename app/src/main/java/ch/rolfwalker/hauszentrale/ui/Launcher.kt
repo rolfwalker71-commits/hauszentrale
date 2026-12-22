@@ -116,6 +116,11 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { RainPill(min, snow) }
                     Spacer(Modifier.width(10.dp))
                 }
+                // a lot of new snow coming in the mountains (24 h)
+                house.weather?.snow?.comingTop?.takeIf { it.next24 >= 10 }?.let { s ->
+                    Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { SnowPill(Math.round(s.next24).toInt(), s.name) }
+                    Spacer(Modifier.width(10.dp))
+                }
                 val moonDay = remember(java.time.LocalDate.now()) { moonToday() }
                 moonDay?.let { e ->
                     Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { MoonPill(e) }

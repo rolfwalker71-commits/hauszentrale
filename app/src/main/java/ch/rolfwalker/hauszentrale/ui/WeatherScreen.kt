@@ -68,6 +68,7 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 }
                 else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { NowBox(w, box.fillMaxWidth()); FoehnBox(w.foehn, box.fillMaxWidth()) }
             }
+            w.snow?.let { s -> stop { SnowBox(s, box.fillMaxWidth()) } }
             stop { HoursBox(w, box.fillMaxWidth(), if (tv) 12 else 8) }
             stop { MoonBox(box.fillMaxWidth()) }
             stop { RadarBox(tv, box.fillMaxWidth()) }
@@ -128,6 +129,30 @@ private fun NowBox(w: Weather, modifier: Modifier) = Column(modifier, verticalAr
         listOfNotNull("Sonne ${Fmt.time(w.sunrise)} – ${Fmt.time(w.sunset)}", today?.uvMax?.let { "UV-Index ${n(it)}" }).joinToString(" · "),
         fontSize = 12.sp, color = Hz.muted,
     )
+}
+
+/** Snow line for today and the next two days, new snow at Eggberge and on the Bristen. */
+@Composable
+private fun SnowBox(s: ch.rolfwalker.hauszentrale.home.Snow, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+    Text("Schnee in den Bergen", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
+    fun m(v: Double) = n(Math.round(v / 100.0) * 100.0) + " m"
+    fun cm(v: Double) = if (v < 0.5) "–" else "${Math.round(v)} cm (${Math.round(v / 2.54)} in)"
+    if (s.lineDays.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+        s.lineDays.forEach { (d, l, wet) ->
+            Column {
+                Text(Fmt.dayShort(d), fontSize = 11.sp, color = Hz.muted)
+                Text(m(l), fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = if (wet) Color(0xFFCFE3FF) else Hz.text)
+                Text(if (wet) "bei Niederschlag" else "trocken", fontSize = 10.sp, color = Hz.faint)
+            }
+        }
+    }
+    s.spots.forEach { p ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${p.name} ${n(p.elev.toDouble())} m", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.width(150.dp))
+            Text("letzte 24 h ${cm(p.past24)} · nächste 24 h ${cm(p.next24)} · 48 h ${cm(p.next48)}", fontSize = 12.sp, color = if (p.next24 >= 10) Color(0xFFCFE3FF) else Hz.muted)
+        }
+    }
+    Text("Schneefallgrenze etwa 300 m unter der Nullgradgrenze. Neuschnee aus der Vorhersage von Open-Meteo für die Höhe des Orts.", fontSize = 10.sp, color = Hz.faint)
 }
 
 @Composable

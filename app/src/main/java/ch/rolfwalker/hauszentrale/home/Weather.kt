@@ -50,6 +50,15 @@ data class Foehn(
     }
 }
 
+/** Snowfall at one mountain spot (cm): the last 24 h and the next 24 / 48 h. */
+data class SnowSpot(val name: String, val elev: Int, val past24: Double, val next24: Double, val next48: Double)
+
+/** Snow line per day (m, from the freezing level, at the hours with precipitation when there are some) and new snow up in the mountains. */
+data class Snow(val lineDays: List<Triple<LocalDate, Double, Boolean>>, val spots: List<SnowSpot>) {
+    /** The most new snow expected in the next 24 h at one of the spots. */
+    val comingTop get() = spots.maxByOrNull { it.next24 }
+}
+
 data class Weather(
     val place: String,
     val temp: Double,
@@ -69,6 +78,7 @@ data class Weather(
     val foehn: Foehn? = null,
     /** Precipitation per 15 minutes (mm), the next two hours. */
     val rain15: List<Pair<LocalDateTime, Double>> = emptyList(),
+    val snow: Snow? = null,
 ) {
     /**
      * Rain (or snow) on the way: dry now, then at least 0,2 mm in a quarter of an hour within the next 60 minutes.
@@ -155,6 +165,19 @@ object WeatherApi {
             gust = cur.d("wind_gusts_10m"),
             pressure = cur.d("pressure_msl"),
             foehn = runCatching { foehn() }.getOrNull(),
+            snow = runCatching {
+                // snow line per day: freezing level − 300 m, over the hours with precipitation (else over the whole day)
+                val byDay = hcol("time").indices.mapNotNull { i ->
+                    val t = runCatching { LocalDateTime.parse(hcol("time")[i].toString().trim('"')) }.getOrNull() ?: return@mapNotNull null
+                    val f = hnum("freezing_level_height", i) ?: return@mapNotNull null
+                    Triple(t.toLocalDate(), (f - 300).coerceAtLeast(0.0), (hnum("precipitation", i) ?: 0.0) >= 0.1)
+                }.groupBy { it.first }
+                val lines = byDay.entries.sortedBy { it.key }.filter { !it.key.isBefore(LocalDate.now()) }.take(3).map { (d, l) ->
+                    val wet = l.filter { it.third }
+                    Triple(d, (if (wet.isNotEmpty()) wet.minOf { it.second } else l.map { it.second }.average()), wet.isNotEmpty())
+                }
+                Snow(lines, runCatching { snowSpots() }.getOrDefault(emptyList()))
+            }.getOrNull(),
             rain15 = runCatching {
                 val m = o.o("minutely_15")
                 val t = m.a("time").orEmpty(); val p = m.a("precipitation").orEmpty()
@@ -164,6 +187,34 @@ object WeatherApi {
                 }
             }.getOrDefault(emptyList()),
         )
+    }
+
+    /** Public mountain spots near Altdorf (not the home position): Eggberge and the Bristen summit. */
+    private val SPOTS = listOf(Triple("Eggberge", 1450, 46.8908 to 8.6503), Triple("Bristen", 3073, 46.7406 to 8.6881))
+
+    /** Snowfall (cm) at the [SPOTS]: the last 24 h and the next 24 / 48 h. */
+    private fun snowSpots(): List<SnowSpot> {
+        val url = "https://api.open-meteo.com/v1/forecast".toHttpUrl().newBuilder()
+            .addQueryParameter("latitude", SPOTS.joinToString(",") { it.third.first.toString() })
+            .addQueryParameter("longitude", SPOTS.joinToString(",") { it.third.second.toString() })
+            .addQueryParameter("elevation", SPOTS.joinToString(",") { it.second.toString() })
+            .addQueryParameter("hourly", "snowfall").addQueryParameter("timezone", "Europe/Zurich")
+            .addQueryParameter("past_days", "1").addQueryParameter("forecast_days", "3").build()
+        val arr = Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException("Schnee: HTTP ${r.code}")
+            json.parseToJsonElement(r.body.string()).arr() ?: throw ApiException("Schnee: unerwartete Antwort")
+        }
+        val now = LocalDateTime.now()
+        return SPOTS.mapIndexedNotNull { k, (name, elev, _) ->
+            val h = arr.getOrNull(k)?.obj()?.o("hourly") ?: return@mapIndexedNotNull null
+            val t = h.a("time").orEmpty(); val s = h.a("snowfall").orEmpty()
+            val pts = t.indices.mapNotNull { i ->
+                val time = runCatching { LocalDateTime.parse(t[i].toString().trim('"')) }.getOrNull() ?: return@mapNotNull null
+                time to (s.getOrNull(i)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null)
+            }
+            fun sum(from: LocalDateTime, to: LocalDateTime) = pts.filter { it.first.isAfter(from) && !it.first.isAfter(to) }.sumOf { it.second }
+            SnowSpot(name, elev, sum(now.minusHours(24), now), sum(now, now.plusHours(24)), sum(now, now.plusHours(48)))
+        }
     }
 
     /** Pressure difference Lugano − Zürich over the next 48 hours (both at sea level). */
