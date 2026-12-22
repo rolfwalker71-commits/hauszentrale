@@ -78,12 +78,12 @@ fun ShoppingScreen(tv: Boolean, onBack: () -> Unit) {
         if (st.open == 0) { Text("Alles eingekauft.", fontSize = 15.sp, color = Hz.okText); return@Page }
         val lists = st.lists.filter { it.items.isNotEmpty() }
         LazyVerticalGrid(
-            GridCells.Adaptive(if (tv) 118.dp else 96.dp), Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            GridCells.Adaptive(if (tv) 150.dp else 120.dp), Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             lists.forEachIndexed { li, list ->
                 if (lists.size > 1 || li > 0) item(span = { GridItemSpan(maxLineSpan) }, key = "h" + list.id) {
-                    Text(list.name + " · " + list.items.size, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted, modifier = Modifier.padding(top = if (li > 0) 8.dp else 0.dp))
+                    Text(list.name + " · " + list.items.size, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted, modifier = Modifier.padding(top = if (li > 0) 8.dp else 0.dp))
                 }
                 items(list.items, key = { it.id }) { item ->
                     val m = if (li == 0 && item == list.items.first()) Modifier.focusRequester(first) else Modifier
@@ -100,20 +100,20 @@ fun ShoppingScreen(tv: Boolean, onBack: () -> Unit) {
 private fun ItemTile(item: ShopItem, focused: Boolean) {
     val version by ch.rolfwalker.hauszentrale.net.Logos.version.collectAsStateWithLifecycle()
     val url = remember(item.catalogKey) { Poschte.picture(item.catalogKey) }
-    val pic = remember(url, version) { ch.rolfwalker.hauszentrale.net.Logos.get(url) }
+    val pic = remember(url, version) { ch.rolfwalker.hauszentrale.net.Logos.get(url, 176) }
     val border = when { item.urgent -> Hz.warn; item.offer -> Hz.ok; else -> Hz.glassBorder }
     Column(
-        Modifier.fillMaxWidth().height(118.dp).background(if (focused) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().height(166.dp).background(if (focused) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(12.dp))
             .border(if (item.urgent || item.offer) 1.5.dp else 1.dp, border, RoundedCornerShape(12.dp)).padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(90.dp), contentAlignment = Alignment.Center) {
             if (pic != null) Image(pic, null, Modifier.fillMaxSize())
-            else Text(item.name.take(1).uppercase(), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Hz.text.copy(alpha = 0.6f))
+            else Text(item.name.take(1).uppercase(), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = Hz.text.copy(alpha = 0.6f))
         }
-        Text(item.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, lineHeight = 13.sp)
+        Text(item.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
         val sub = listOfNotNull(item.quantity, item.note, "dringend".takeIf { item.urgent }, "Aktion".takeIf { item.offer }).joinToString(" · ")
-        if (sub.isNotBlank()) Text(sub, fontSize = 9.5.sp, color = if (item.urgent) Hz.warnText else Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, color = if (item.urgent) Hz.warnText else Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

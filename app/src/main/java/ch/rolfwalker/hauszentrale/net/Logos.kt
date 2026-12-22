@@ -35,18 +35,18 @@ object Logos {
     fun init(ctx: Context) { dir = File(ctx.cacheDir, "logos").apply { mkdirs() } }
 
     /** The logo if it is ready; otherwise starts loading it and returns null. */
-    fun get(url: String?): ImageBitmap? {
+    fun get(url: String?, px: Int = PX): ImageBitmap? {
         if (url.isNullOrBlank()) return null
         memory.get(url)?.let { return it }
-        request(url)
+        request(url, px)
         return null
     }
 
-    @Synchronized private fun request(url: String) {
+    @Synchronized private fun request(url: String, px: Int) {
         if (url in busy || (failed[url]?.let { System.currentTimeMillis() - it < 30 * 60_000 } == true) || !::dir.isInitialized) return
         busy += url
         scope.launch {
-            val bmp = runCatching { load(url) }.getOrNull()
+            val bmp = runCatching { load(url, px) }.getOrNull()
             synchronized(this@Logos) {
                 busy -= url
                 if (bmp != null) memory.put(url, bmp.asImageBitmap()) else failed[url] = System.currentTimeMillis()
@@ -55,7 +55,7 @@ object Logos {
         }
     }
 
-    private fun load(url: String): Bitmap? {
+    private fun load(url: String, PX: Int): Bitmap? {
         val file = File(dir, MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) } + "-$PX.png")
         if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
         val bytes = when {
