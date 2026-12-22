@@ -129,6 +129,9 @@ fun ProxmoxScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 }
             }
             proxmoxExtra(px, tv)
+            header("Verlauf ${ch.rolfwalker.hauszentrale.home.History.DAYS} Tage")
+            wide("histVol") { HistoryChart("Belegung der Speicher", "pve.vol.", "%") }
+            wide("histLoad") { HistoryChart("Auslastung CPU und RAM", "pve.load.", "%") }
         }
     }
     LaunchedEffect(Unit) { HouseMonitor.refreshNow(all = true) }
@@ -236,6 +239,9 @@ fun SynologyScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                     }
                 }
             }
+            header("Verlauf ${ch.rolfwalker.hauszentrale.home.History.DAYS} Tage")
+            wide("histVol") { HistoryChart("Belegung der Volumes", "syn.vol.", "%") }
+            wide("histTemp") { HistoryChart("Temperaturen", "syn.temp.", "°C") }
         }
     }
 }

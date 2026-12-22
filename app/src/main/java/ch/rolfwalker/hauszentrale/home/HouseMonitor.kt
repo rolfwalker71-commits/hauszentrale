@@ -118,6 +118,7 @@ object HouseMonitor {
     @Synchronized private fun publish(next: House) {
         val alerts = evaluate(next)
         _state.value = next.copy(alerts = alerts)
+        runCatching { History.note(next) }
         announce(alerts)
     }
 

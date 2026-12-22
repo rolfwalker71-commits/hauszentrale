@@ -17,6 +17,7 @@ class App : Application() {
         Secrets.init(this)
         Alerts.init(this)
         HouseMonitor.init(this)
+        ch.rolfwalker.hauszentrale.home.History.init(this)
         ch.rolfwalker.hauszentrale.home.Eufy.init(this)
         ch.rolfwalker.hauszentrale.home.Flights.init(this)
         ch.rolfwalker.hauszentrale.home.Travel.init(this)
