@@ -400,7 +400,15 @@ object Flights {
 
     private fun noteFavorite(p: Plane) {
         if (!::app.isInitialized || !Settings.overlay) return
-        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) WarningOverlay.flight(app, p, favorite = true)
+        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) showCard(p, true)
+    }
+
+    /** The card over running apps, with a photo of the aircraft when one comes within a few seconds. */
+    private fun showCard(p: Plane, favorite: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            val photo = if (Settings.flightPhotos) runCatching { ch.rolfwalker.hauszentrale.net.PlanePhotos.fetch(p.hex, p.reg) }.getOrNull() else null
+            WarningOverlay.flight(app, p, favorite, photo)
+        }
     }
 
     private suspend fun get(path: String): JsonObject? {
@@ -612,7 +620,7 @@ object Flights {
         } ?: return
         noted[pick.hex] = now
         // on the home screen the aircraft is in view anyway; the card is for films and other apps on the TV
-        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && !ch.rolfwalker.hauszentrale.system.Alerts.launcherVisible && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) WarningOverlay.flight(app, pick)
+        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && !ch.rolfwalker.hauszentrale.system.Alerts.launcherVisible && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) showCard(pick, false)
     }
 }
 

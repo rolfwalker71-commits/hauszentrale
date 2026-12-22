@@ -566,6 +566,7 @@ private fun FlightSettings(tv: Boolean) {
         Toggle("Privatflüge anzeigen", "Aus: nur Linienflüge, Rega, Militär und Notfälle", Settings.flightPrivate) { Settings.flightPrivate = it; ch.rolfwalker.hauszentrale.home.Flights.restart() }
         if (tv) {
             Toggle("Besondere Flüge einblenden", "Rega, Militär, Notfälle, Helikopter, Tiefflüge unter 1'500 m und seltene Typen wie A380 oder Antonov, über laufenden Apps", Settings.flightSpecial) { Settings.flightSpecial = it }
+            Toggle("Foto des Flugzeugs", "In der Einblendung, von planespotters.net (dorthin geht nur die Kennung des Flugzeugs)", Settings.flightPhotos) { Settings.flightPhotos = it }
             Toggle("Jeden Überflug einblenden", "Flugzeuge näher als 2,5 km (1,6 mi) und tiefer als 6000 m (19’700 ft)", Settings.flightOverhead) { Settings.flightOverhead = it }
             Text("Die Einblendungen brauchen im Überflug-Server den Modus «laufend». Im Modus «bei Bedarf» holt er nur, solange eine Ansicht offen ist.", fontSize = 10.5.sp, color = Hz.muted)
         }

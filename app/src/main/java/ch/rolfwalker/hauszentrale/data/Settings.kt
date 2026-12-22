@@ -51,6 +51,7 @@ object Settings {
         forwardApps = p.getStringSet("forwardApps", emptySet())!!.toSet()
         flightServer = p.getString("flightServer", "")!!
         flightSpecial = p.getBoolean("flightSpecial", true)
+        flightPhotos = p.getBoolean("flightPhotos", true)
         flightOverhead = p.getBoolean("flightOverhead", false)
         flightSky = p.getBoolean("flightSky", true)
         flightPrivate = p.getBoolean("flightPrivate", false)
@@ -158,6 +159,8 @@ object Settings {
     var flightServer by pref("flightServer", "")
     /** Note over running apps for Rega, military, emergencies and rare types. */
     var flightSpecial by prefB("flightSpecial", true)
+    /** Flight cards with a photo of the aircraft from planespotters.net. */
+    var flightPhotos by prefB("flightPhotos", true)
     /** Note for every aircraft right over the house (closer than 2,5 km, lower than 6000 m). */
     var flightOverhead by prefB("flightOverhead", false)
     /** Aircraft drawn into the mountain landscape where they really are. */

@@ -122,7 +122,7 @@ object WarningOverlay {
     }
 
     /** An aircraft worth a look: teal card, 10 seconds. */
-    fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false) {
+    fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false, photo: ch.rolfwalker.hauszentrale.net.PlanePhotos.Photo? = null) {
         if (!Settings.overlay) return
         val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         val label = if (favorite) "FAVORIT UNTERWEGS" else p.special?.uppercase() ?: "ÜBER DEM HAUS"
@@ -132,7 +132,8 @@ object WarningOverlay {
             p.typeName ?: p.type,
             listOfNotNull(p.altM?.let { ch.rolfwalker.hauszentrale.ui.Fmt.altitude(it) }, ch.rolfwalker.hauszentrale.ui.Fmt.km(p.distKm) + " " + ch.rolfwalker.hauszentrale.ui.compassName(p.bearing) + " von zu Hause").joinToString(" · "),
         ).joinToString("\n")
-        place(ctx, if (favorite) 15_000 else 10_000) { build(ctx, label, now, title, detail, "Live: Home-Taste → Flüge", if (favorite) Color.rgb(242, 165, 65) else if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (favorite) Color.rgb(255, 205, 140) else if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), if (favorite) 15_000 else 10_000) }
+        val ms = if (photo != null) 15_000L else if (favorite) 15_000L else 10_000L
+        place(ctx, ms) { build(ctx, label, now, title, detail, listOfNotNull(photo?.credit, "Live: Home-Taste → Flüge").joinToString("\n"), if (favorite) Color.rgb(242, 165, 65) else if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (favorite) Color.rgb(255, 205, 140) else if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), ms, photo = photo?.bitmap) }
     }
 
     /**
@@ -201,7 +202,7 @@ object WarningOverlay {
         Source.PROXMOX -> "PROXMOX"; Source.SYNOLOGY -> "SYNOLOGY"; Source.NETWORK -> "NETZWERK"; Source.ROBOT -> "WISCHROBOTER"
     }
 
-    private fun build(ctx: Context, label: String, time: String, title: String, detail: String, footer: String, warn: Int, warnText: Int, ms: Long, big: Boolean = false, logos: List<android.graphics.Bitmap> = emptyList()): View {
+    private fun build(ctx: Context, label: String, time: String, title: String, detail: String, footer: String, warn: Int, warnText: Int, ms: Long, big: Boolean = false, logos: List<android.graphics.Bitmap> = emptyList(), photo: android.graphics.Bitmap? = null): View {
         val grotesk = ResourcesCompat.getFont(ctx, R.font.barlow_bold) ?: Typeface.DEFAULT_BOLD
         val inter = ResourcesCompat.getFont(ctx, R.font.barlow_medium) ?: Typeface.DEFAULT
         val text = Color.rgb(238, 241, 245); val muted = Color.rgb(169, 178, 190); val faint = Color.rgb(125, 135, 150)
@@ -224,6 +225,14 @@ object WarningOverlay {
             this.text = time; setTextColor(faint); typeface = inter; setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         })
         card.addView(head)
+        photo?.let { b ->
+            card.addView(android.widget.ImageView(ctx).apply {
+                setImageBitmap(b); scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; clipToOutline = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(ctx, 8).toFloat()) }
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(ctx, 150)).apply { topMargin = dp(ctx, 8) })
+        }
         val titleView = TextView(ctx).apply {
             this.text = title; setTextColor(text); typeface = grotesk; setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 30f else 19f)
             maxLines = if (big) 4 else 2; setPadding(0, dp(ctx, 7), 0, dp(ctx, 2))
