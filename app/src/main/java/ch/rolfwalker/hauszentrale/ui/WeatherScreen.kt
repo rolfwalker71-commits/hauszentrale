@@ -149,19 +149,46 @@ private fun FoehnBox(f: Foehn?, modifier: Modifier) = Column(modifier, verticalA
             else -> "In den nächsten 48 Stunden kein Föhn erwartet"
         }, fontSize = 11.sp, color = Hz.muted,
     )
-    // pressure difference over 48 h, dashed line at 4 hPa
-    val vals = f.hours.map { it.second }
-    if (vals.size > 2) Canvas(Modifier.fillMaxWidth().height(54.dp).padding(top = 4.dp)) {
-        val lo = minOf(vals.min(), -2.0); val hi = maxOf(vals.max(), 8.0)
-        fun y(v: Double) = (size.height * (1 - (v - lo) / (hi - lo))).toFloat()
-        val stepX = size.width / (vals.size - 1)
-        drawLine(Color(0x33FFFFFF), Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1f)
-        drawLine(Color(0x88E8C16A), Offset(0f, y(4.0)), Offset(size.width, y(4.0)), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
-        for (i in 1 until vals.size) {
-            drawLine(foehnColor(Foehn.level(vals[i])).takeIf { Foehn.level(vals[i]) > 0 } ?: Color(0xFF7FA7D9), Offset((i - 1) * stepX, y(vals[i - 1])), Offset(i * stepX, y(vals[i])), 3f)
+    // pressure difference from 24 h ago to 48 h ahead, dashed line at 4 hPa; thin white line: gusts at home
+    val series = f.past + f.hours
+    val vals = series.map { it.second }
+    if (vals.size > 2) {
+        val t0 = series.first().first; val t1 = series.last().first
+        val span = java.time.Duration.between(t0, t1).toMinutes().toFloat().coerceAtLeast(1f)
+        fun xFrac(t: java.time.LocalDateTime) = java.time.Duration.between(t0, t).toMinutes() / span
+        val nowX = xFrac(java.time.LocalDateTime.now()).coerceIn(0f, 1f)
+        val gusts = f.gusts.filter { !it.first.isBefore(t0) && !it.first.isAfter(t1) }
+        val gMax = maxOf(60.0, gusts.maxOfOrNull { it.second } ?: 0.0)
+        Canvas(Modifier.fillMaxWidth().height(64.dp).padding(top = 4.dp)) {
+            val lo = minOf(vals.min(), -2.0); val hi = maxOf(vals.max(), 8.0)
+            fun y(v: Double) = (size.height * (1 - (v - lo) / (hi - lo))).toFloat()
+            fun x(t: java.time.LocalDateTime) = xFrac(t) * size.width
+            // the past slightly shaded
+            drawRect(Color(0x10FFFFFF), Offset.Zero, androidx.compose.ui.geometry.Size(nowX * size.width, size.height))
+            drawLine(Color(0x33FFFFFF), Offset(0f, y(0.0)), Offset(size.width, y(0.0)), 1f)
+            drawLine(Color(0x88E8C16A), Offset(0f, y(4.0)), Offset(size.width, y(4.0)), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+            for (i in 1 until gusts.size) {
+                fun gy(v: Double) = (size.height * (1 - v / gMax)).toFloat()
+                drawLine(Color(0x99FFFFFF), Offset(x(gusts[i - 1].first), gy(gusts[i - 1].second)), Offset(x(gusts[i].first), gy(gusts[i].second)), 1.5f)
+            }
+            for (i in 1 until series.size) {
+                val v = vals[i]
+                drawLine(foehnColor(Foehn.level(v)).takeIf { Foehn.level(v) > 0 } ?: Color(0xFF7FA7D9), Offset(x(series[i - 1].first), y(vals[i - 1])), Offset(x(series[i].first), y(v)), 3f)
+            }
+            drawLine(Hz.text.copy(alpha = 0.7f), Offset(nowX * size.width, 0f), Offset(nowX * size.width, size.height), 1.5f)
         }
+        Row {
+            Text("−24 h", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.weight(1f))
+            Text("jetzt", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.weight(1f))
+            Text("+24 h", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.weight(1f))
+            Text("+48 h", fontSize = 9.sp, color = Hz.faint)
+        }
+        val gNow = f.gusts.lastOrNull { !it.first.isAfter(java.time.LocalDateTime.now()) }?.second
+        Text(
+            "Farbig: Druckunterschied Lugano − Zürich · weiss: Böen ${Settings.weatherName}" + (gNow?.let { " (jetzt ${Math.round(it)} km/h, ${Math.round(it / 1.609)} mph)" } ?: ""),
+            fontSize = 9.sp, color = Hz.faint,
+        )
     }
-    if (vals.size > 2) Row { Text("jetzt", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.weight(1f)); Text("+24 h", fontSize = 9.sp, color = Hz.faint, modifier = Modifier.weight(1f)); Text("+48 h", fontSize = 9.sp, color = Hz.faint) }
 }
 
 @Composable

@@ -25,7 +25,11 @@ data class HourForecast(
 }
 
 /** South foehn index: pressure Lugano minus Zürich (hPa, sea level). */
-data class Foehn(val now: Double, val hours: List<Pair<LocalDateTime, Double>>) {
+data class Foehn(
+    val now: Double, val hours: List<Pair<LocalDateTime, Double>>,
+    /** The last 24 hours of the index, and the gusts at home (km/h) from 24 h ago to 48 h ahead. */
+    val past: List<Pair<LocalDateTime, Double>> = emptyList(), val gusts: List<Pair<LocalDateTime, Double>> = emptyList(),
+) {
     val level get() = level(now)
     val peak get() = hours.maxByOrNull { it.second }
     companion object {
@@ -165,9 +169,9 @@ object WeatherApi {
     /** Pressure difference Lugano − Zürich over the next 48 hours (both at sea level). */
     private fun foehn(): Foehn {
         val url = "https://api.open-meteo.com/v1/forecast".toHttpUrl().newBuilder()
-            .addQueryParameter("latitude", "46.00,47.38").addQueryParameter("longitude", "8.96,8.54")
-            .addQueryParameter("hourly", "pressure_msl").addQueryParameter("current", "pressure_msl")
-            .addQueryParameter("timezone", "Europe/Zurich").addQueryParameter("forecast_days", "3").build()
+            .addQueryParameter("latitude", "46.00,47.38,${Settings.weatherLat}").addQueryParameter("longitude", "8.96,8.54,${Settings.weatherLon}")
+            .addQueryParameter("hourly", "pressure_msl,wind_gusts_10m").addQueryParameter("current", "pressure_msl")
+            .addQueryParameter("timezone", "Europe/Zurich").addQueryParameter("forecast_days", "3").addQueryParameter("past_days", "1").build()
         val arr = Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build()).execute().use { r ->
             if (!r.isSuccessful) throw ApiException("Föhn: HTTP ${r.code}")
             json.parseToJsonElement(r.body.string()).arr() ?: throw ApiException("Föhn: unerwartete Antwort")
@@ -177,14 +181,23 @@ object WeatherApi {
         val times = lu.o("hourly").a("time").orEmpty()
         val pl = lu.o("hourly").a("pressure_msl").orEmpty(); val pz = zh.o("hourly").a("pressure_msl").orEmpty()
         val nowHour = LocalDateTime.now().withMinute(0).withSecond(0).withNano(0)
-        val hours = times.indices.mapNotNull { i ->
+        val from = nowHour.minusHours(24); val to = nowHour.plusHours(48)
+        val all = times.indices.mapNotNull { i ->
             val t = runCatching { LocalDateTime.parse(times[i].toString().trim('"')) }.getOrNull() ?: return@mapNotNull null
-            if (t.isBefore(nowHour)) return@mapNotNull null
             val a = pl.getOrNull(i)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null
             val b = pz.getOrNull(i)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null
             t to (a - b)
-        }.take(48)
-        return Foehn(now, hours)
+        }
+        val hours = all.filter { !it.first.isBefore(nowHour) }.take(48)
+        val past = all.filter { it.first.isBefore(nowHour) && !it.first.isBefore(from) }
+        val home = arr.getOrNull(2)?.obj()?.o("hourly")
+        val ht = home.a("time").orEmpty(); val hg = home.a("wind_gusts_10m").orEmpty()
+        val gusts = ht.indices.mapNotNull { i ->
+            val t = runCatching { LocalDateTime.parse(ht[i].toString().trim('"')) }.getOrNull() ?: return@mapNotNull null
+            if (t.isBefore(from) || t.isAfter(to)) return@mapNotNull null
+            t to (hg.getOrNull(i)?.toString()?.toDoubleOrNull() ?: return@mapNotNull null)
+        }
+        return Foehn(now, hours, past, gusts)
     }
 
     suspend fun search(q: String): List<Place> = withContext(Dispatchers.IO) {
