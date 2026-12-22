@@ -46,6 +46,8 @@ object StatusOverlay {
     @Volatile var occupiesTopRight = false
     /** Height (dp) the bar takes at the top edge, so warning cards go below it. */
     @Volatile var topReserve = 0
+    /** Chips in the band have no frame and no own background: they sit straight on the dark band. */
+    private var inBand = false
         private set
 
     fun start(ctx: Context) {
@@ -80,6 +82,7 @@ object StatusOverlay {
         val own = !Settings.statusBar   // bar off: only the Alertswiss chip
         // 0–3 corners; 4 band along the top edge, 5 band along the bottom edge
         val band = Settings.statusCorner >= 4 && !own
+        inBand = band
         var bandClock: View? = null
         var bandWeather: View? = null
         val items = mutableListOf<View>()
@@ -90,6 +93,7 @@ object StatusOverlay {
             val red = Color.rgb(255, 80, 80)
             items += pill(red) {
                 background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat(); setColor(Color.argb(245, 150, 28, 28)); setStroke(dp(1f), Color.rgb(255, 150, 140)) }
+                if (inBand) setPadding(dp(10f), dp(2f), dp(10f), dp(2f))
                 addView(text("⚠ ALERTSWISS  ", 12f, Color.rgb(255, 215, 210), bold = true))
                 addView(text(civil.title.take(40), 14f, Color.WHITE, bold = true))
             }
@@ -168,17 +172,17 @@ object StatusOverlay {
             val now = java.time.LocalDateTime.now()
             bandClock = LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(text("%02d:%02d".format(now.hour, now.minute), 24f, Color.WHITE, bold = true, heavy = true))
-                addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 14f, Color.rgb(225, 229, 235), bold = true))
+                addView(text("%02d:%02d".format(now.hour, now.minute), 19f, Color.WHITE, bold = true, heavy = true))
+                addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 12f, Color.rgb(225, 229, 235), bold = true))
             }
             sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
             HouseMonitor.state.value.weather?.let { w ->
                 val night = w.sunrise != null && w.sunset != null && (now.isBefore(w.sunrise) || now.isAfter(w.sunset))
                 bandWeather = LinearLayout(app).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(22f))) }, LinearLayout.LayoutParams(dp(22f), dp(22f)))
-                    addView(text(" " + Math.round(w.temp) + "°", 20f, Color.WHITE, bold = true, heavy = true))
-                    addView(text("  " + Settings.weatherName, 13f, Color.rgb(200, 206, 215), bold = true))
+                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(17f))) }, LinearLayout.LayoutParams(dp(17f), dp(17f)))
+                    addView(text(" " + Math.round(w.temp) + "°", 16f, Color.WHITE, bold = true, heavy = true))
+                    addView(text("  " + Settings.weatherName, 12f, Color.rgb(200, 206, 215), bold = true))
                 }
                 sig.append("w${w.sky}${Math.round(w.temp)}$night")
             }
@@ -226,7 +230,7 @@ object StatusOverlay {
             // dark, half transparent band over the whole width; the content sits inside the TV safe area (overscan)
             root.setBackgroundColor(Color.argb(150, 0, 0, 0))
             val shift = dp(listOf(0f, 4f, 8f, 4f, 0f)[drift])
-            root.setPadding(dp(48f) + shift, dp(if (top) 16f else 7f), dp(48f) - shift, dp(if (top) 7f else 16f))
+            root.setPadding(dp(48f) + shift, dp(if (top) 9f else 3f), dp(48f) - shift, dp(if (top) 3f else 9f))
             bandClock?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
             root.addView(LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -261,7 +265,7 @@ object StatusOverlay {
             corner = cn
         } else runCatching { wm.updateViewLayout(root, lp) }
         occupiesTopRight = cn == 0
-        topReserve = if (band && top) 56 else if (cn == 0) 62 else 0
+        topReserve = if (band && top) 42 else if (cn == 0) 62 else 0
     }
 
     private fun remove() {
@@ -273,6 +277,7 @@ object StatusOverlay {
 
     private fun pill(accent: Int?, big: Boolean = false, content: LinearLayout.() -> Unit) = LinearLayout(app).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        if (inBand) { setPadding(dp(4f), 0, dp(4f), 0); content(); return@apply }
         if (big) setPadding(dp(12f), dp(6f), dp(12f), dp(6f)) else setPadding(dp(10f), dp(4f), dp(11f), dp(4f))
         background = GradientDrawable().apply {
             cornerRadius = dp(if (big) 16f else 14f).toFloat(); setColor(Color.argb(250, 44, 50, 60))
