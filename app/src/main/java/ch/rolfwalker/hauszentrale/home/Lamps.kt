@@ -96,6 +96,7 @@ object Lamps {
         if (list.isEmpty()) return@withContext
         val old = _state.value.lamps
         val states = list.map { l -> keepKnown(readState(l), old.firstOrNull { it.did == l.did }) }
+        Log.d("HzLamp", "read " + states.joinToString { "${it.name}=" + if (!it.reachable) "?(${it.error})" else if (it.on) "ein ${it.bright}%" else "aus" })
         _state.value = State(true, states, System.currentTimeMillis())
     }
 
@@ -247,7 +248,12 @@ object Lamps {
 
     private class Session(val stamp: Long, val at: Long, var ip: String)
     private val sessions = mutableMapOf<String, Session>()
-    private var msgId = (System.currentTimeMillis() / 1000 % 10_000).toInt() * 10
+    /**
+     * Request numbers: random, never derived from the clock. miIO devices remember answered numbers and may hand back the
+     * stored answer for a number seen before; a clock-based start repeated itself after app restarts and gave old states.
+     */
+    private val rnd = java.security.SecureRandom()
+    private fun nextId() = 1_000 + rnd.nextInt(899_000_000)
 
     class MiioError(msg: String) : Exception(msg)
 
@@ -282,7 +288,7 @@ object Lamps {
                 se = Session(u32(buf, 12), System.currentTimeMillis(), l.ip)
                 sessions[l.did] = se
             }
-            val id = ++msgId
+            val id = nextId()
             val body = buildJsonObject { put("id", id); put("method", method); put("params", params) }.toString().toByteArray()
             val enc = crypt(Cipher.ENCRYPT_MODE, token, body)
             val stamp = se.stamp + (System.currentTimeMillis() - se.at) / 1000
