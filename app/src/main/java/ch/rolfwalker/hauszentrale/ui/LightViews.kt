@@ -69,14 +69,16 @@ fun LightScreen(tv: Boolean, onBack: () -> Unit) {
         // room inside the scroll area, so the focus ring and zoom of the outer buttons are not clipped
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActionButton("Alle ein", { run { Lamps.all(true); null } }, Modifier.focusRequester(first), primary = true)
-                ActionButton("Alle aus", { run { Lamps.all(false); null } })
+                ActionButton("Alle ein", { run { Lamps.all(true) } }, Modifier.focusRequester(first), primary = true)
+                ActionButton("Alle aus", { run { Lamps.all(false) } })
                 Spacer(Modifier.width(8.dp))
                 msg?.let { Text(it, fontSize = 12.sp, color = Hz.warnText) }
             }
             if (st.lamps.isEmpty()) Text("Noch keine Lampe eingerichtet: Einstellungen → Licht.", fontSize = 13.sp, color = Hz.muted)
             st.lamps.forEach { l -> LampRow(l, tv) { run(it) } }
-            Text("Steuerung direkt im Heimnetz (Xiaomi miIO), ohne Cloud.", fontSize = 10.5.sp, color = Hz.faint)
+            Text("Steuerung direkt im Heimnetz (Xiaomi miIO), ohne Cloud. Jedes Gerät fragt die Lampen selbst ab" +
+                (st.updatedAt.takeIf { it > 0 }?.let { " · Stand " + java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { z -> "%02d:%02d:%02d".format(z.hour, z.minute, z.second) } } ?: "") + ".",
+                fontSize = 10.5.sp, color = Hz.faint)
         }
     }
 }

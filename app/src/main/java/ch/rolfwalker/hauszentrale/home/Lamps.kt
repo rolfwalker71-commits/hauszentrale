@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import android.util.Log
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,7 +81,7 @@ object Lamps {
 
     @Synchronized fun acquireView() { viewUsers++; update(); scope.launch { refresh() } }
     @Synchronized fun releaseView() { viewUsers = (viewUsers - 1).coerceAtLeast(0); update() }
-    @Synchronized fun acquire() { bgUsers++; update() }
+    @Synchronized fun acquire() { bgUsers++; update(); scope.launch { refresh() } }
     @Synchronized fun release() { bgUsers = (bgUsers - 1).coerceAtLeast(0); update() }
 
     @Synchronized private fun update() {
@@ -93,7 +94,8 @@ object Lamps {
     suspend fun refresh() = withContext(Dispatchers.IO) {
         val list = load()
         if (list.isEmpty()) return@withContext
-        val states = list.map { l -> readState(l) }
+        val old = _state.value.lamps
+        val states = list.map { l -> keepKnown(readState(l), old.firstOrNull { it.did == l.did }) }
         _state.value = State(true, states, System.currentTimeMillis())
     }
 
@@ -122,6 +124,11 @@ object Lamps {
             }
         }.getOrElse { base.copy(error = if (it is SocketTimeoutException) "antwortet nicht" else it.message ?: "Fehler") }
     }
+
+    /** A lamp that did not answer keeps its last known values (shown with the error), instead of jumping to «aus». */
+    private fun keepKnown(fresh: LampState, old: LampState?) =
+        if (fresh.reachable || old == null) fresh
+        else fresh.copy(on = old.on, bright = old.bright, ct = old.ct, rgb = old.rgb, colorMode = old.colorMode)
 
     /** Lamps answering get_prop with an error speak the newer MIoT dialect (properties by service and number). */
     private val miot = mutableMapOf<String, Boolean>()
@@ -156,16 +163,32 @@ object Lamps {
         else { if (_state.value.lamps.firstOrNull { it.did == did }?.on != true) call(l, "set_power", params("on", "smooth", 300)); call(l, "set_rgb", params(rgb and 0xFFFFFF, "smooth", 300)) }
     }
 
-    suspend fun all(on: Boolean) { load().forEach { power(it.did, on) } }
+    /** All lamps; returns the errors of those that did not follow (null when all did). */
+    suspend fun all(on: Boolean): String? = load().mapNotNull { power(it.did, on) }.joinToString(" · ").ifBlank { null }
 
     private suspend fun command(did: String, optimistic: (LampState) -> LampState, block: suspend (Lamp) -> Unit): String? = withContext(Dispatchers.IO) {
         val l = lamp(did) ?: return@withContext "Lampe nicht gefunden"
+        val before = _state.value.lamps.firstOrNull { it.did == did }
+        val want = before?.let(optimistic)
         patch(did, optimistic)
-        val err = runCatching { block(l) }.exceptionOrNull()
-        delay(400)
-        val fresh = readState(l)
-        patch(did) { fresh }
-        err?.let { if (it is SocketTimeoutException) "${l.name} antwortet nicht" else it.message ?: "Fehler" }
+        var err = runCatching { block(l) }.exceptionOrNull()
+        // read back what the lamp really does; if it did not follow, send the command once more
+        var fresh = LampState(l.did, l.name, l.model)
+        for (attempt in 0..1) {
+            delay(if (attempt == 0) 400 else 700)
+            fresh = readState(l)
+            if (!fresh.reachable || want == null || fresh.on == want.on) break
+            if (attempt == 0) err = runCatching { block(l) }.exceptionOrNull()
+        }
+        Log.d("HzLamp", "${l.name}: want on=${want?.on} now reachable=${fresh.reachable} on=${fresh.on} err=${err?.message ?: fresh.error}")
+        val shown = keepKnown(fresh, before)
+        patch(did) { shown }
+        when {
+            !fresh.reachable -> "${l.name}: keine Rückmeldung, Zustand unklar"
+            want != null && fresh.on != want.on -> "${l.name} hat nicht reagiert"
+            err != null -> if (err is SocketTimeoutException) "${l.name} antwortet nicht" else err.message ?: "Fehler"
+            else -> null
+        }
     }
 
     private suspend fun setMiot(l: Lamp, piid: Int, value: JsonPrimitive) {
