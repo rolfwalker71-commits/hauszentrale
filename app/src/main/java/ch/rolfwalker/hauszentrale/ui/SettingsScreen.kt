@@ -946,6 +946,7 @@ private fun StatusBarSettings() {
             Toggle("Küchentimer", "Läuft mit, wenn du am Handy einen Timer startest", Settings.statusTimer) { Settings.statusTimer = it; upd() }
             Toggle("Regen-Vorwarnung", "«Regen in 20 Min», wenn es trocken ist und in der nächsten Stunde Regen oder Schnee kommt", Settings.statusRain) { Settings.statusRain = it; upd() }
             Toggle("Abfuhr morgen", "Am Vorabend von 18:00 bis 23:00, zum Beispiel «Morgen Karton»", Settings.statusWaste) { Settings.statusWaste = it; upd() }
+            if (Settings.statusCorner >= 4) Toggle("Mond im Band", "Phase, beleuchteter Anteil und nächster Vollmond, Neumond oder Mondaufgang", Settings.statusMoon) { Settings.statusMoon = it; upd() }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionButton("Lage: " + corners[Settings.statusCorner.coerceIn(0, 5)], { pick = 0 })
                 ActionButton("Helligkeit: " + dims[Settings.statusDim.coerceIn(0, 2)], { pick = 1 })

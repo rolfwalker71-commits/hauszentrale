@@ -85,6 +85,7 @@ object StatusOverlay {
         inBand = band
         var bandClock: View? = null
         var bandWeather: View? = null
+        var bandMoon: View? = null
         val items = mutableListOf<View>()
         val sig = StringBuilder()
 
@@ -187,6 +188,14 @@ object StatusOverlay {
                 sig.append("w${w.sky}${Math.round(w.temp)}$night")
             }
         }
+        if (band && Settings.statusMoon) moonLine()?.let { (m, line) ->
+            bandMoon = LinearLayout(app).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(ImageView(app).apply { setImageBitmap(moonGlyph(m.illum, m.waxing, dp(16f))) }, LinearLayout.LayoutParams(dp(16f), dp(16f)))
+                addView(text("  $line", 12f, Color.rgb(215, 220, 230), bold = true))
+            }
+            sig.append("m$line")
+        }
         if (!band && !own && Settings.statusClock) {
             val now = java.time.LocalDateTime.now()
             val w = HouseMonitor.state.value.weather
@@ -236,6 +245,7 @@ object StatusOverlay {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                 items.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(8f) }) }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12f); marginEnd = dp(12f) })
+            bandMoon?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(18f) }) }
             bandWeather?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
         } else {
             root.background = null; root.setPadding(0, 0, 0, 0)
@@ -244,7 +254,7 @@ object StatusOverlay {
         // dimming softens only the content; the milky background stays, so nothing behind shines through
         val dim = when (Settings.statusDim) { 0 -> 1f; 2 -> 0.78f; else -> 0.9f }
         root.alpha = 1f
-        (items.drop(if (civil != null) 1 else 0) + listOfNotNull(bandClock, bandWeather)).forEach { p -> (p as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).alpha = dim } }
+        (items.drop(if (civil != null) 1 else 0) + listOfNotNull(bandClock, bandMoon, bandWeather)).forEach { p -> (p as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).alpha = dim } }
         val dx = dp(listOf(0f, 3f, 6f, 3f, 0f)[drift]); val dy = dp(listOf(0f, 2f, 4f, 6f, 2f)[drift])
         val lp = WindowManager.LayoutParams(
             if (band) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -274,6 +284,50 @@ object StatusOverlay {
     }
 
     private val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+
+    private var moonKey = ""
+    private var moonCache: Pair<ch.rolfwalker.hauszentrale.home.Moon.Now, String>? = null
+
+    /** Phase and percentage, then the next full/new moon within 3 days, else the moonrise of today (worked out on the box, every 10 minutes). */
+    private fun moonLine(): Pair<ch.rolfwalker.hauszentrale.home.Moon.Now, String>? = runCatching {
+        val now = java.time.Instant.now()
+        val key = (now.epochSecond / 600).toString()
+        if (key == moonKey) return@runCatching moonCache
+        val M = ch.rolfwalker.hauszentrale.home.Moon
+        val lat = Settings.weatherLat; val lon = Settings.weatherLon
+        val m = M.now(now, lat, lon)
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now()
+        val ev = listOf(M.next(now, true), M.next(now, false)).minByOrNull { it.at }!!
+        val evDay = ev.at.atZone(zone).toLocalDate()
+        val days = java.time.temporal.ChronoUnit.DAYS.between(today, evDay)
+        val evName = if (ev.full) (if (ev.superMoon) "Supermond" else "Vollmond") else "Neumond"
+        val extra = when {
+            days == 0L -> "$evName heute " + ev.at.atZone(zone).toLocalTime().let { "%02d:%02d".format(it.hour, it.minute) }
+            days in 1..3 -> "$evName " + (if (days == 1L) "morgen" else DAYS[evDay.dayOfWeek.value - 1])
+            else -> M.riseSet(today, lat, lon).first?.takeIf { it.isAfter(now) && m.alt < 0 }?.atZone(zone)?.toLocalTime()?.let { "Aufgang %02d:%02d".format(it.hour, it.minute) }
+        }
+        val line = listOfNotNull(M.phaseName(m.illum, m.waxing) + " " + Math.round(m.illum * 100) + " %", extra).joinToString(" · ")
+        (m to line).also { moonKey = key; moonCache = it }
+    }.getOrNull()
+
+    /** Small moon: dark disc, lit part with the terminator as a half ellipse (lit on the right while waxing). */
+    private fun moonGlyph(illum: Double, waxing: Boolean, px: Int): android.graphics.Bitmap {
+        val b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        val r = px / 2f - 0.5f; val cx = px / 2f; val cy = px / 2f
+        val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.rgb(70, 76, 88); c.drawCircle(cx, cy, r, p)
+        val disc = android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
+        val half = android.graphics.Path().apply { addArc(disc, if (waxing) -90f else 90f, 180f); close() }
+        val w = (r * kotlin.math.abs(1 - 2 * illum)).toFloat()
+        val ell = android.graphics.Path().apply { addOval(android.graphics.RectF(cx - w, cy - r, cx + w, cy + r), android.graphics.Path.Direction.CW) }
+        val lit = android.graphics.Path(half).apply { op(ell, if (illum < 0.5) android.graphics.Path.Op.DIFFERENCE else android.graphics.Path.Op.UNION) }
+        val clip = android.graphics.Path().apply { addCircle(cx, cy, r, android.graphics.Path.Direction.CW) }
+        lit.op(clip, android.graphics.Path.Op.INTERSECT)
+        p.color = Color.rgb(236, 230, 210); c.drawPath(lit, p)
+        return b
+    }
 
     private fun pill(accent: Int?, big: Boolean = false, content: LinearLayout.() -> Unit) = LinearLayout(app).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL

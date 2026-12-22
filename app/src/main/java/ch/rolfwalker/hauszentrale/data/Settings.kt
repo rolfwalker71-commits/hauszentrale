@@ -96,6 +96,7 @@ object Settings {
         statusRain = p.getBoolean("statusRain", true)
         morningCard = p.getBoolean("morningCard", true)
         weekReport = p.getBoolean("weekReport", true)
+        statusMoon = p.getBoolean("statusMoon", true)
         statusCorner = p.getInt("statusCorner", 1)
         statusDim = p.getInt("statusDim", 1)
         calUrl = p.getString("calUrl", "https://webmail.your-server.de/rpc/")!!
@@ -197,6 +198,8 @@ object Settings {
     var morningCard by prefB("morningCard", true)
     /** Sunday evening: homelab week report as a card over the picture. */
     var weekReport by prefB("weekReport", true)
+    /** Band of the status bar: moon phase, illumination and the next full/new moon or moonrise. */
+    var statusMoon by prefB("statusMoon", true)
     var statusCorner by prefI("statusCorner", 1)
     var statusDim by prefI("statusDim", 1)
     /** Calendars (CalDAV) with the login of address book [calAccount]: shown calendars (hrefs, one per line), the shift plan calendar and its person, shift symbols ("title|symbol|AARRGGBB" per line). */
