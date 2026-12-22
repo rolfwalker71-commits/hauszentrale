@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -143,6 +144,14 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
                 }
                 Spacer(Modifier.width(10.dp))
+                var nightOpen by remember { mutableStateOf(false) }
+                if (goodNightTime(rememberMinute())) {
+                    Focusable({ nightOpen = true }, shape = CircleShape, focusScale = 1.1f) { f ->
+                        Icon(Icons.Outlined.Bedtime, "Gute Nacht", tint = Color(0xFFC9D3F5), modifier = Modifier.background(if (f) Color(0x40FFFFFF) else Color(0x14FFFFFF), CircleShape).padding(6.dp).size(16.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                }
+                if (nightOpen) GoodNightDialog { nightOpen = false }
                 Focusable({ nav(Screen.Settings) }, shape = CircleShape, focusScale = 1.1f) { f ->
                     Icon(Icons.Outlined.Settings, "Einstellungen", tint = Hz.text, modifier = Modifier.background(if (f) Color(0x40FFFFFF) else Color(0x14FFFFFF), CircleShape).padding(6.dp).size(16.dp))
                 }

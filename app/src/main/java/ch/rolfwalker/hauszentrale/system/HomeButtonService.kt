@@ -14,6 +14,9 @@ import ch.rolfwalker.hauszentrale.data.Settings
  * keys only at Back while one of our cards is shown (to close it early).
  */
 class HomeButtonService : AccessibilityService() {
+    override fun onServiceConnected() { super.onServiceConnected(); running = this }
+    override fun onDestroy() { if (running === this) running = null; super.onDestroy() }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
@@ -56,5 +59,10 @@ class HomeButtonService : AccessibilityService() {
 
         /** Set when the user opens the Google home screen on purpose from the settings. */
         @Volatile var googleOnPurpose = false
+
+        @Volatile private var running: HomeButtonService? = null
+
+        /** Puts the box to sleep (as the power key would); false when the service is not switched on. */
+        fun sleep(): Boolean = running?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) ?: false
     }
 }
