@@ -68,6 +68,8 @@ data class Plane(
     val helicopter: Boolean get() = category == "A7"
     val alarm: Boolean get() = emergency != null || squawk == "7500" || squawk == "7600" || squawk == "7700"
     val rare: Boolean get() = type in RARE
+    /** Under 1'500 m above sea level within 10 km (the valley floor is at about 450 m; no airfield near). */
+    val low: Boolean get() = !onGround && (altM ?: 99_999.0) < 1_500 && distKm <= 10 && (speedKmh ?: 0.0) >= 60
     /** Airline flight: an airline is known, or the callsign is an ICAO airline code with a number (SWR38). */
     val commercial: Boolean get() = airlineIcao != null || callsign?.matches(Regex("^[A-Z]{3}[0-9][0-9A-Z]*$")) == true
     /** Shown unless private flights are switched off: airlines, Rega, military, emergencies. */
@@ -79,6 +81,8 @@ data class Plane(
         rega -> "Rega"
         military -> "Militär"
         rare -> "Seltener Typ"
+        helicopter -> "Helikopter"
+        low -> "Tiefflug"
         else -> null
     }
 
