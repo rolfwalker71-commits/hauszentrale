@@ -98,6 +98,13 @@ object WarningOverlay {
         place(ctx, 15_000) { build(ctx, "ABFUHR MORGEN", now, kinds, "Sammelkalender ZAKU · $area", "Alle Termine: Home-Taste → Abfuhr oben", Color.rgb(120, 200, 110), Color.rgb(185, 230, 175), 15_000) }
     }
 
+    /** Homelab week report (Sunday evening): teal card, or orange when something needs a look, 25 seconds. */
+    fun weekReport(ctx: Context, title: String, lines: List<String>, issues: Boolean) {
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val (c, t) = if (issues) Color.rgb(255, 138, 61) to Color.rgb(255, 190, 140) else Color.rgb(90, 200, 200) to Color.rgb(170, 230, 230)
+        place(ctx, 25_000, width = 420) { build(ctx, "WOCHENBERICHT HOMELAB", now, title, lines.take(9).joinToString("\n"), "Verlauf: Home-Taste → Synology / Proxmox", c, t, 25_000) }
+    }
+
     /** Birthday today (or tomorrow): pink card, 15 seconds. */
     fun birthday(ctx: Context, label: String, names: List<String>) {
         if (!Settings.overlay) return

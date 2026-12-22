@@ -119,6 +119,7 @@ object HouseMonitor {
         val alerts = evaluate(next)
         _state.value = next.copy(alerts = alerts)
         runCatching { History.note(next) }
+        if (::app.isInitialized) runCatching { WeekReport.noteAlerts(app, alerts); WeekReport.tick(app, _state.value) }
         announce(alerts)
     }
 
