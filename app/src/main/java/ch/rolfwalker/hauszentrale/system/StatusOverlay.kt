@@ -132,6 +132,21 @@ object StatusOverlay {
             sig.append("t$left")
         }
 
+        // collection of tomorrow, the evening before
+        val hour = java.time.LocalTime.now().hour
+        val pickup = if (!own && Settings.statusWaste && hour in 18..22)
+            ch.rolfwalker.hauszentrale.home.Waste.state.value.firstOrNull { it.date == java.time.LocalDate.now().plusDays(1) } else null
+        if (pickup != null) {
+            items += pill(Color.rgb(120, 200, 110)) {
+                pickup.kinds.take(3).forEach { k ->
+                    addView(View(app).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(k.color.toInt()) } },
+                        LinearLayout.LayoutParams(dp(8f), dp(8f)).apply { marginEnd = dp(3f) })
+                }
+                addView(text(" Morgen " + pickup.kinds.joinToString(", ") { it.name }.take(36), 13f, Color.WHITE, bold = true))
+            }
+            sig.append("k${pickup.date}${pickup.kinds.size}")
+        }
+
         // clock
         // clock: big time, weekday and date below, then the weather at home
         if (!own && Settings.statusClock) {

@@ -92,6 +92,7 @@ object Settings {
         statusHockey = p.getBoolean("statusHockey", true)
         statusWarn = p.getBoolean("statusWarn", true)
         statusTimer = p.getBoolean("statusTimer", true)
+        statusWaste = p.getBoolean("statusWaste", true)
         statusCorner = p.getInt("statusCorner", 1)
         statusDim = p.getInt("statusDim", 1)
         calUrl = p.getString("calUrl", "https://webmail.your-server.de/rpc/")!!
@@ -185,6 +186,8 @@ object Settings {
     var statusHockey by prefB("statusHockey", true)
     var statusWarn by prefB("statusWarn", true)
     var statusTimer by prefB("statusTimer", true)
+    /** Status bar: the collection of tomorrow, the evening before (18:00–23:00). */
+    var statusWaste by prefB("statusWaste", true)
     var statusCorner by prefI("statusCorner", 1)
     var statusDim by prefI("statusDim", 1)
     /** Calendars (CalDAV) with the login of address book [calAccount]: shown calendars (hrefs, one per line), the shift plan calendar and its person, shift symbols ("title|symbol|AARRGGBB" per line). */
