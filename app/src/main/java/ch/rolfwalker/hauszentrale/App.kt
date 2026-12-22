@@ -12,6 +12,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Device.init(this)
+        ch.rolfwalker.hauszentrale.system.MemWatch.start()
         Settings.init(this)
         Secrets.init(this)
         Alerts.init(this)

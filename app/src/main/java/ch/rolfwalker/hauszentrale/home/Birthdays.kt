@@ -67,8 +67,13 @@ object Birthdays {
         }
         val today = LocalDate.now().toString()
         if (forceReload || prefs.getString("day", "") != today || _state.value.updatedAt == 0L) {
-            forceReload = false
-            if (refresh(ctx) == null) prefs.edit().putString("day", today).apply()
+            // a load that brought the app down must not start again with every restart: at most every 2 hours
+            val tried = prefs.getLong("triedAt", 0)
+            if (forceReload || System.currentTimeMillis() - tried > 2 * 3600_000L) {
+                forceReload = false
+                prefs.edit().putLong("triedAt", System.currentTimeMillis()).commit()
+                if (refresh(ctx) == null) prefs.edit().putString("day", today).apply()
+            }
         }
         note(ctx, prefs)
     }
@@ -132,6 +137,16 @@ object Birthdays {
                 return r.request.url.toString() to r.body.string()
             }
         }
+        /** REPORT with vCards: read as a stream, only the lines needed are kept (contact photos can be many MB). */
+        fun cardsOf(url: String, body: String): List<String> {
+            val req = Request.Builder().url(url).header("Authorization", auth).header("Depth", "1")
+                .method("REPORT", body.toRequestBody(xml)).build()
+            client.newCall(req).execute().use { r ->
+                if (r.code == 401) error("Benutzer oder Passwort falsch")
+                if (!r.isSuccessful && r.code != 207) error("Server antwortet ${r.code}")
+                return addressData(r.body.charStream())
+            }
+        }
         // 1. who am I
         val (startUrl, p1) = dav("PROPFIND", start, "0", PROP_PRINCIPAL)
         val principal = tagText(p1, "current-user-principal")?.let { hrefs(it).firstOrNull() }?.let { base.resolve(it).toString() } ?: startUrl
@@ -145,7 +160,7 @@ object Birthdays {
         if (books.isEmpty()) error("Kein Adressbuch gefunden")
         // 4. all cards with their data
         val cards = books.flatMap { book ->
-            runCatching { addressData(dav("REPORT", book, "1", QUERY).second) }.getOrNull()?.takeIf { it.isNotEmpty() }
+            runCatching { cardsOf(book, QUERY) }.getOrNull()?.takeIf { it.isNotEmpty() }
                 ?: run {
                     // servers without addressbook-query: list the cards, then fetch them in groups
                     val (_, list) = dav("PROPFIND", book, "1", PROP_ETAG)
@@ -153,7 +168,7 @@ object Birthdays {
                     val cardHrefs = responses(list).filter { !isBook(it) }.mapNotNull { hrefs(it).firstOrNull() }.filter { abs(it).toHttpUrl().encodedPath != own }
                     cardHrefs.chunked(100).flatMap { chunk ->
                         val body = MULTIGET_HEAD + chunk.joinToString("") { "<d:href>" + it.replace("&", "&amp;").replace("<", "&lt;") + "</d:href>" } + "</c:addressbook-multiget>"
-                        addressData(dav("REPORT", book, "1", body).second)
+                        cardsOf(book, body)
                     }
                 }
         }
@@ -173,8 +188,99 @@ object Birthdays {
     internal fun responses(xml: String) = Regex("<(?:[\\w-]+:)?response\\b[^>]*>(.*?)</(?:[\\w-]+:)?response>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         .findAll(xml).map { it.groupValues[1] }.toList()
 
-    internal fun addressData(xml: String) = Regex("<(?:[\\w-]+:)?address-data\\b[^>]*>(.*?)</(?:[\\w-]+:)?address-data>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-        .findAll(xml).map { val s = it.groupValues[1]; unescape(s.removePrefix("<![CDATA[").removeSuffix("]]>")) }.toList()
+    internal fun addressData(xml: String) = addressData(java.io.StringReader(xml))
+
+    /** Properties of a vCard that are kept; everything else (PHOTO, NOTE, …) is skipped while reading. */
+    private val KEEP = setOf("BEGIN", "END", "VERSION", "FN", "N", "BDAY")
+
+    /**
+     * The vCards inside the `address-data` elements of a multistatus, read character by character from a stream:
+     * entities and CDATA are resolved, and only the lines in [KEEP] are held (no regex over the whole answer, which
+     * ran out of memory on the TV box with contact photos).
+     */
+    internal fun addressData(input: java.io.Reader): List<String> {
+        val r = if (input is java.io.BufferedReader) input else java.io.BufferedReader(input, 16_384)
+        val cards = mutableListOf<String>()
+        val card = StringBuilder()
+        val line = StringBuilder()
+        var inData = false
+        var skip = false          // the current line is not wanted: drop its characters
+        var keptLast = false      // the previous line was kept (for folded continuation lines)
+        fun endLine() {
+            val l = line.toString().trimEnd('\r')
+            line.setLength(0)
+            if (skip) { skip = false; keptLast = false; return }
+            if (l.isEmpty()) return
+            if (l[0] == ' ' || l[0] == '\t') { if (keptLast) card.append(l.substring(1)); return }
+            val key = l.substringBefore(':').substringBefore(';').substringAfterLast('.').uppercase()
+            keptLast = key in KEEP
+            if (keptLast) { if (card.isNotEmpty()) card.append('\n'); card.append(l) }
+        }
+        fun add(c: Char) {
+            if (c == '\n') { endLine(); return }
+            if (skip) return
+            line.append(c)
+            // a long line that is not one of ours (PHOTO): stop keeping it
+            if (line.length == 400 || (line.length > 400 && line.length % 4096 == 0)) {
+                val start = line.trimStart().toString()
+                val folded = line.isNotEmpty() && (line[0] == ' ' || line[0] == '\t')
+                val key = start.substringBefore(':').substringBefore(';').substringAfterLast('.').uppercase()
+                if ((folded && !keptLast) || (!folded && key !in KEEP) || line.length > 16_384) { skip = true; line.setLength(0) }
+            }
+        }
+        fun finishCard() {
+            if (line.isNotEmpty()) endLine()
+            skip = false; keptLast = false
+            if (card.isNotBlank()) cards += card.toString()
+            card.setLength(0)
+        }
+        val tag = StringBuilder()
+        while (true) {
+            val ch = r.read()
+            if (ch < 0) break
+            val c = ch.toChar()
+            when {
+                c == '<' -> {
+                    tag.setLength(0)
+                    // CDATA: raw text up to ]]>
+                    r.mark(16)
+                    val head = CharArray(8); val n = r.read(head)
+                    if (n == 8 && String(head) == "![CDATA[") {
+                        var a = -1; var b = -1
+                        while (true) {
+                            val x = r.read(); if (x < 0) break
+                            if (a == ']'.code && b == ']'.code && x == '>'.code) break
+                            if (a >= 0 && inData) add(a.toChar())
+                            a = b; b = x
+                        }
+                        continue
+                    }
+                    r.reset()
+                    while (true) { val x = r.read(); if (x < 0 || x == '>'.code) break; if (tag.length < 200) tag.append(x.toChar()) }
+                    val t = tag.toString()
+                    val closing = t.startsWith("/")
+                    val local = t.removePrefix("/").substringBefore(' ').substringBefore('/').substringAfter(':')
+                    if (local.equals("address-data", true)) {
+                        if (closing) { if (inData) finishCard(); inData = false }
+                        else if (!t.endsWith("/")) { inData = true; card.setLength(0); line.setLength(0); skip = false; keptLast = false }
+                    }
+                }
+                !inData -> {}
+                c == '&' -> {
+                    val e = StringBuilder()
+                    while (true) { val x = r.read(); if (x < 0 || x == ';'.code || e.length > 10) break; e.append(x.toChar()) }
+                    val v = e.toString()
+                    when {
+                        v == "lt" -> add('<'); v == "gt" -> add('>'); v == "amp" -> add('&'); v == "quot" -> add('"'); v == "apos" -> add('\'')
+                        v.startsWith("#x") || v.startsWith("#X") -> v.substring(2).toIntOrNull(16)?.let { add(it.toChar()) }
+                        v.startsWith("#") -> v.substring(1).toIntOrNull()?.let { add(it.toChar()) }
+                    }
+                }
+                else -> add(c)
+            }
+        }
+        return cards
+    }
 
     private fun unescape(s: String) = s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'")
         .replace("&#13;", "\r").replace("&#xD;", "\r").replace("&#10;", "\n").replace("&amp;", "&")
@@ -241,6 +347,6 @@ object Birthdays {
     private const val PROP_HOME = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><c:addressbook-home-set/></d:prop></d:propfind>"""
     private const val PROP_TYPE = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:displayname/></d:prop></d:propfind>"""
     private const val PROP_ETAG = """<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/><d:resourcetype/></d:prop></d:propfind>"""
-    private const val MULTIGET_HEAD = """<?xml version="1.0" encoding="utf-8"?><c:addressbook-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data/></d:prop>"""
-    private const val QUERY = """<?xml version="1.0" encoding="utf-8"?><c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data/></d:prop></c:addressbook-query>"""
+    private const val MULTIGET_HEAD = """<?xml version="1.0" encoding="utf-8"?><c:addressbook-multiget xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data><c:prop name="VERSION"/><c:prop name="FN"/><c:prop name="N"/><c:prop name="BDAY"/></c:address-data></d:prop>"""
+    private const val QUERY = """<?xml version="1.0" encoding="utf-8"?><c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data><c:prop name="VERSION"/><c:prop name="FN"/><c:prop name="N"/><c:prop name="BDAY"/></c:address-data></d:prop></c:addressbook-query>"""
 }

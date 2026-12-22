@@ -54,4 +54,17 @@ END:VCARD&#13;
         assertTrue(past.next(today).year == 2027)
         assertEquals(LocalDate.of(2027, 2, 28), Birthday("Z", 2, 29, 2000).next(today))
     }
+
+    @Test fun skipsPhotosAndCdata() {
+        val photo = "PHOTO;ENCODING=b;TYPE=JPEG:" + "A".repeat(300_000) + "&#13;\n " + "B".repeat(200_000) + "&#13;\n"
+        val xml = "<d:multistatus xmlns:d=\"DAV:\"><d:response><d:propstat><d:prop><card:address-data>BEGIN:VCARD&#13;\nVERSION:3.0&#13;\n" + photo +
+            "FN:Hans &amp; Heidi&#13;\nBDAY:1970-01-02&#13;\nEND:VCARD&#13;\n</card:address-data></d:prop></d:propstat></d:response>" +
+            "<d:response><d:propstat><d:prop><card:address-data><![CDATA[BEGIN:VCARD\nFN:Lea <Probe>\nBDAY:--0704\nEND:VCARD\n]]></card:address-data></d:prop></d:propstat></d:response></d:multistatus>"
+        val cards = Birthdays.addressData(xml)
+        assertEquals(2, cards.size)
+        assertTrue(cards[0].length < 200)
+        assertEquals("Hans & Heidi", Birthdays.parseVCard(cards[0])!!.name)
+        assertEquals("Lea <Probe>", Birthdays.parseVCard(cards[1])!!.name)
+        assertEquals(7, Birthdays.parseVCard(cards[1])!!.month)
+    }
 }
