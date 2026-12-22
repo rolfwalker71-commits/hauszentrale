@@ -14,6 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.SportsHockey
 import androidx.compose.material.icons.outlined.Train
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -117,5 +118,47 @@ fun TvShoppingCard(st: Poschte.State, focused: Boolean, modifier: Modifier) {
                 Text(st.lists.flatMap { it.items }.take(8).joinToString(", ") { it.name }, fontSize = 11.sp, color = Hz.text.copy(alpha = 0.8f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+
+/** True from 05:00 to 09:00, when the morning card is switched on. */
+fun morningTime(nowMs: Long): Boolean {
+    val h = java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()).hour
+    return Settings.morningCard && h in 5..8
+}
+
+/** «Guten Morgen»: the day at a glance, the most important lines first. */
+@Composable
+fun TvMorningCard(
+    w: ch.rolfwalker.hauszentrale.home.Weather?, agenda: ch.rolfwalker.hauszentrale.home.Agenda.State,
+    bdays: ch.rolfwalker.hauszentrale.home.Birthdays.State, pickups: List<ch.rolfwalker.hauszentrale.home.Pickup>,
+    travel: TravelState, focused: Boolean, modifier: Modifier,
+) {
+    val now = rememberMinute()
+    val today = LocalDate.now()
+    TvCard(focused, modifier) {
+        CardHeader(androidx.compose.material.icons.Icons.Outlined.WbSunny, "Guten Morgen")
+        val lines = buildList<Pair<String, Color>> {
+            w?.let { wx ->
+                val d = wx.days.firstOrNull { it.date == today }
+                val rain = wx.rainSoon()
+                add(("Heute " + (d?.let { "${Math.round(it.min)}° bis ${Math.round(it.max)}°" } ?: "${Math.round(wx.temp)}°") +
+                    (d?.rainChance?.takeIf { it >= 30 }?.let { " · Regen $it %" } ?: "") +
+                    (rain?.let { " · ${if (it.second) "Schnee" else "Regen"} in ${it.first} Min" } ?: "")) to Hz.text)
+            }
+            ch.rolfwalker.hauszentrale.home.Agenda.shiftsOn(today, agenda).firstOrNull()?.let { add("Schicht: ${it.title}" to Hz.accent) }
+            ch.rolfwalker.hauszentrale.home.Agenda.upcoming(0, agenda).filter { it.start.toLocalDate() <= today }.take(2).forEach {
+                add((if (it.allDay) "" else Fmt.time(it.start) + " ") + it.title to Hz.text)
+            }
+            pickups.firstOrNull { it.date == today }?.let { p -> add("Heute Abfuhr: " + p.kinds.joinToString(", ") { it.name } to Color(0xFF8FD07F)) }
+            bdays.list.filter { it.daysUntil(today) == 0 }.take(2).forEach { add("Geburtstag: " + ch.rolfwalker.hauszentrale.home.Birthdays.line(it, today) to Color(0xFFF2A9C9)) }
+            val reach = now + maxOf(Settings.travelMinutes, 10) * 60_000L
+            travel.boards.flatMap { it.departures }.filter { !it.cancelled && it.real >= reach }.minByOrNull { it.real }?.let { d ->
+                add("Nächste: ${d.line} ${d.to} " + countdown(d, now) to Hz.muted)
+            }
+        }
+        if (lines.isEmpty()) Text("Noch nichts geladen …", fontSize = 11.sp, color = Hz.muted)
+        lines.take(4).forEach { (t, c) -> Text(t, fontSize = 11.5.sp, color = c, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }

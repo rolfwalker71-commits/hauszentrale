@@ -236,6 +236,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
     Group("Hintergrund") {
                 Toggle("Berglandschaft", "Echter Horizont von Altdorf mit dem Bristen; Stimmung nach Tageszeit, Wetter und Föhn", Settings.landscape) { Settings.landscape = it }
                 if (Settings.landscape) Toggle("Wetter im Bild", "Schnee, Regen, Wolken, Nebel und Föhnwolken bewegen sich nach dem aktuellen Wetter über die Landschaft", Settings.skyAnim) { Settings.skyAnim = it }
+                Toggle("Morgenkarte", "Von 05:00 bis 09:00 eine Karte «Guten Morgen» auf der Startseite: Wetter, Schicht, Termine, Abfuhr, Geburtstage, nächste Verbindung", Settings.morningCard) { Settings.morningCard = it }
             }
         
             Group("Uhr") {

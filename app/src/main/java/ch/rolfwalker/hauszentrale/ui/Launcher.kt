@@ -202,7 +202,10 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                         }
                     }
                     // content cards, three per row
+                    val pickupsNow by ch.rolfwalker.hauszentrale.home.Waste.state.collectAsStateWithLifecycle()
+                    val minute = rememberMinute()
                     val cards = buildList<@Composable (Modifier) -> Unit> {
+                        if (morningTime(minute)) add { m -> Focusable({ nav(if (agenda.configured) Screen.Agenda else Screen.Weather) }, m) { f -> TvMorningCard(house.weather, agenda, bdays, pickupsNow, travel, f, Modifier.fillMaxSize()) } }
                         if (showTravel) add { m -> Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) } }
                         if (hockey.configured) add { m -> Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) } }
                     }

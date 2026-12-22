@@ -94,6 +94,7 @@ object Settings {
         statusTimer = p.getBoolean("statusTimer", true)
         statusWaste = p.getBoolean("statusWaste", true)
         statusRain = p.getBoolean("statusRain", true)
+        morningCard = p.getBoolean("morningCard", true)
         statusCorner = p.getInt("statusCorner", 1)
         statusDim = p.getInt("statusDim", 1)
         calUrl = p.getString("calUrl", "https://webmail.your-server.de/rpc/")!!
@@ -191,6 +192,8 @@ object Settings {
     var statusWaste by prefB("statusWaste", true)
     /** Status bar: «Regen in 20 Min» when rain comes within the hour. */
     var statusRain by prefB("statusRain", true)
+    /** TV start page: «Guten Morgen» card from 05:00 to 09:00 (weather, shift, appointments, collection, birthdays, next connection). */
+    var morningCard by prefB("morningCard", true)
     var statusCorner by prefI("statusCorner", 1)
     var statusDim by prefI("statusDim", 1)
     /** Calendars (CalDAV) with the login of address book [calAccount]: shown calendars (hrefs, one per line), the shift plan calendar and its person, shift symbols ("title|symbol|AARRGGBB" per line). */
