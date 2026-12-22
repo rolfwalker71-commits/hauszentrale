@@ -77,6 +77,7 @@ fun LightScreen(tv: Boolean, onBack: () -> Unit) {
             if (st.lamps.isEmpty()) Text("Noch keine Lampe eingerichtet: Einstellungen → Licht.", fontSize = 13.sp, color = Hz.muted)
             st.lamps.forEach { l -> LampRow(l, tv) { run(it) } }
             Text("Steuerung direkt im Heimnetz (Xiaomi miIO), ohne Cloud. Jedes Gerät fragt die Lampen selbst ab" +
+                (if (st.reading && System.currentTimeMillis() - st.updatedAt > 15_000) " · wird gelesen …" else "") +
                 (st.updatedAt.takeIf { it > 0 }?.let { " · Stand " + java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { z -> "%02d:%02d:%02d".format(z.hour, z.minute, z.second) } } ?: "") + ".",
                 fontSize = 10.5.sp, color = Hz.faint)
         }

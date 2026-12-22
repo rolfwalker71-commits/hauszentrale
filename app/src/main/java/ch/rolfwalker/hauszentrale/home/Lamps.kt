@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import android.util.Log
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,13 +45,15 @@ object Lamps {
         val reachable: Boolean = false, val on: Boolean = false, val bright: Int = 0,
         val ct: Int = 0, val rgb: Int = 0, val colorMode: Int = 0, val error: String? = null,
     )
-    data class State(val configured: Boolean = false, val lamps: List<LampState> = emptyList(), val updatedAt: Long = 0)
+    data class State(val configured: Boolean = false, val lamps: List<LampState> = emptyList(), val updatedAt: Long = 0, val reading: Boolean = false)
 
     private val _state = MutableStateFlow(State(configured = load().isNotEmpty(), lamps = load().map { LampState(it.did, it.name, it.model) }))
     val state = _state.asStateFlow()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val io = Mutex()
+    /** One request at a time per lamp; different lamps are asked at the same time. */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private val reading = java.util.concurrent.atomic.AtomicBoolean(false)
     private var viewUsers = 0
     private var bgUsers = 0
     private var job: Job? = null
@@ -94,10 +97,21 @@ object Lamps {
     suspend fun refresh() = withContext(Dispatchers.IO) {
         val list = load()
         if (list.isEmpty()) return@withContext
-        val old = _state.value.lamps
-        val states = list.map { l -> keepKnown(readState(l), old.firstOrNull { it.did == l.did }) }
-        Log.d("HzLamp", "read " + states.joinToString { "${it.name}=" + if (!it.reachable) "?(${it.error})" else if (it.on) "ein ${it.bright}%" else "aus" })
-        _state.value = State(true, states, System.currentTimeMillis())
+        // a read already running brings the news; do not queue another one behind it
+        if (!reading.compareAndSet(false, true)) return@withContext
+        try {
+            _state.value = _state.value.copy(reading = true)
+            val t0 = System.currentTimeMillis()
+            val old = _state.value.lamps
+            val states = kotlinx.coroutines.coroutineScope {
+                list.map { l -> async { keepKnown(readState(l), old.firstOrNull { it.did == l.did }) } }.map { it.await() }
+            }
+            Log.d("HzLamp", "read ${System.currentTimeMillis() - t0} ms: " + states.joinToString { "${it.name}=" + if (!it.reachable) "?(${it.error})" else if (it.on) "ein ${it.bright}%" else "aus" })
+            _state.value = State(true, states, System.currentTimeMillis())
+        } finally {
+            reading.set(false)
+            if (_state.value.reading) _state.value = _state.value.copy(reading = false)
+        }
     }
 
     private suspend fun readState(l: Lamp): LampState {
@@ -132,7 +146,7 @@ object Lamps {
         else fresh.copy(on = old.on, bright = old.bright, ct = old.ct, rgb = old.rgb, colorMode = old.colorMode)
 
     /** Lamps answering get_prop with an error speak the newer MIoT dialect (properties by service and number). */
-    private val miot = mutableMapOf<String, Boolean>()
+    private val miot = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     // ---------- commands ----------
 
@@ -247,7 +261,7 @@ object Lamps {
     private val HELLO = ByteArray(32) { if (it < 4) byteArrayOf(0x21, 0x31, 0x00, 0x20)[it] else 0xFF.toByte() }
 
     private class Session(val stamp: Long, val at: Long, var ip: String)
-    private val sessions = mutableMapOf<String, Session>()
+    private val sessions = java.util.concurrent.ConcurrentHashMap<String, Session>()
     /**
      * Request numbers: random, never derived from the clock. miIO devices remember answered numbers and may hand back the
      * stored answer for a number seen before; a clock-based start repeated itself after app restarts and gave old states.
@@ -257,7 +271,7 @@ object Lamps {
 
     class MiioError(msg: String) : Exception(msg)
 
-    private suspend fun call(l: Lamp, method: String, params: JsonArray, timeout: Int = 1_500): kotlinx.serialization.json.JsonElement? = io.withLock {
+    private suspend fun call(l: Lamp, method: String, params: JsonArray, timeout: Int = 1_500): kotlinx.serialization.json.JsonElement? = locks.getOrPut(l.did) { Mutex() }.withLock {
         withContext(Dispatchers.IO) {
             var lastErr: Exception? = null
             repeat(2) { attempt ->
