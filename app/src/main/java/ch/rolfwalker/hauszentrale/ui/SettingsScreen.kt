@@ -932,7 +932,7 @@ private fun BirthdaySettings(tv: Boolean) {
 
 @Composable
 private fun StatusBarSettings() {
-    val corners = listOf("oben rechts", "oben links", "unten rechts", "unten links")
+    val corners = listOf("oben rechts", "oben links", "unten rechts", "unten links", "Band oben", "Band unten")
     val dims = listOf("hell", "mittel", "dezent")
     var pick by remember { mutableStateOf<Int?>(null) }
     fun upd() = ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh()
@@ -947,12 +947,12 @@ private fun StatusBarSettings() {
             Toggle("Regen-Vorwarnung", "«Regen in 20 Min», wenn es trocken ist und in der nächsten Stunde Regen oder Schnee kommt", Settings.statusRain) { Settings.statusRain = it; upd() }
             Toggle("Abfuhr morgen", "Am Vorabend von 18:00 bis 23:00, zum Beispiel «Morgen Karton»", Settings.statusWaste) { Settings.statusWaste = it; upd() }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActionButton("Ecke: " + corners[Settings.statusCorner.coerceIn(0, 3)], { pick = 0 })
+                ActionButton("Lage: " + corners[Settings.statusCorner.coerceIn(0, 5)], { pick = 0 })
                 ActionButton("Helligkeit: " + dims[Settings.statusDim.coerceIn(0, 2)], { pick = 1 })
             }
         }
         when (pick) {
-            0 -> Choice("Ecke", corners, onPick = { Settings.statusCorner = it; pick = null; upd() }, onDismiss = { pick = null })
+            0 -> Choice("Lage", corners, onPick = { Settings.statusCorner = it; pick = null; upd() }, onDismiss = { pick = null })
             1 -> Choice("Helligkeit", dims, onPick = { Settings.statusDim = it; pick = null; upd() }, onDismiss = { pick = null })
         }
     }

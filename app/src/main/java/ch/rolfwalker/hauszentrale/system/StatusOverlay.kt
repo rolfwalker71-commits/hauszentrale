@@ -44,6 +44,8 @@ object StatusOverlay {
 
     /** True while the bar sits at the top right, so the cards move a little lower. */
     @Volatile var occupiesTopRight = false
+    /** Height (dp) the bar takes at the top edge, so warning cards go below it. */
+    @Volatile var topReserve = 0
         private set
 
     fun start(ctx: Context) {
@@ -76,6 +78,10 @@ object StatusOverlay {
         // only over other apps (Zattoo, YouTube …): the start page and the screensaver show all of it themselves
         if (Alerts.launcherVisible || Alerts.screensaverVisible) { remove(); return }
         val own = !Settings.statusBar   // bar off: only the Alertswiss chip
+        // 0–3 corners; 4 band along the top edge, 5 band along the bottom edge
+        val band = Settings.statusCorner >= 4 && !own
+        var bandClock: View? = null
+        var bandWeather: View? = null
         val items = mutableListOf<View>()
         val sig = StringBuilder()
 
@@ -158,7 +164,26 @@ object StatusOverlay {
 
         // clock
         // clock: big time, weekday and date below, then the weather at home
-        if (!own && Settings.statusClock) {
+        if (band && Settings.statusClock) {
+            val now = java.time.LocalDateTime.now()
+            bandClock = LinearLayout(app).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(text("%02d:%02d".format(now.hour, now.minute), 24f, Color.WHITE, bold = true, heavy = true))
+                addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 14f, Color.rgb(225, 229, 235), bold = true))
+            }
+            sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
+            HouseMonitor.state.value.weather?.let { w ->
+                val night = w.sunrise != null && w.sunset != null && (now.isBefore(w.sunrise) || now.isAfter(w.sunset))
+                bandWeather = LinearLayout(app).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(22f))) }, LinearLayout.LayoutParams(dp(22f), dp(22f)))
+                    addView(text(" " + Math.round(w.temp) + "°", 20f, Color.WHITE, bold = true, heavy = true))
+                    addView(text("  " + Settings.weatherName, 13f, Color.rgb(200, 206, 215), bold = true))
+                }
+                sig.append("w${w.sky}${Math.round(w.temp)}$night")
+            }
+        }
+        if (!band && !own && Settings.statusClock) {
             val now = java.time.LocalDateTime.now()
             val w = HouseMonitor.state.value.weather
             items += pill(null, big = true) {
@@ -186,7 +211,7 @@ object StatusOverlay {
             sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
         }
 
-        if (items.isEmpty()) { remove(); return }
+        if (items.isEmpty() && bandClock == null && bandWeather == null) { remove(); return }
         val drift = ((System.currentTimeMillis() / 120_000) % 5).toInt()
         val signature = sig.toString() + "|" + Settings.statusCorner + Settings.statusDim + drift
         if (signature == lastSignature && view != null) return
@@ -195,22 +220,40 @@ object StatusOverlay {
         val wm = app.getSystemService(WindowManager::class.java)
         val root = view ?: LinearLayout(app).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         root.removeAllViews()
-        items.forEachIndexed { i, v -> root.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(6f) }) }
+        val cn = Settings.statusCorner
+        val top = cn == 4
+        if (band) {
+            // dark, half transparent band over the whole width; the content sits inside the TV safe area (overscan)
+            root.setBackgroundColor(Color.argb(150, 0, 0, 0))
+            val shift = dp(listOf(0f, 4f, 8f, 4f, 0f)[drift])
+            root.setPadding(dp(48f) + shift, dp(if (top) 16f else 7f), dp(48f) - shift, dp(if (top) 7f else 16f))
+            bandClock?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
+            root.addView(LinearLayout(app).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                items.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(8f) }) }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12f); marginEnd = dp(12f) })
+            bandWeather?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
+        } else {
+            root.background = null; root.setPadding(0, 0, 0, 0)
+            items.forEachIndexed { i, v -> root.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(6f) }) }
+        }
         // dimming softens only the content; the milky background stays, so nothing behind shines through
         val dim = when (Settings.statusDim) { 0 -> 1f; 2 -> 0.78f; else -> 0.9f }
         root.alpha = 1f
-        items.drop(if (civil != null) 1 else 0).forEach { p -> (p as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).alpha = dim } }
-        val cn = Settings.statusCorner
+        (items.drop(if (civil != null) 1 else 0) + listOfNotNull(bandClock, bandWeather)).forEach { p -> (p as? android.view.ViewGroup)?.let { g -> for (i in 0 until g.childCount) g.getChildAt(i).alpha = dim } }
         val dx = dp(listOf(0f, 3f, 6f, 3f, 0f)[drift]); val dy = dp(listOf(0f, 2f, 4f, 6f, 2f)[drift])
         val lp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (band) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             // no FLAG_NOT_TOUCHABLE: Android caps pass-through overlays at 80 % opacity (the clock looked see-through), and a TV has no touches
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = (if (cn >= 2) Gravity.BOTTOM else Gravity.TOP) or (if (cn % 2 == 0) Gravity.END else Gravity.START)
-            x = dp(28f) + dx; y = dp(14f) + dy
+            if (band) { gravity = (if (top) Gravity.TOP else Gravity.BOTTOM) or Gravity.START; x = 0; y = 0 }
+            else {
+                gravity = (if (cn >= 2) Gravity.BOTTOM else Gravity.TOP) or (if (cn % 2 == 0) Gravity.END else Gravity.START)
+                x = dp(28f) + dx; y = dp(14f) + dy
+            }
         }
         if (view == null || corner != cn) {
             view?.let { runCatching { wm.removeView(it) } }
@@ -218,11 +261,12 @@ object StatusOverlay {
             corner = cn
         } else runCatching { wm.updateViewLayout(root, lp) }
         occupiesTopRight = cn == 0
+        topReserve = if (band && top) 56 else if (cn == 0) 62 else 0
     }
 
     private fun remove() {
         view?.let { v -> runCatching { app.getSystemService(WindowManager::class.java).removeView(v) } }
-        view = null; lastSignature = ""; occupiesTopRight = false
+        view = null; lastSignature = ""; occupiesTopRight = false; topReserve = 0
     }
 
     private val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")

@@ -189,7 +189,7 @@ object WarningOverlay {
         ).apply {
             // announcements at the top centre, everything else at the top right
             if (top) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(ctx, 40) }
-            else { gravity = Gravity.TOP or Gravity.END; x = dp(ctx, 48); y = dp(ctx, if (StatusOverlay.occupiesTopRight) 62 else 36) }
+            else { gravity = Gravity.TOP or Gravity.END; x = dp(ctx, 48); y = dp(ctx, maxOf(36, StatusOverlay.topReserve)) }
         }
         runCatching { wm.addView(view, lp); current = view }
         main.postDelayed({ if (current === view) { runCatching { wm.removeView(view) }; current = null; next() } }, ms)
