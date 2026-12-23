@@ -728,13 +728,22 @@ private fun NotifyTvSettings() {
     Group("Benachrichtigungen vom Handy") {
         Toggle("Anzeigen", "Mitteilungen gekoppelter Handys erscheinen oben rechts, auch über Filmen", Settings.notifyShow) { Settings.notifyShow = it }
         if (devices.isEmpty()) Text("Noch kein Handy gekoppelt. Auf dem Handy: Einstellungen → «An Fernseher senden», hier «Übernehmen». Danach auf dem Handy die Apps wählen.", fontSize = 10.5.sp, color = Hz.muted)
+        var off by remember { mutableStateOf(Settings.notifyOff) }
         devices.forEach { d ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(d.name, fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f))
+                Text(d.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.weight(1f))
                 ActionButton("Entkoppeln", { ch.rolfwalker.hauszentrale.sync.Notify.unpair(d.id); devices = ch.rolfwalker.hauszentrale.sync.Notify.devices() })
             }
+            ch.rolfwalker.hauszentrale.sync.PhoneInfo.KINDS.forEach { (kind, label) ->
+                val key = "${d.id}:$kind"
+                Toggle(label, "auf dieser Box von «${d.name}»", key !in off) { on ->
+                    off = if (on) off - key else off + key; Settings.notifyOff = off
+                    ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh()
+                }
+            }
         }
-        if (devices.size > 1) Text("Jedes Handy erscheint mit seinem Namen unten auf der Meldung.", fontSize = 10.5.sp, color = Hz.muted)
+        if (devices.isNotEmpty()) Toggle("Bei Anruf pausieren", "Läuft etwas, hält diese Box es an, sobald ein Handy klingelt", Settings.callPause) { Settings.callPause = it }
+        if (devices.size > 1) Text("Jedes Handy erscheint mit seinem Namen unten auf der Meldung. Was ein Handy überhaupt schickt, stellst du auf dem Handy ein.", fontSize = 10.5.sp, color = Hz.muted)
         Text("Diese Box heisst «${ch.rolfwalker.hauszentrale.system.Device.name()}». Bei mehreren Boxen lohnt sich ein eigener Name (Google-TV-Einstellungen → System → Info → Gerätename), so siehst du auf dem Handy, welche Box gekoppelt ist.", fontSize = 10.5.sp, color = Hz.muted)
     }
 }
@@ -767,7 +776,18 @@ private fun NotifyPhoneSettings() {
             Text("Dafür braucht die App den Zugriff auf Benachrichtigungen. Sie liest nur die Apps, die du unten wählst.", fontSize = 10.5.sp, color = Hz.muted)
             ActionButton("Zugriff erlauben", { runCatching { ctx.startActivity(Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } }, primary = true)
         }
-        Toggle("Weiterleiten", null, Settings.forwardEnabled) { Settings.forwardEnabled = it }
+        var calls by remember { mutableStateOf(Settings.forwardCalls) }
+        var batt by remember { mutableStateOf(Settings.forwardBattery) }
+        var battAt by remember { mutableStateOf(Settings.forwardBatteryAt) }
+        var alarm by remember { mutableStateOf(Settings.forwardAlarm) }
+        Text("Was dieses Handy schickt. Auf jeder Box lässt sich zusätzlich wählen, was sie von welchem Handy zeigt.", fontSize = 10.5.sp, color = Hz.muted)
+        Toggle("Anrufe", "Name des Anrufers auf dem Fernseher, auch WhatsApp und andere Anruf-Apps", calls) { calls = it; Settings.forwardCalls = it }
+        Toggle("Akku-Warnung", "Unter $battAt %, solange das Handy nicht lädt", batt) { batt = it; Settings.forwardBattery = it }
+        if (batt) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(10, 15, 20, 30).forEach { v -> ActionButton("$v %", { battAt = v; Settings.forwardBatteryAt = v }, primary = v == battAt) }
+        }
+        Toggle("Wecker", "Der nächste Wecker erscheint auf der Box in «Gute Nacht»", alarm) { alarm = it; Settings.forwardAlarm = it }
+        Toggle("Nachrichten", "Mitteilungen der gewählten Apps", Settings.forwardEnabled) { Settings.forwardEnabled = it }
         Toggle("Ohne Nachrichtentext", "Der Fernseher zeigt nur App und Absender, nicht den Inhalt", Settings.forwardPrivate) { Settings.forwardPrivate = it }
         val n = Settings.forwardApps.size
         ActionButton(if (pick) "Liste schliessen" else "Apps wählen ($n gewählt)", { pick = !pick })
@@ -957,6 +977,7 @@ private fun StatusBarSettings() {
             Toggle("Warnungspunkt", "Roter Punkt mit Anzahl, wenn Proxmox, Synology, Netz oder Roboter eine Warnung haben", Settings.statusWarn) { Settings.statusWarn = it; upd() }
             Toggle("Küchentimer", "Läuft mit, wenn du am Handy einen Timer startest", Settings.statusTimer) { Settings.statusTimer = it; upd() }
             Toggle("Regen-Vorwarnung", "«Regen in 20 Min», wenn es trocken ist und in der nächsten Stunde Regen oder Schnee kommt", Settings.statusRain) { Settings.statusRain = it; upd() }
+            Toggle("Föhn-Vorwarnung", "«Föhn ab 14:00 · Böen bis 75 km/h», wenn in den nächsten 12 Stunden Föhn erwartet wird", Settings.statusFoehn) { Settings.statusFoehn = it; upd() }
             Toggle("Abfuhr morgen", "Am Vorabend von 18:00 bis 23:00, zum Beispiel «Morgen Karton»", Settings.statusWaste) { Settings.statusWaste = it; upd() }
             if (Settings.statusCorner >= 4) Toggle("Mond im Band", "Phase, beleuchteter Anteil und nächster Vollmond, Neumond oder Mondaufgang", Settings.statusMoon) { Settings.statusMoon = it; upd() }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

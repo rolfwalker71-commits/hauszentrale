@@ -45,6 +45,21 @@ object WarningOverlay {
         place(ctx, 9_000) { build(ctx, app.uppercase(), now, title.ifBlank { app }, text, "vom $from", Color.rgb(90, 160, 255), Color.rgb(160, 200, 255), 9_000) }
     }
 
+    /** A paired phone rings: green card with the caller, 20 seconds. */
+    fun call(ctx: Context, caller: String, app: String, from: String) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        val via = app.takeIf { it.isNotBlank() && !it.contains("Telefon", true) && !it.contains("Phone", true) }?.let { " über $it" }.orEmpty()
+        place(ctx, 20_000, top = true) { build(ctx, "ANRUF", now, caller.ifBlank { "Unbekannt" }, "", "auf $from$via", Color.rgb(74, 210, 140), Color.rgb(160, 235, 195), 20_000) }
+    }
+
+    /** A paired phone runs low: one card, then the chip in the status bar. */
+    fun battery(ctx: Context, from: String, pct: Int) {
+        if (!Settings.overlay) return
+        val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
+        place(ctx, 9_000) { build(ctx, "AKKU", now, "$from: noch $pct %", "Ans Ladegerät", "", Color.rgb(242, 165, 65), Color.rgb(255, 205, 140), 9_000) }
+    }
+
     /** A MeteoSwiss warning: colour by level (yellow 2, orange 3, red 4–5), 15 seconds. */
     fun weather(ctx: Context, w: ch.rolfwalker.hauszentrale.home.WeatherWarning, plz: String) {
         if (!Settings.overlay) return

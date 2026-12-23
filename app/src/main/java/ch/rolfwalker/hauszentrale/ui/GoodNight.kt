@@ -52,6 +52,10 @@ fun tomorrowLines(): List<String> {
     Agenda.shiftsOn(tomorrow, ag).firstOrNull()?.let { out += "Schicht: ${it.title}" }
     Agenda.upcoming(2, ag).filter { it.start.toLocalDate() == tomorrow }.take(3).forEach { out += (if (it.allDay) "" else Fmt.time(it.start) + " ") + it.title }
     Waste.state.value.firstOrNull { it.date == tomorrow }?.let { p -> out += "Abfuhr: " + p.kinds.joinToString(", ") { it.name } }
+    ch.rolfwalker.hauszentrale.sync.PhoneInfo.nextAlarms().forEach { a ->
+        val t = java.time.Instant.ofEpochMilli(a.ms).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+        out += "Wecker: ${Fmt.time(t)}" + (if (t.toLocalDate() != tomorrow && t.toLocalDate() != LocalDate.now()) " (${Fmt.dayShort(t.toLocalDate())})" else "") + " · ${a.name}"
+    }
     Birthdays.state.value.list.filter { it.daysUntil(tomorrow) == 0 }.forEach { out += "Geburtstag: " + Birthdays.line(it, tomorrow) }
     return out
 }

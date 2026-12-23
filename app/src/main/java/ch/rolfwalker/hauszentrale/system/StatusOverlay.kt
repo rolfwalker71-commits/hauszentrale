@@ -152,6 +152,27 @@ object StatusOverlay {
             sig.append("r${rain.first}${rain.second}")
         }
 
+        // föhn now or within 12 hours
+        val foehn = if (!own && Settings.statusFoehn) HouseMonitor.state.value.weather?.foehn?.soon() else null
+        if (foehn != null) {
+            val (start, lvl, gust) = foehn
+            items += pill(if (lvl >= 3) Color.rgb(255, 120, 90) else Color.rgb(242, 165, 65)) {
+                val what = if (lvl >= 3) "Starker Föhn" else "Föhn"
+                addView(text("≋ " + what + (start?.let { " ab " + (if (it.toLocalDate() != java.time.LocalDate.now()) "morgen " else "") + "%02d:%02d".format(it.hour, it.minute) } ?: ""), 13f, Color.WHITE, bold = true))
+                gust?.takeIf { it >= 40 }?.let { addView(text("  Böen bis ${Math.round(it)} km/h", 12f, Color.rgb(255, 215, 170), bold = true)) }
+            }
+            sig.append("f${start}${lvl}${gust?.let { Math.round(it) }}")
+        }
+
+        // paired phones running low
+        val low = if (!own) ch.rolfwalker.hauszentrale.sync.PhoneInfo.lowBatteries() else emptyList()
+        low.take(2).forEach { b ->
+            items += pill(Color.rgb(242, 165, 65)) {
+                addView(text("▮ ${b.name.take(18)} ${b.pct} %", 13f, Color.WHITE, bold = true))
+            }
+            sig.append("b${b.name}${b.pct}")
+        }
+
         // collection of tomorrow, the evening before
         val hour = java.time.LocalTime.now().hour
         val pickup = if (!own && Settings.statusWaste && hour in 18..22)

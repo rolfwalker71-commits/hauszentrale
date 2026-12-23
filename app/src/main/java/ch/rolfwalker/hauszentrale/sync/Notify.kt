@@ -186,7 +186,33 @@ object Notify {
         if (s("kind") == "timer") { s("text").toIntOrNull()?.let { ch.rolfwalker.hauszentrale.home.KitchenTimer.start(ctx, it, s("title")) }; return }
         if (s("kind") == "timer-stop") { ch.rolfwalker.hauszentrale.home.KitchenTimer.stop(ctx); return }
         if (s("kind") == "announce") { WarningOverlay.announce(ctx, s("text").ifBlank { s("title") }, dev.name); return }
-        if (!Settings.notifyShow) return
+        when (s("kind")) {
+            "battery" -> {
+                val pct = s("text").toIntOrNull() ?: return
+                val fresh = PhoneInfo.setBattery(dev.id, dev.name, pct, s("title") == "low")
+                ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh()
+                if (fresh && Settings.notifyShow && PhoneInfo.shows(dev.id, "battery")) WarningOverlay.battery(ctx, dev.name, pct)
+                return
+            }
+            "alarm" -> { PhoneInfo.setAlarm(dev.id, dev.name, s("text").toLongOrNull() ?: 0L); return }
+            "call" -> {
+                if (!Settings.notifyShow || !PhoneInfo.shows(dev.id, "call")) return
+                WarningOverlay.call(ctx, s("title"), s("app"), dev.name)
+                if (Settings.callPause) pauseMedia(ctx)
+                return
+            }
+        }
+        if (!Settings.notifyShow || !PhoneInfo.shows(dev.id, "msg")) return
         WarningOverlay.message(ctx, s("app").ifBlank { dev.name }, s("title"), s("text"), dev.name)
+    }
+
+    /** TV: pauses what plays (Zattoo, YouTube …) while the TV is on. */
+    private fun pauseMedia(ctx: Context) {
+        val am = ctx.getSystemService(android.media.AudioManager::class.java) ?: return
+        val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+        if (!am.isMusicActive || pm?.isInteractive == false) return
+        val k = android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, k))
+        am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, k))
     }
 }

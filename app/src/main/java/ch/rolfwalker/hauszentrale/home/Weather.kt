@@ -32,6 +32,22 @@ data class Foehn(
 ) {
     val level get() = level(now)
     val peak get() = hours.maxByOrNull { it.second }
+
+    /**
+     * For the status bar: föhn (level 2 or more) now or within 12 hours. Start (null: blowing now), strongest
+     * level and the highest gust at home in that window (null if unknown).
+     */
+    fun soon(now: LocalDateTime = LocalDateTime.now()): Triple<LocalDateTime?, Int, Double?>? {
+        val end = now.plusHours(12)
+        val ahead = hours.filter { it.first.isAfter(now.minusHours(1)) && !it.first.isAfter(end) }
+        val strong = ahead.filter { level(it.second) >= 2 }
+        val blowing = level >= 2
+        if (!blowing && strong.isEmpty()) return null
+        val start = if (blowing) null else strong.first().first.takeIf { it.isAfter(now) }
+        val top = maxOf(if (blowing) level else 0, strong.maxOfOrNull { level(it.second) } ?: 0)
+        val gust = gusts.filter { !it.first.isBefore(now.minusHours(1)) && !it.first.isAfter(end) }.maxOfOrNull { it.second }
+        return Triple(start, top, gust)
+    }
     companion object {
         fun level(d: Double) = when {
             d >= 10 -> 3

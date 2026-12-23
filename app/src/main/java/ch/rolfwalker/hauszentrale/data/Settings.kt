@@ -49,6 +49,13 @@ object Settings {
         forwardEnabled = p.getBoolean("forwardEnabled", false)
         forwardPrivate = p.getBoolean("forwardPrivate", false)
         forwardApps = p.getStringSet("forwardApps", emptySet())!!.toSet()
+        forwardCalls = p.getBoolean("forwardCalls", true)
+        forwardBattery = p.getBoolean("forwardBattery", true)
+        forwardBatteryAt = p.getInt("forwardBatteryAt", 15)
+        forwardAlarm = p.getBoolean("forwardAlarm", true)
+        notifyOff = p.getStringSet("notifyOff", emptySet())!!.toSet()
+        callPause = p.getBoolean("callPause", true)
+        statusFoehn = p.getBoolean("statusFoehn", true)
         flightServer = p.getString("flightServer", "")!!
         flightSpecial = p.getBoolean("flightSpecial", true)
         flightPhotos = p.getBoolean("flightPhotos", true)
@@ -155,6 +162,17 @@ object Settings {
     var forwardEnabled by prefB("forwardEnabled", false)
     var forwardPrivate by prefB("forwardPrivate", false)
     var forwardApps by prefSet("forwardApps")
+    /** Phone: incoming calls (name of the caller), low battery below [forwardBatteryAt] %, next alarm. */
+    var forwardCalls by prefB("forwardCalls", true)
+    var forwardBattery by prefB("forwardBattery", true)
+    var forwardBatteryAt by prefI("forwardBatteryAt", 15)
+    var forwardAlarm by prefB("forwardAlarm", true)
+    /** TV: what this box does not show, per phone, as "deviceId:kind" (kinds in sync/PhoneInfo). */
+    var notifyOff by prefSet("notifyOff")
+    /** TV: pause what plays while a paired phone rings. */
+    var callPause by prefB("callPause", true)
+    /** TV: föhn expected within 12 hours as a chip in the status bar. */
+    var statusFoehn by prefB("statusFoehn", true)
 
     /** Überflug server (Docker) for the aircraft around the house; its access key is in [Secrets]. */
     var flightServer by pref("flightServer", "")
