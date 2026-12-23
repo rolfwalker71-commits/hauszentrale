@@ -41,6 +41,16 @@ object HomeAssistant {
         /** SSID, or null when not on Wi-Fi. */
         val wifi: String?,
         val updated: Instant?,
+        /** Extra sensors, each null when the phone does not report it. */
+        val chargerType: String? = null,
+        val temperature: Double? = null,
+        val health: String? = null,
+        val cycles: Int? = null,
+        val power: Double? = null,
+        /** Minutes until full while charging. */
+        val chargeMinutes: Int? = null,
+        /** Screen on, from binary_sensor.<id>_interactive. */
+        val screenOn: Boolean? = null,
     ) {
         val charging get() = batteryState == "charging" || batteryState == "full"
     }
@@ -150,10 +160,49 @@ object HomeAssistant {
                 batteryState = st(byId[stateKey])?.lowercase(),
                 nextAlarm = alarm,
                 wifi = wifi,
+                chargerType = st(byId["sensor.${id}_charger_type"])?.lowercase()?.takeIf { it != "none" },
+                temperature = st(byId["sensor.${id}_battery_temperature"])?.toDoubleOrNull(),
+                health = st(byId["sensor.${id}_battery_health"])?.lowercase(),
+                cycles = st(byId["sensor.${id}_battery_cycles"])?.toDoubleOrNull()?.toInt(),
+                power = st(byId["sensor.${id}_battery_power"])?.toDoubleOrNull(),
+                chargeMinutes = st(byId["sensor.${id}_remaining_charge_time"])?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 },
+                screenOn = st(byId["binary_sensor.${id}_interactive"])?.let { it == "on" },
                 updated = (lvl?.get("last_updated") as? JsonPrimitive)?.contentOrNull?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() },
             )
         }.sortedBy { it.name.lowercase() }
     }
+
+    /** One sensor over time: (time, value as text). */
+    data class Series(val points: List<Pair<Instant, String>>)
+
+    /**
+     * History of a phone's battery sensors over the last [hours] (Home Assistant keeps 10 days by default):
+     * level, state (charging), charger type, temperature and screen on, whichever exist. Keyed by entity id.
+     */
+    suspend fun history(phoneId: String, hours: Int): Map<String, Series> = withContext(Dispatchers.IO) {
+        val ids = listOf("sensor.${phoneId}_battery_level", "sensor.${phoneId}_battery_state", "sensor.${phoneId}_charger_type",
+            "sensor.${phoneId}_battery_temperature", "binary_sensor.${phoneId}_interactive")
+        val start = Instant.now().minusSeconds(hours * 3600L)
+        val url = "${base()}/api/history/period/$start?filter_entity_id=${ids.joinToString(",")}&minimal_response&no_attributes&significant_changes_only=0"
+        val req = Request.Builder().url(url).header("Authorization", "Bearer ${Secrets.get(Secrets.HA_TOKEN).orEmpty()}").header("User-Agent", Http.USER_AGENT).build()
+        val body = Http.lan(null, timeoutSeconds = 20).first.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) error("Verlauf: Home Assistant meldet ${r.code}")
+            r.body?.string().orEmpty()
+        }
+        parseHistory(body)
+    }
+
+    internal fun parseHistory(body: String): Map<String, Series> =
+        json.parseToJsonElement(body).jsonArray.mapNotNull { arr ->
+            val items = (arr as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject } ?: return@mapNotNull null
+            val id = (items.firstOrNull()?.get("entity_id") as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            val pts = items.mapNotNull { o ->
+                val s = (o["state"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+                val t = ((o["last_changed"] ?: o["last_updated"]) as? JsonPrimitive)?.contentOrNull?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } ?: return@mapNotNull null
+                t to s
+            }
+            id to Series(pts)
+        }.toMap()
 
     /** "Rolfs Pixel Akkustand" → "Rolfs Pixel"; without a friendly name the entity prefix, readable. */
     private fun deviceName(friendly: String?, id: String): String {

@@ -28,4 +28,11 @@ class HomeAssistantParseTest {
         val g = l.first { it.id == "galaxy" }
         assertEquals(true, g.charging); assertNull(g.wifi); assertNull(g.nextAlarm)
     }
+
+    @Test fun history() {
+        val h = HomeAssistant.parseHistory("""[[{"entity_id":"sensor.p_battery_level","state":"90","last_changed":"2026-12-23T10:00:00+00:00"},{"state":"85","last_changed":"2026-12-23T11:00:00+00:00"}],[{"entity_id":"sensor.p_battery_state","state":"charging","last_changed":"2026-12-23T10:00:00+00:00"}]]""")
+        assertEquals(listOf("90", "85"), h["sensor.p_battery_level"]!!.points.map { it.second })
+        assertEquals(java.time.Instant.parse("2026-12-23T11:00:00Z"), h["sensor.p_battery_level"]!!.points[1].first)
+        assertEquals(1, h["sensor.p_battery_state"]!!.points.size)
+    }
 }
