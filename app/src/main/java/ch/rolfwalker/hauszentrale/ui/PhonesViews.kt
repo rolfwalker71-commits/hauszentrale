@@ -1,6 +1,10 @@
 package ch.rolfwalker.hauszentrale.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -73,39 +77,73 @@ fun PhonesScreen(tv: Boolean, onBack: () -> Unit) {
     if (sel != null) { PhoneDetail(sel, tv) { open = null }; return }
     androidx.activity.compose.BackHandler(onBack = onBack)
     val first = remember { FocusRequester() }
+    var hours by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(24) }
+    val list = st.shown
+    // histories of all shown phones, again every 5 minutes
+    var hist by remember { androidx.compose.runtime.mutableStateOf<Map<String, Map<String, HomeAssistant.Series>>>(emptyMap()) }
+    var histErr by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val ids = list.map { it.id }
+    LaunchedEffect(ids, hours) {
+        while (true) {
+            val got = ids.associateWith { id -> runCatching { HomeAssistant.history(id, hours) }.onFailure { histErr = it.message }.getOrNull() }
+            hist = got.filterValues { it != null }.mapValues { it.value!! }
+            if (got.values.all { it != null }) histErr = null
+            kotlinx.coroutines.delay(300_000)
+        }
+    }
     Page("Handys", onBack, tv) {
         if (!st.configured) { Text("Noch nicht eingerichtet: Einstellungen → Home Assistant", fontSize = 13.sp, color = Hz.muted); return@Page }
         st.error?.let { Text(it, fontSize = 12.sp, color = Hz.warnText, modifier = Modifier.padding(bottom = 6.dp)) }
         if (st.updatedAt == 0L) { if (st.error == null) Text("Lade …", fontSize = 13.sp, color = Hz.muted); return@Page }
-        val list = st.shown
         if (list.isEmpty()) { Text("Kein Handy mit der Home-Assistant-App gefunden.", fontSize = 13.sp, color = Hz.muted); return@Page }
-        LazyVerticalGrid(
-            GridCells.Fixed(if (tv) 3 else 1),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
+            ActionButton("24 Stunden", { hours = 24 }, Modifier.focusRequester(first), primary = hours == 24)
+            ActionButton("7 Tage", { hours = 168 }, primary = hours == 168)
+            histErr?.let { Text(it, fontSize = 11.sp, color = Hz.warnText) }
+        }
+        Spacer(Modifier.height(6.dp))
+        val many = list.size > 3 || !tv
+        Column(
+            Modifier.fillMaxWidth().weight(1f).then(if (many) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier).padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            itemsIndexed(list, key = { _, p -> p.id }) { i, p ->
-                Focusable({ open = p.id }, if (i == 0) Modifier.focusRequester(first) else Modifier, shape = RoundedCornerShape(14.dp), focusScale = 1.02f) {
-                    PhoneCard(p)
+            list.forEach { p ->
+                Focusable({ open = p.id }, if (many) Modifier.fillMaxWidth().height(if (tv) 150.dp else 300.dp) else Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(14.dp), focusScale = 1.01f) {
+                    PhoneRow(p, hist[p.id], hours, tv)
                 }
             }
         }
-        Text("OK auf einem Handy: Akkukurve. Daten: Home-Assistant-App auf den Handys, alle 30 Sekunden abgefragt, solange diese Seite offen ist.", fontSize = 10.sp, color = Hz.faint)
+        Text("Grün hinterlegt: am Laden" + (if (hist.values.any { m -> m.keys.any { it.endsWith("_interactive") } }) " · blauer Streifen: Bildschirm an" else "") + " · OK auf einem Handy: Einzelheiten und Temperatur", fontSize = 10.sp, color = Hz.faint)
     }
     LaunchedEffect(st.updatedAt > 0) { runCatching { first.requestFocus() } }
 }
 
+/** One phone as a row: the facts on the left, its battery curve on the right (on phones: one above the other). */
 @Composable
-private fun PhoneCard(p: HomeAssistant.Phone) {
+private fun PhoneRow(p: HomeAssistant.Phone, h: Map<String, HomeAssistant.Series>?, hours: Int, tv: Boolean) {
+    val info: @Composable (Modifier) -> Unit = { m -> PhoneCard(p, m) }
+    val chart: @Composable (Modifier) -> Unit = { m ->
+        if (h == null) Box(m.background(Color(0x0FFFFFFF), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { Text("Lade Verlauf …", fontSize = 12.sp, color = Hz.muted) }
+        else BatteryChart(h, p.id, hours, m)
+    }
+    if (tv) Row(Modifier.fillMaxSize().background(Hz.glass, RoundedCornerShape(14.dp)).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        info(Modifier.width(250.dp).fillMaxHeight()); chart(Modifier.weight(1f).fillMaxHeight())
+    } else Column(Modifier.fillMaxSize().background(Hz.glass, RoundedCornerShape(14.dp)).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        info(Modifier.fillMaxWidth()); chart(Modifier.fillMaxWidth().weight(1f))
+    }
+}
+
+@Composable
+private fun PhoneCard(p: HomeAssistant.Phone, modifier: Modifier = Modifier) {
     val low = p.battery != null && !p.charging && p.battery <= Settings.haBatteryAt
     val color = when { p.charging -> Hz.ok; low -> Hz.warn; else -> Hz.accent }
     Column(
-        Modifier.fillMaxWidth().background(Hz.glass, RoundedCornerShape(14.dp)).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(p.name, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Ring((p.battery ?: 0).toDouble(), color, p.battery?.let { "$it %" } ?: "–", size = 64.dp, stroke = 6.dp, labelSize = 14)
+            Ring((p.battery ?: 0).toDouble(), color, p.battery?.let { "$it %" } ?: "–", size = 54.dp, stroke = 5.dp, labelSize = 13)
             Spacer(Modifier.width(14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(when (p.batteryState) {
