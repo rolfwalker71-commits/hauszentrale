@@ -135,9 +135,9 @@ object Fritz {
      */
     suspend fun accessPoints(): Map<String, String> {
         if (!configured || !hasLogin) return emptyMap()
-        if (System.currentTimeMillis() - apCacheAt < 30 * 60_000L && apCache.isNotEmpty()) return apCache
+        if (System.currentTimeMillis() - apCacheAt < (if (apCache.isEmpty()) 6 * 3_600_000L else 30 * 60_000L)) return apCache
         val path = runCatching { soap("/upnp/control/hosts", HOSTS, "X_AVM-DE_GetMeshListPath", auth = true)["NewX_AVM-DE_MeshListPath"] }
-            .onFailure { android.util.Log.w("HzFritz", "Mesh-Liste: ${it.message}, nehme die WLAN-Funkzellen der Fritzbox") }.getOrNull()
+            .onFailure { android.util.Log.w("HzFritz", "Mesh-Liste: ${it.message}, nehme die WLAN-Funkzellen der Fritzbox"); apCacheAt = System.currentTimeMillis() }.getOrNull()
         if (path == null) {
             // fallback: the Fritzbox's own radios (WLANConfiguration 1..4, 3/4 = guest) by their BSSID; repeaters stay unnamed
             val out = mutableMapOf<String, String>()
