@@ -87,8 +87,9 @@ object HomeAssistant {
     suspend fun refresh() {
         if (!configured()) { _state.value = State(); return }
         runCatching { load(base(), Secrets.get(Secrets.HA_TOKEN).orEmpty()) }.fold(
-            { _state.value = State(true, it, null, System.currentTimeMillis()); afterLoad() },
-            { _state.value = _state.value.copy(configured = true, error = it.message ?: "Nicht erreichbar") },
+            { _state.value = State(true, it, null, System.currentTimeMillis()); afterLoad()
+              android.util.Log.i("HzHA", "${it.size} Handys: " + it.joinToString(", ") { p -> "${p.name} ${p.battery ?: "–"} %" + (if (p.charging) " lädt" else "") }) },
+            { _state.value = _state.value.copy(configured = true, error = it.message ?: "Nicht erreichbar"); android.util.Log.w("HzHA", "Fehler: ${it.message}") },
         )
     }
 
@@ -107,7 +108,26 @@ object HomeAssistant {
             if (!r.isSuccessful) error("Home Assistant meldet ${r.code}")
             r.body?.string().orEmpty()
         }
+        if (!inventoryDone) { inventoryDone = true; runCatching { inventory(body) } }
         parse(body)
+    }
+
+    @Volatile private var inventoryDone = false
+
+    /**
+     * Once per start: what Home Assistant knows, as log lines (tag HzHAInv): per entity its domain, device class,
+     * unit, name and current state. Only in the box's own log, for suggesting what the box could show.
+     */
+    private fun inventory(body: String) {
+        val all = json.parseToJsonElement(body).jsonArray.mapNotNull { it as? JsonObject }
+        android.util.Log.i("HzHAInv", "${all.size} Einträge")
+        all.forEach { o ->
+            val id = (o["entity_id"] as? JsonPrimitive)?.contentOrNull ?: return@forEach
+            val a = o["attributes"] as? JsonObject
+            fun at(k: String) = (a?.get(k) as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val state = (o["state"] as? JsonPrimitive)?.contentOrNull.orEmpty().take(40)
+            android.util.Log.i("HzHAInv", "$id | ${at("device_class")} | ${at("unit_of_measurement")} | ${at("friendly_name")} | $state")
+        }
     }
 
     internal fun parse(body: String): List<Phone> {
