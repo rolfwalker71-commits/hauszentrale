@@ -293,7 +293,12 @@ object HomeAssistant {
                 place = place,
                 extras = extras,
                 missing = missing,
-                updated = (lvl?.get("last_updated") as? JsonPrimitive)?.contentOrNull?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() },
+                // last contact: newest "last_reported" (HA 2024.3+, also set when a value is sent unchanged) or
+                // "last_updated" over all sensors of this phone, not just the battery level (which only changes per percent)
+                updated = (real.filterKeys { it.substringAfter('.').startsWith("${id}_") }.values +
+                    alias.filterKeys { it.substringAfter('.').startsWith("${id}_") }.values.mapNotNull { real[it] })
+                    .mapNotNull { o -> ((o["last_reported"] ?: o["last_updated"]) as? JsonPrimitive)?.contentOrNull?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() } }
+                    .maxOrNull(),
             )
         }.sortedBy { it.name.lowercase() }
     }
