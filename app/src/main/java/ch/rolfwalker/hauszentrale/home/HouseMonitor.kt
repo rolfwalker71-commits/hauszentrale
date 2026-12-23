@@ -314,8 +314,11 @@ object HouseMonitor {
         else -> s
     }
 
+    /** Warnings for the summaries (chip at the top, status bar, screensaver, cards): Synology only if wanted. */
+    fun shown(alerts: List<Alert>) = alerts.filter { Settings.statusSynology || it.source != Source.SYNOLOGY }
+
     private fun announce(alerts: List<Alert>) {
-        val fresh = alerts.filter { it.key !in announced }
+        val fresh = shown(alerts).filter { it.key !in announced }
         if (fresh.isEmpty()) return
         announced += fresh.map { it.key }
         Alerts.show(app, fresh)

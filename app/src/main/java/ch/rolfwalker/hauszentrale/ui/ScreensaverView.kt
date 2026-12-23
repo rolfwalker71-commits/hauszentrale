@@ -161,8 +161,9 @@ fun ScreensaverContent() {
             add(Note(Icons.Outlined.Cake, "Geburtstage", null,
                 l.take(2).joinToString(", ") { it.name + " " + birthdayWhen(it, bToday) } + if (l.size > 2) " +${l.size - 2}" else "", Color(0xFFFAB9D2)))
         }
-        house.alerts.firstOrNull()?.let { a ->
-            add(Note(Icons.Outlined.Dns, if (house.alerts.size == 1) "1 Hauswarnung" else "${house.alerts.size} Hauswarnungen", null, a.title, Hz.warn))
+        val shownAlerts = ch.rolfwalker.hauszentrale.home.HouseMonitor.shown(house.alerts)
+        shownAlerts.firstOrNull()?.let { a ->
+            add(Note(Icons.Outlined.Dns, if (shownAlerts.size == 1) "1 Hauswarnung" else "${shownAlerts.size} Hauswarnungen", null, a.title, Hz.warn))
         }
         house.robot.data?.let { r ->
             if (r.state !in setOf(RobotState.CHARGING, RobotState.DOCKED, RobotState.STANDBY, RobotState.SLEEP, RobotState.UNKNOWN))

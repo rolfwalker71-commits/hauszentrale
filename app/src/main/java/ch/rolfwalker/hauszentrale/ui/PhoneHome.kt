@@ -70,7 +70,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                     Icon(Icons.Outlined.Settings, "Einstellungen", tint = Hz.text, modifier = Modifier.padding(10.dp).size(22.dp))
                 }
             }
-            val n = house.alerts.size
+            val n = ch.rolfwalker.hauszentrale.home.HouseMonitor.shown(house.alerts).size
             if (house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
                 Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
             }

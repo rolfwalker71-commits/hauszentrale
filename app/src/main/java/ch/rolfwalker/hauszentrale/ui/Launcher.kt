@@ -143,7 +143,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Flights) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { FlightPill(flights) }
                     Spacer(Modifier.width(10.dp))
                 }
-                val n = house.alerts.size
+                val n = ch.rolfwalker.hauszentrale.home.HouseMonitor.shown(house.alerts).size
                 val anyConfigured = house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured
                 if (anyConfigured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50), focusScale = 1.06f) {
                     Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
