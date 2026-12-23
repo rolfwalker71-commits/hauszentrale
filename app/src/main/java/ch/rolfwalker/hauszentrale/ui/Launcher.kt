@@ -178,8 +178,8 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 // sidebar
                 Column(
                     Modifier.width(246.dp).fillMaxHeight().background(Color(0x8C121720), RoundedCornerShape(18.dp))
-                        .border(1.dp, Hz.glassBorder, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .border(1.dp, Hz.glassBorder, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     // the weather card below already shows the date
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -399,33 +399,29 @@ private fun SidebarShift(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onCli
     }
 }
 
-/** The next two appointments of the chosen calendars, under the shift card. */
+/** The next appointment of the chosen calendars, under the shift card: title on up to two lines. */
 @Composable
 private fun SidebarAppointments(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onClick: () -> Unit) {
     val A = ch.rolfwalker.hauszentrale.home.Agenda
     val today = java.time.LocalDate.now()
-    val next = remember(st, today) { A.upcoming(30, st).take(2) }
-    if (next.isEmpty()) return
+    val e = remember(st, today) { A.upcoming(30, st).firstOrNull() } ?: return
+    val d = e.start.toLocalDate().let { if (e.allDay && it.isBefore(today)) today else it }
+    val day = when (d) {
+        today -> "Heute"; today.plusDays(1) -> "Morgen"
+        else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, dd.MM.", java.util.Locale("de", "CH")))
+    }
+    val time = if (e.allDay) "" else " · " + e.start.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
     Focusable(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.03f) { f ->
         Column(
-            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            next.forEach { e ->
-                val d = e.start.toLocalDate().let { if (e.allDay && it.isBefore(today)) today else it }
-                val day = when (d) {
-                    today -> "heute"; today.plusDays(1) -> "morgen"
-                    else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EE dd.MM.", java.util.Locale("de", "CH"))).replace(".,", ".")
-                }
-                val time = if (e.allDay) "" else " " + e.start.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Dot(e.color?.let { Color(it) } ?: Hz.blue, 7.dp)
-                    Spacer(Modifier.width(7.dp))
-                    Text(e.title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(6.dp))
-                    Text(day + time, fontSize = 11.sp, color = Hz.muted, maxLines = 1, softWrap = false)
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Dot(e.color?.let { Color(it) } ?: Hz.blue, 8.dp)
+                Spacer(Modifier.width(7.dp))
+                Text(day + time, fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Text(e.title, fontSize = 14.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

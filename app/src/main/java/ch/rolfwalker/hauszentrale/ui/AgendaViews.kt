@@ -156,7 +156,7 @@ fun AgendaScreen(tv: Boolean, onBack: () -> Unit) {
                     val inWeek = (0L..6L).mapNotNull { Agenda.shiftsOn(mo.plusDays(it), st).firstOrNull() }
                     val hours = inWeek.filter { !it.allDay }.sumOf { java.time.Duration.between(it.start, it.end).toMinutes() } / 60.0
                     header("KW $kw · ${mo.format(DateTimeFormatter.ofPattern("dd.MM."))} – ${su.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}" +
-                        (if (w == 0L) " · " + Agenda.shiftName() else "") + (if (hours > 0) " · ${Math.round(hours)} h" else ""))
+                        (if (w == 0L) " · " + Agenda.shiftName().substringBefore(" [").trim() else "") + (if (hours > 0) " · ${Math.round(hours)} h" else ""))
                     wide("w$w") { ShiftWeek(st, mo, today, tv) }
                 }
             }
