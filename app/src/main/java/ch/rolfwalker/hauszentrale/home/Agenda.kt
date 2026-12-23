@@ -50,7 +50,9 @@ object Agenda {
         val configured: Boolean = false, val calendars: List<CalInfo> = emptyList(), val events: List<CalEvent> = emptyList(),
         val error: String? = null, val updatedAt: Long = 0,
     ) {
-        val shifts get() = shiftCal().let { c -> events.filter { it.cal == c } }
+        /** Shifts from Schichtklar when the server has any, else from the chosen calendar. */
+        val shifts get() = events.filter { it.cal == SK }.ifEmpty { shiftCal().let { c -> if (c.isBlank()) emptyList() else events.filter { it.cal == c } } }
+        val fromServer get() = events.any { it.cal == SK }
         val appointments get() = shiftCal().let { c -> events.filter { it.cal != c && it.cal != SK && it.cal in Settings.calShow } }
     }
     private val _state = MutableStateFlow(State())
@@ -60,8 +62,9 @@ object Agenda {
 
     fun account() = Settings.calAccount.coerceIn(0, Birthdays.ACCOUNTS - 1)
     fun loginReady() = Settings.calUrl.startsWith("https://") && Birthdays.user(account()).isNotBlank() && Secrets.has(Birthdays.secretId(account()))
-    fun configured() = demoOn || loginReady() && (Settings.calShow.isNotEmpty() || Settings.calShift.isNotBlank())
-    fun hasShifts() = Settings.calShift.isNotBlank()
+    fun configured() = demoOn || skLinked() || loginReady() && (Settings.calShow.isNotEmpty() || Settings.calShift.isNotBlank())
+    fun hasShifts() = Settings.calShift.isNotBlank() || _state.value.fromServer
+    fun skLinked() = Secrets.get(Secrets.SCHICHTKLAR)?.isNotBlank() == true
 
     /** Shifts straight from Schichtklar (widget link with token): pictures, codes and colours of the shift types. */
     const val SK = "schichtklar"
@@ -110,6 +113,15 @@ object Agenda {
             runCatching { events(href, from, to, cals.firstOrNull { it.href == href }?.color) }
                 .onSuccess { all += it; ok = true }
                 .onFailure { errors += (cals.firstOrNull { c -> c.href == href }?.name ?: "Kalender") + ": " + (it.message ?: "Fehler") }
+        }
+        if (skLinked()) {
+            runCatching { schichtklar(ctx) }
+                .onSuccess { all += it; ok = true }
+                .onFailure { e ->
+                    all += _state.value.events.filter { it.cal == SK }  // keep the last plan
+                    errors += "Schichtklar: " + (e.message ?: "Fehler")
+                    android.util.Log.w("Schichtklar", "Abgleich fehlgeschlagen: ${e.message}")
+                }
         }
         val err = errors.joinToString(" · ").ifBlank { null }
         if (ok) {
@@ -313,6 +325,54 @@ object Agenda {
     }
 
     // --- Schichtklar ---
+
+    private val DMY = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+
+    /** Where the shifts come from, for the settings. */
+    fun shiftSource(ctx: Context, st: State = _state.value): String {
+        val p = ctx.getSharedPreferences("agenda", Context.MODE_PRIVATE)
+        val at = p.getLong("skAt", 0)
+        return when {
+            st.fromServer -> "Schichten aus Schichtklar: ${p.getInt("skCount", 0)} Tage mit Schicht" + (if (at > 0) " · Stand ${java.time.Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))}" else "")
+            skLinked() && at > 0 && Settings.calShift.isNotBlank() -> "Schichten aus dem Kalender (Schichtklar ist noch leer)"
+            skLinked() && at > 0 -> "Schichtklar ist noch leer"
+            Settings.calShift.isNotBlank() -> "Schichten aus dem Kalender"
+            else -> "Noch keine Schichten"
+        }
+    }
+
+    /** The plan straight from Schichtklar (/api/widget/data, read only): one shift per day with code, colour, times and picture. */
+    private fun schichtklar(ctx: Context): List<CalEvent> {
+        val link = Secrets.get(Secrets.SCHICHTKLAR)?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val origin = Regex("^https://[^/]+").find(link)?.value ?: error("Link ungültig")
+        val body = ch.rolfwalker.hauszentrale.net.Http.client.newCall(Request.Builder().url(link).header("User-Agent", ch.rolfwalker.hauszentrale.net.Http.USER_AGENT).build()).execute().use { r ->
+            if (r.code == 401) error("Link ungültig, in Schichtklar unter Widgets neu kopieren")
+            if (!r.isSuccessful) error("HTTP ${r.code}")
+            r.body.string()
+        }
+        val days = (kotlinx.serialization.json.Json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)?.get("days") as? kotlinx.serialization.json.JsonArray ?: error("Unerwartete Antwort")
+        fun kotlinx.serialization.json.JsonObject.s(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+        fun kotlinx.serialization.json.JsonObject.b(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+        val list = days.mapNotNull { d ->
+            val o = d as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val date = runCatching { LocalDate.parse(o.s("date")) }.getOrNull() ?: return@mapNotNull null
+            val sh = o["shift"] as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+            val start = sh.s("start")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+            val endT = sh.s("end")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+            val allDay = sh.b("allDay") || start == null || endT == null
+            val from = if (allDay) date.atStartOfDay() else date.atTime(start)
+            val to = if (allDay) date.plusDays(1).atStartOfDay() else date.atTime(endT).let { if (!it.isAfter(from)) it.plusDays(1) else it }
+            val pic = (sh.s("image") ?: sh.s("thumb"))?.let { if (it.startsWith("http")) it else origin + it }
+            val code = sh.s("code")?.trim()?.ifBlank { null }
+            CalEvent(SK, sh.s("name")?.trim()?.ifBlank { null } ?: code ?: "Schicht", from, to, allDay, null, sh.s("color")?.let(::parseColor), pic, code)
+        }
+        ctx.getSharedPreferences("agenda", Context.MODE_PRIVATE).edit().putLong("skAt", System.currentTimeMillis()).putInt("skCount", list.size).apply()
+        val first = days.firstOrNull()?.let { (it as? kotlinx.serialization.json.JsonObject)?.s("date") }; val last = days.lastOrNull()?.let { (it as? kotlinx.serialization.json.JsonObject)?.s("date") }
+        fun dmy(s: String?) = s?.let { runCatching { LocalDate.parse(it).format(DMY) }.getOrNull() } ?: "?"
+        android.util.Log.i("Schichtklar", "Abgleich: ${list.size} Tage mit Schicht von ${days.size} Tagen (${dmy(first)}–${dmy(last)})")
+        list.forEach { e -> android.util.Log.i("Schichtklar", "${e.start.toLocalDate().format(DMY)} ${e.code ?: "-"} ${e.title} ${timeText(e)}" + (if (e.image != null) " mit Bild" else "")) }
+        return list
+    }
 
     /** The data link from what was pasted: the link itself, the Scriptable widget script (BASE and TOKEN) or the token alone. */
     fun schichtklarLink(input: String): String? {

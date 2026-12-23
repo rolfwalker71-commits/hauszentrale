@@ -1020,9 +1020,9 @@ private fun AgendaSettings(tv: Boolean) {
         var artMsg by remember { mutableStateOf<Test?>(null) }
         var skLinked by remember { mutableStateOf(ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR)) }
         var skInput by remember { mutableStateOf("") }
-        if (shift.isNotBlank()) {
-            Text("Schichtbilder aus Schichtklar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
-            Text(if (!skLinked) "Einmal einrichten: in Schichtklar unter Widgets «Skript kopieren» drücken und hier einfügen. Danach holt die Hauszentrale die Vorlagen-Bilder selbst (alle 6 Stunden) und ordnet sie den Terminen über den Code zu (F2 · Frühdienst → F2). Geht mit «Übertragen» an die Boxen."
+        run {
+            Text("Schichtplan aus Schichtklar", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+            Text(if (!skLinked) "Einmal einrichten: in Schichtklar unter Widgets «Skript kopieren» drücken und hier einfügen. Danach liest die Hauszentrale den Plan mit Bildern direkt vom Server (nur lesen). Solange dort keine Schichten stehen, gilt der Schichtplan-Kalender. Geht mit «Übertragen» an die Boxen."
                 else "Verbunden. ${arts.size} Vorlagen, ${arts.count { it.file != null }} mit Bild" + (arts.takeIf { it.isNotEmpty() }?.let { ": " + it.joinToString(", ") { a -> a.code.ifBlank { a.name } } } ?: "") +
                     (ch.rolfwalker.hauszentrale.home.ShiftArt.syncedAt().takeIf { it > 0 }?.let { " · Stand ${Fmt.ago(it)}" } ?: ""),
                 fontSize = 10.5.sp, color = Hz.muted)
@@ -1034,18 +1034,19 @@ private fun AgendaSettings(tv: Boolean) {
                     else scope.launch {
                         artMsg = Test.Running
                         artMsg = runCatching { ch.rolfwalker.hauszentrale.home.ShiftArt.sync(link) }.fold({ (n, p) ->
-                            ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, link); skLinked = true; skInput = ""
+                            ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, link); skLinked = true; skInput = ""; save()
                             Test.Ok("$n Vorlagen geladen, $p mit Bild.")
                         }, { Test.Fail(it.message ?: "Fehler") })
                     }
                 }, primary = true)
             } else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionButton("Jetzt neu laden", { scope.launch { artMsg = Test.Running; artMsg = runCatching { ch.rolfwalker.hauszentrale.home.ShiftArt.sync() }.fold({ (n, p) -> Test.Ok("$n Vorlagen, $p mit Bild.") }, { Test.Fail(it.message ?: "Fehler") }) } })
-                ActionButton("Trennen", { ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, ""); ch.rolfwalker.hauszentrale.home.ShiftArt.clear(); skLinked = false; artMsg = null })
+                ActionButton("Trennen", { ch.rolfwalker.hauszentrale.data.Secrets.set(ch.rolfwalker.hauszentrale.data.Secrets.SCHICHTKLAR, ""); ch.rolfwalker.hauszentrale.home.ShiftArt.clear(); skLinked = false; artMsg = null; save() })
             }
             TestResult(artMsg) {}
+            Text(A.shiftSource(ctx, st), fontSize = 10.5.sp, color = if (st.fromServer) Hz.text else Hz.muted)
         }
-        if (shift.isNotBlank()) {
+        if (shift.isNotBlank() || st.fromServer) {
             Field("Name beim Schichtplan", shiftName, { shiftName = it.take(30) }, placeholder = "Valentyna")
             ActionButton("Name speichern", { save() })
             val titles = st.shifts.map { it.title.trim() }.distinct().sorted()
