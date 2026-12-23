@@ -158,7 +158,7 @@ object WarningOverlay {
     fun hockey(ctx: Context, label: String, title: String, detail: String, good: Boolean, teams: List<ch.rolfwalker.hauszentrale.home.HTeam>, ms: Long) {
         if (!Settings.overlay) return
         val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        val logos = teams.mapNotNull { t -> runCatching { ch.rolfwalker.hauszentrale.net.Logos.get(t.logo)?.asAndroidBitmap() }.getOrNull() }
+        val logos = teams.mapNotNull { t -> ch.rolfwalker.hauszentrale.net.Logos.sharp(t.logo, dp(ctx, 40)) }
         val warn = if (good) Color.rgb(242, 165, 65) else Color.rgb(120, 140, 170)
         val text = if (good) Color.rgb(255, 205, 140) else Color.rgb(190, 205, 225)
         place(ctx, ms) { build(ctx, label, now, title, detail, "Details: Home-Taste → Hockey", warn, text, ms, logos = logos) }

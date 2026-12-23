@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -87,9 +88,10 @@ private fun decision(g: HGame) = when (g.decision) { "overtime" -> "n.V."; "shoo
 @Composable
 fun TeamLogo(team: HTeam?, size: Dp) {
     val version by ch.rolfwalker.hauszentrale.net.Logos.version.collectAsStateWithLifecycle()
-    val logo = remember(team?.logo, version) { ch.rolfwalker.hauszentrale.net.Logos.get(team?.logo) }
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
+    val logo = remember(team?.logo, version, px) { ch.rolfwalker.hauszentrale.net.Logos.sharp(team?.logo, px)?.asImageBitmap() }
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        if (logo != null) Image(logo, team?.name, Modifier.fillMaxSize())
+        if (logo != null) Image(logo, team?.name, Modifier.fillMaxSize(), filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
         else Box(Modifier.fillMaxSize().background(team?.color?.let { Color(it) } ?: Color(0x22FFFFFF), CircleShape), contentAlignment = Alignment.Center) {
             Text(team?.abbr.orEmpty(), fontSize = (size.value / 4).sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
         }

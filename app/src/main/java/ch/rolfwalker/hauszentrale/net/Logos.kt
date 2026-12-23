@@ -7,6 +7,7 @@ import android.util.Base64
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,22 +35,39 @@ object Logos {
 
     fun init(ctx: Context) { dir = File(ctx.cacheDir, "logos").apply { mkdirs() } }
 
+    private val exact = LruCache<String, Bitmap>(16)
+
+    /**
+     * Hockey and other small logos for views: loaded at 256 px and scaled to exactly [px] in halving steps
+     * (one big step with bilinear filtering makes small logos grainy).
+     */
+    fun sharp(url: String?, px: Int): Bitmap? {
+        if (url.isNullOrBlank() || px <= 0) return null
+        val key = "$url@$px"
+        exact.get(key)?.let { return it }
+        var b = get(url, 256)?.asAndroidBitmap() ?: return null
+        while (b.width / 2 >= px) b = Bitmap.createScaledBitmap(b, b.width / 2, b.height / 2, true)
+        if (b.width != px) b = Bitmap.createScaledBitmap(b, px, px, true)
+        exact.put(key, b)
+        return b
+    }
+
     /** The logo if it is ready; otherwise starts loading it and returns null. */
     fun get(url: String?, px: Int = PX): ImageBitmap? {
         if (url.isNullOrBlank()) return null
-        memory.get(url)?.let { return it }
+        memory.get("$url@$px")?.let { return it }
         request(url, px)
         return null
     }
 
     @Synchronized private fun request(url: String, px: Int) {
-        if (url in busy || (failed[url]?.let { System.currentTimeMillis() - it < 30 * 60_000 } == true) || !::dir.isInitialized) return
-        busy += url
+        if ("$url@$px" in busy || (failed[url]?.let { System.currentTimeMillis() - it < 30 * 60_000 } == true) || !::dir.isInitialized) return
+        busy += "$url@$px"
         scope.launch {
             val bmp = runCatching { load(url, px) }.getOrNull()
             synchronized(this@Logos) {
-                busy -= url
-                if (bmp != null) memory.put(url, bmp.asImageBitmap()) else failed[url] = System.currentTimeMillis()
+                busy -= "$url@$px"
+                if (bmp != null) memory.put("$url@$px", bmp.asImageBitmap()) else failed[url] = System.currentTimeMillis()
             }
             if (bmp != null) _version.value++
         }

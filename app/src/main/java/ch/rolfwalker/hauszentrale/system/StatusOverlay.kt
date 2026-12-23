@@ -183,7 +183,7 @@ object StatusOverlay {
             val now = java.time.LocalDateTime.now()
             bandClock = LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(text("%02d:%02d".format(now.hour, now.minute), 19f, Color.WHITE, bold = true, heavy = true))
+                addView(text("%02d:%02d".format(now.hour, now.minute), 22f, Color.WHITE, bold = true, black = true))
                 addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 12f, Color.rgb(225, 229, 235), bold = true))
             }
             sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
@@ -241,7 +241,7 @@ object StatusOverlay {
             // dark, half transparent band over the whole width; the content sits inside the TV safe area (overscan)
             root.setBackgroundColor(Color.argb(150, 0, 0, 0))
             val shift = dp(listOf(0f, 4f, 8f, 4f, 0f)[drift])
-            root.setPadding(dp(48f) + shift, dp(if (top) 9f else 3f), dp(48f) - shift, dp(if (top) 3f else 9f))
+            root.setPadding(dp(48f) + shift, dp(if (top) 5f else 1f), dp(48f) - shift, dp(if (top) 1f else 5f))
             bandClock?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
             root.addView(LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -277,8 +277,8 @@ object StatusOverlay {
             corner = cn
         } else runCatching { wm.updateViewLayout(root, lp) }
         occupiesTopRight = cn == 0
-        topReserve = if (band && top) 42 else if (cn == 0) 62 else 0
-        bottomReserve = if (band && !top) 42 else if (cn == 2) 62 else 0
+        topReserve = if (band && top) 36 else if (cn == 0) 62 else 0
+        bottomReserve = if (band && !top) 36 else if (cn == 2) 62 else 0
     }
 
     private fun remove() {
@@ -344,18 +344,18 @@ object StatusOverlay {
         content()
     }
 
-    private fun text(s: String, size: Float, color: Int, bold: Boolean = false, heavy: Boolean = false) = TextView(app).apply {
+    private fun text(s: String, size: Float, color: Int, bold: Boolean = false, heavy: Boolean = false, black: Boolean = false) = TextView(app).apply {
         text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(color); includeFontPadding = false
         // one line, never broken at the colon of the time
         isSingleLine = true; maxLines = 1
-        typeface = ResourcesCompat.getFont(app, if (bold) R.font.barlow_bold else R.font.barlow_medium)
+        typeface = ResourcesCompat.getFont(app, if (black) R.font.barlow_black else if (bold) R.font.barlow_bold else R.font.barlow_medium)
         // heavier than the bold font: for the clock and temperature over bright films
         if (heavy) paint.isFakeBoldText = true
         setShadowLayer(4f, 0f, 1f, Color.argb(160, 0, 0, 0))
     }
 
     private fun logo(url: String?): ImageView? {
-        val bmp = runCatching { ch.rolfwalker.hauszentrale.net.Logos.get(url)?.asAndroidBitmap() }.getOrNull() ?: return null
-        return ImageView(app).apply { setImageBitmap(bmp); layoutParams = LinearLayout.LayoutParams(dp(20f), dp(20f)) }
+        val bmp = ch.rolfwalker.hauszentrale.net.Logos.sharp(url, dp(22f)) ?: return null
+        return ImageView(app).apply { setImageBitmap(bmp); layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)) }
     }
 }
