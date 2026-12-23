@@ -196,7 +196,13 @@ object HouseMonitor {
         var s = _state.value
 
         if (System.currentTimeMillis() - weatherAt > 10 * 60_000) {
-            runCatching { WeatherApi.load() }.onSuccess { s = s.copy(weather = it); weatherAt = System.currentTimeMillis() }
+            val t0 = System.currentTimeMillis()
+            runCatching { WeatherApi.load() }.onSuccess {
+                s = s.copy(weather = it); weatherAt = System.currentTimeMillis()
+                // show it at once: calendar, mountains, Proxmox and Synology below can take long
+                _state.value = _state.value.copy(weather = it)
+                android.util.Log.i("HzWeather", "geladen in ${System.currentTimeMillis() - t0} ms")
+            }.onFailure { android.util.Log.w("HzWeather", "nach ${System.currentTimeMillis() - t0} ms: ${it.message}") }
         }
         if (::app.isInitialized) runCatching { Waste.tick(app) }
         if (::app.isInitialized) runCatching { Birthdays.tick(app) }
