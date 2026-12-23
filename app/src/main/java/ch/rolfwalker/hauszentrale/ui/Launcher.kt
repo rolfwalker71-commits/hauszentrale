@@ -24,6 +24,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Router
+import androidx.compose.material.icons.outlined.ShoppingCart
+import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
@@ -365,9 +372,14 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
                     Modifier.background(if (f) Hz.accent.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Dot(c.color ?: when (c.ok) { true -> Hz.ok; false -> Hz.warn; null -> Hz.muted }, 7.dp)
-                    Spacer(Modifier.width(7.dp))
-                    Text(c.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = if (c.ok == false) Hz.warnText else Hz.text, maxLines = 1, softWrap = false)
+                    // an icon in the status colour instead of the name, so all chips fit without scrolling
+                    val tint = c.color ?: when (c.ok) { true -> Hz.ok; false -> Hz.warn; null -> Hz.muted }
+                    val (icon, name) = chipIcon(c.screen, c.label, house.robot.data?.name)
+                    if (icon != null) {
+                        Icon(icon, name, tint = tint, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                    } else { Dot(tint, 7.dp); Spacer(Modifier.width(7.dp)) }
+                    Text(if (icon != null) chipText(c.label, name) else c.label, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = if (c.ok == false) Hz.warnText else Hz.text, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -375,6 +387,22 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
         Text(Fmt.time(house.updatedAt), fontSize = 9.5.sp, color = Hz.text.copy(alpha = 0.5f), maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 6.dp, end = 8.dp))
     }
 }
+
+/** Icon and the name it replaces for a bottom chip (also for «nicht eingerichtet» chips that lead to the settings). */
+private fun chipIcon(screen: Screen, label: String, robot: String?): Pair<androidx.compose.ui.graphics.vector.ImageVector?, String> {
+    val names = listOf(
+        "Netzwerk" to Icons.Outlined.Router, "Proxmox" to Icons.Outlined.Dns, "Synology" to Icons.Outlined.Storage,
+        "Wischroboter" to Icons.Outlined.CleaningServices, "Handys" to Icons.Outlined.Smartphone,
+        "Paperless" to Icons.Outlined.Description, "Einkauf" to Icons.Outlined.ShoppingCart,
+    )
+    names.firstOrNull { label.startsWith(it.first) }?.let { return it.second to it.first }
+    if (screen == Screen.Robot) return Icons.Outlined.CleaningServices to (robot?.takeIf { label.startsWith(it) } ?: "")
+    return null to ""
+}
+
+/** The chip text without its name: "Netzwerk · 29 Geräte" → "29 Geräte", "Proxmox: lädt …" → "lädt …". */
+private fun chipText(label: String, name: String) =
+    label.removePrefix(name).trimStart(' ', '·', ':').trim().ifBlank { label }
 
 /** Sidebar: tomorrow's shift in one line; OK opens the shift plan. */
 @Composable
