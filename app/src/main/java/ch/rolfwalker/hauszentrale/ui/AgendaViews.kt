@@ -54,6 +54,7 @@ fun ShiftBadge(e: CalEvent?, size: Dp = 26.dp) {
     val arts by ch.rolfwalker.hauszentrale.home.ShiftArt.arts.collectAsStateWithLifecycle()
     val pic = remember(e?.image, e?.code, e?.title, version, arts) {
         if (e == null || Agenda.hasOwnSymbol(e.title)) null
+        else if (e.cal == Agenda.SK) e.image?.let { ch.rolfwalker.hauszentrale.net.Logos.get(it, 176) } ?: ch.rolfwalker.hauszentrale.home.ShiftArt.image(ch.rolfwalker.hauszentrale.home.ShiftArt.find(e.code, e.title))  // the server's picture first
         else ch.rolfwalker.hauszentrale.home.ShiftArt.image(ch.rolfwalker.hauszentrale.home.ShiftArt.find(e.code, e.title)) ?: e.image?.let { ch.rolfwalker.hauszentrale.net.Logos.get(it) }
     }
     if (pic != null) {

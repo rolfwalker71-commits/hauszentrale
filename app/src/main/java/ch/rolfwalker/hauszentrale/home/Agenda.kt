@@ -80,7 +80,8 @@ object Agenda {
             _state.value = State(configured(), decodeCals(prefs.getString("cals", "") ?: ""), decodeEvents(prefs.getString("events", "") ?: ""), null, prefs.getLong("at", 0))
         }
         if (!configured()) { _state.value = _state.value.copy(configured = false, events = emptyList()); return }
-        if (forceReload || System.currentTimeMillis() - _state.value.updatedAt > 30 * 60_000L) { forceReload = false; refresh(ctx) }
+        val skNew = skLinked() && prefs.getLong("skAt", 0) == 0L  // linked but never read: at once
+        if (forceReload || skNew || System.currentTimeMillis() - _state.value.updatedAt > 30 * 60_000L) { forceReload = false; refresh(ctx) }
     }
 
     fun reload() { forceReload = true; loaded = false }
@@ -114,7 +115,8 @@ object Agenda {
                 .onSuccess { all += it; ok = true }
                 .onFailure { errors += (cals.firstOrNull { c -> c.href == href }?.name ?: "Kalender") + ": " + (it.message ?: "Fehler") }
         }
-        if (skLinked()) {
+        if (!skLinked()) android.util.Log.i("Schichtklar", "Kein Schichtklar-Link auf diesem Gerät")
+        else {
             runCatching { schichtklar(ctx) }
                 .onSuccess { all += it; ok = true }
                 .onFailure { e ->
@@ -167,7 +169,7 @@ object Agenda {
     fun look(e: CalEvent): ShiftLook {
         if (hasOwnSymbol(e.title)) return look(e.title, e.color)
         val art = ShiftArt.find(e.code, e.title)
-        val color = art?.color ?: e.color
+        val color = if (e.cal == SK) e.color ?: art?.color else art?.color ?: e.color
         return if (!e.code.isNullOrBlank()) ShiftLook(e.code, color ?: guess(e.title, null).color) else guess(e.title, color)
     }
 
@@ -336,7 +338,9 @@ object Agenda {
             st.fromServer -> "Schichten aus Schichtklar: ${p.getInt("skCount", 0)} Tage mit Schicht" + (if (at > 0) " · Stand ${java.time.Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))}" else "")
             skLinked() && at > 0 && Settings.calShift.isNotBlank() -> "Schichten aus dem Kalender (Schichtklar ist noch leer)"
             skLinked() && at > 0 -> "Schichtklar ist noch leer"
-            Settings.calShift.isNotBlank() -> "Schichten aus dem Kalender"
+            !skLinked() && Settings.calShift.isNotBlank() -> "Schichten aus dem Kalender. Kein Schichtklar-Link auf diesem Gerät: oben einfügen oder vom Handy übertragen"
+            !skLinked() -> "Kein Schichtklar-Link auf diesem Gerät: oben einfügen oder vom Handy übertragen"
+            Settings.calShift.isNotBlank() -> "Schichten aus dem Kalender (Schichtklar noch nicht gelesen)"
             else -> "Noch keine Schichten"
         }
     }
