@@ -179,7 +179,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                 Column(
                     Modifier.width(246.dp).fillMaxHeight().background(Color(0x8C121720), RoundedCornerShape(18.dp))
                         .border(1.dp, Hz.glassBorder, RoundedCornerShape(18.dp)).padding(horizontal = 12.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     // the weather card below already shows the date
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -382,7 +382,7 @@ private fun SidebarShift(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onCli
             verticalAlignment = Alignment.CenterVertically,
         ) {
           // the shift picture on the left, when there is one
-          if (pic) { ShiftBadge(e, 44.dp); Spacer(Modifier.width(10.dp)) }
+          if (pic) { ShiftBadge(e, 40.dp); Spacer(Modifier.width(10.dp)) }
           Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("$who morgen", fontSize = 10.5.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -408,10 +408,9 @@ private fun SidebarAppointments(st: ch.rolfwalker.hauszentrale.home.Agenda.State
     if (next.isEmpty()) return
     Focusable(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.03f) { f ->
         Column(
-            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("Termine", fontSize = 10.5.sp, color = Hz.muted, maxLines = 1)
             next.forEach { e ->
                 val d = e.start.toLocalDate().let { if (e.allDay && it.isBefore(today)) today else it }
                 val day = when (d) {
@@ -422,7 +421,7 @@ private fun SidebarAppointments(st: ch.rolfwalker.hauszentrale.home.Agenda.State
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Dot(e.color?.let { Color(it) } ?: Hz.blue, 7.dp)
                     Spacer(Modifier.width(7.dp))
-                    Text(e.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Text(e.title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     Spacer(Modifier.width(6.dp))
                     Text(day + time, fontSize = 11.sp, color = Hz.muted, maxLines = 1, softWrap = false)
                 }
