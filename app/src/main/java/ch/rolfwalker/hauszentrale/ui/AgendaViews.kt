@@ -166,11 +166,12 @@ fun AgendaScreen(tv: Boolean, onBack: () -> Unit) {
                 if (list.isEmpty()) wide("none") { Text("Keine Termine.", fontSize = 11.sp, color = Hz.muted) }
                 list.forEach { e ->
                     item(key = "e" + e.cal + e.start + e.title) {
-                        Tile(tv, accent = e.color?.let { Color(it) }, minHeight = 70.dp) {
+                        // all the same height: two lines for the title, one each for place and calendar (empty when missing)
+                        Tile(tv, accent = e.color?.let { Color(it) }, minHeight = if (tv) 122.dp else 116.dp) {
                             Text(dayLabel(e.start.toLocalDate().let { if (it.isBefore(today)) today else it }, today) + " · " + Agenda.timeText(e), fontSize = 11.sp, color = Hz.muted, maxLines = 1)
-                            Text(e.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            e.location?.let { TileLine(it) }
-                            TileLine(st.calendars.firstOrNull { it.href == e.cal }?.name ?: "", Hz.faint)
+                            Text(e.title, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+                            TileLine(e.location ?: " ")
+                            TileLine(st.calendars.firstOrNull { it.href == e.cal }?.name ?: " ", Hz.faint)
                         }
                     }
                 }

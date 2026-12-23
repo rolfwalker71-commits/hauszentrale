@@ -300,7 +300,23 @@ object Agenda {
         return CalEvent(cal, m?.groupValues?.get(2)?.trim() ?: title, start, end, allDay, value("LOCATION")?.let(::text)?.takeIf { it.isNotBlank() }, color, image, m?.groupValues?.get(1))
     }
 
-    private fun text(s: String) = s.replace("\\,", ",").replace("\\;", ";").replace("\\n", " ").replace("\\N", " ").replace("\\\\", "\\").trim()
+    /** iCalendar text: \, \; \n and \\ unescaped; some servers escape twice ("\\,"), so it runs until nothing is left. */
+    internal fun text(s: String): String {
+        var t = s
+        repeat(3) {
+            val sb = StringBuilder(); var i = 0
+            while (i < t.length) {
+                val c = t[i]
+                if (c == '\\' && i + 1 < t.length) {
+                    when (val n = t[i + 1]) { 'n', 'N' -> sb.append(", "); ',', ';', '\\' -> sb.append(n); else -> sb.append(c).append(n) }
+                    i += 2
+                } else { sb.append(c); i++ }
+            }
+            if (sb.toString() == t) return@repeat
+            t = sb.toString()
+        }
+        return t.replace(Regex("\\\\(?=[,;])"), "").replace(Regex(",\\s*,"), ",").trim().trim(',').trim()
+    }
 
     /** DTSTART;VALUE=DATE:20261218 · DTSTART:20261218T080000Z · DTSTART;TZID=Europe/Zurich:20261218T080000 → local time. */
     internal fun time(line: String): Pair<LocalDateTime, Boolean>? {
