@@ -56,6 +56,9 @@ object HomeAssistant {
         val wifiKnown: Boolean = true,
         /** Location from device_tracker.<id>: "Zuhause", "unterwegs" or the zone name. */
         val place: String? = null,
+        /** BSSID of the Wi-Fi access point, and its name from the Fritzbox mesh when known. */
+        val bssid: String? = null,
+        val accessPoint: String? = null,
         /** Further facts the phone reports (label to value), e.g. ringer mode, storage, activity. */
         val extras: List<Pair<String, String>> = emptyList(),
         /** Useful sensors the phone does not report (names as in the Home Assistant app), for a hint. */
@@ -105,11 +108,20 @@ object HomeAssistant {
 
     suspend fun refresh() {
         if (!configured()) { _state.value = State(); return }
-        runCatching { load(base(), Secrets.get(Secrets.HA_TOKEN).orEmpty()) }.fold(
+        runCatching { withAccessPoints(load(base(), Secrets.get(Secrets.HA_TOKEN).orEmpty())) }.fold(
             { _state.value = State(true, it, null, System.currentTimeMillis()); afterLoad()
               android.util.Log.i("HzHA", "${runCatching { java.net.URI(base()).host }.getOrNull() ?: "?"}: ${it.size} Handys: " + it.joinToString(", ") { p -> "${p.name} ${p.battery ?: "–"} %" + (if (p.charging) " lädt" else "") }) },
             { _state.value = _state.value.copy(configured = true, error = it.message ?: "Nicht erreichbar"); android.util.Log.w("HzHA", "Fehler: ${it.message}") },
         )
+    }
+
+    /** Names the Wi-Fi access point (Fritzbox or repeater) from the phone's BSSID, if the Fritzbox login is set. */
+    private suspend fun withAccessPoints(list: List<Phone>): List<Phone> {
+        if (list.none { it.bssid != null }) return list
+        val aps = runCatching { Fritz.accessPoints() }.onFailure { android.util.Log.w("HzHA", "Zugangspunkte: ${it.message}") }.getOrNull().orEmpty()
+        return list.map { p -> p.copy(accessPoint = Fritz.accessPointName(aps, p.bssid)).also {
+            if (p.bssid != null) android.util.Log.i("HzHA", "${p.id} Zugangspunkt: ${it.accessPoint ?: "unbekannt (${aps.size} bekannt)"}")
+        } }
     }
 
     /** Settings test: returns the phones found, or throws with a readable message. */
@@ -144,7 +156,7 @@ object HomeAssistant {
     /** Sensor suffixes the app reads, as the companion app names them. */
     private val SUFFIXES = listOf(
         "battery_level", "battery_state", "charger_type", "battery_temperature", "battery_health", "battery_cycles", "battery_power",
-        "remaining_charge_time", "next_alarm", "wifi_connection", "wifi_state", "network_type", "wifi_signal_strength", "wifi_frequency", "wifi_link_speed", "hotspot_state", "interactive",
+        "remaining_charge_time", "next_alarm", "wifi_connection", "wifi_state", "network_type", "wifi_signal_strength", "wifi_frequency", "wifi_link_speed", "wifi_bssid", "hotspot_state", "interactive",
         "android_auto", "detected_activity", "ringer_mode", "do_not_disturb_sensor", "power_save", "bluetooth_connection",
         "internal_storage", "last_reboot",
     )
@@ -277,6 +289,7 @@ object HomeAssistant {
                 chargeMinutes = st(byId["sensor.${id}_remaining_charge_time"])?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 },
                 screenOn = st(byId["binary_sensor.${id}_interactive"])?.let { it == "on" },
                 wifiKnown = wifiKnown,
+                bssid = st(byId["sensor.${id}_wifi_bssid"])?.lowercase()?.takeIf { it.length == 17 && it != "02:00:00:00:00:00" && ssid != null },
                 place = place,
                 extras = extras,
                 missing = missing,

@@ -124,6 +124,53 @@ object Fritz {
 
     fun invalidateHosts() { hostCacheAt = 0 }
 
+    @Volatile private var apCache: Map<String, String> = emptyMap()
+    @Volatile private var apCacheAt = 0L
+
+    /**
+     * WLAN access points of the mesh (Fritzbox and repeaters): radio MAC (BSSID, lower case) to device name.
+     * From the mesh list (TR-064 X_AVM-DE_GetMeshListPath, needs the Fritzbox login); cached 30 minutes.
+     */
+    suspend fun accessPoints(): Map<String, String> {
+        if (!configured || !hasLogin) return emptyMap()
+        if (System.currentTimeMillis() - apCacheAt < 30 * 60_000L && apCache.isNotEmpty()) return apCache
+        val path = soap("/upnp/control/hosts", HOSTS, "X_AVM-DE_GetMeshListPath", auth = true)["NewX_AVM-DE_MeshListPath"]
+            ?: throw SoapException("Fritzbox: keine Mesh-Liste")
+        val text = withContext(Dispatchers.IO) {
+            val url = Settings.fritzUrl.trimEnd('/') + (if (path.startsWith("/")) path else "/$path")
+            authClient.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                if (!r.isSuccessful) throw SoapException("Fritzbox: Mesh-Liste ${r.code}"); r.body.string()
+            }
+        }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(text) as kotlinx.serialization.json.JsonObject
+        fun kotlinx.serialization.json.JsonElement?.str() = (this as? kotlinx.serialization.json.JsonPrimitive)?.content
+        val out = mutableMapOf<String, String>()
+        (root["nodes"] as? kotlinx.serialization.json.JsonArray).orEmpty().forEach { n ->
+            val node = n as? kotlinx.serialization.json.JsonObject ?: return@forEach
+            val name = node["device_name"].str()?.takeIf { it.isNotBlank() } ?: return@forEach
+            (node["node_interfaces"] as? kotlinx.serialization.json.JsonArray).orEmpty().forEach { i ->
+                val itf = i as? kotlinx.serialization.json.JsonObject ?: return@forEach
+                val type = itf["type"].str().orEmpty(); val opmode = itf["opmode"].str().orEmpty(); val iname = itf["name"].str().orEmpty()
+                val mac = itf["mac_address"].str()?.lowercase()?.takeIf { it.length == 17 } ?: return@forEach
+                if (type.equals("WLAN", true) && (opmode.equals("AP", true) || iname.startsWith("AP", true))) {
+                    val band = when { iname.contains("6G", true) -> "6 GHz"; iname.contains("5G", true) -> "5 GHz"; iname.contains("2G", true) -> "2,4 GHz"; else -> null }
+                    out[mac] = name + (band?.let { "|$it" } ?: "")
+                }
+            }
+        }
+        android.util.Log.i("HzFritz", "Mesh: ${out.size} WLAN-Zugangspunkte an ${out.values.map { it.substringBefore('|') }.distinct().size} Geräten")
+        apCache = out; apCacheAt = System.currentTimeMillis()
+        return out
+    }
+
+    /** Name of the access point for a BSSID: exact, else the radio whose MAC differs only in one byte (extra SSIDs). */
+    fun accessPointName(aps: Map<String, String>, bssid: String?): String? {
+        val b = bssid?.lowercase()?.takeIf { it.length == 17 } ?: return null
+        aps[b]?.let { return it.substringBefore('|') }
+        val parts = b.split(':')
+        return aps.entries.firstOrNull { (k, _) -> k.split(':').zip(parts).count { (x, y) -> x != y } == 1 }?.value?.substringBefore('|')
+    }
+
     private suspend fun model(): String? = withContext(Dispatchers.IO) {
         val req = Request.Builder().url(Settings.fritzUrl.trimEnd('/') + "/igddesc.xml").build()
         client.newCall(req).execute().use { r -> Regex("<modelName>([^<]*)").find(r.body.string())?.groupValues?.get(1) }

@@ -150,7 +150,7 @@ private fun PhoneCard(p: HomeAssistant.Phone, modifier: Modifier = Modifier) {
                     "charging" -> "lädt"; "full" -> "voll, am Ladegerät"; "not_charging" -> "am Ladegerät, lädt nicht"; "discharging" -> "Akku"; else -> p.batteryState ?: "–"
                 }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (low) Hz.warnText else Hz.text)
                 val where = when {
-                    p.wifi != null -> "im WLAN" + (if (p.wifi.isNotEmpty()) " ${p.wifi}" else "")
+                    p.wifi != null -> "im WLAN" + (if (p.wifi.isNotEmpty()) " ${p.wifi}" else "") + (p.accessPoint?.let { " über $it" } ?: "")
                     p.wifiKnown -> "nicht im WLAN"
                     else -> null
                 }
@@ -197,7 +197,7 @@ private fun PhoneDetail(p: HomeAssistant.Phone, tv: Boolean, onBack: () -> Unit)
             )
             Text(facts.joinToString(" · "), fontSize = 13.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val more = listOfNotNull(p.place?.let { "Ort" to it }) + p.extras
+        val more = listOfNotNull(p.place?.let { "Ort" to it }, p.accessPoint?.let { "Zugangspunkt" to it }) + p.extras
         if (more.isNotEmpty()) Text(more.joinToString(" · ") { "${it.first}: ${it.second}" }, fontSize = 12.sp, color = Hz.muted, maxLines = 2,
             overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
         Spacer(Modifier.height(8.dp))
