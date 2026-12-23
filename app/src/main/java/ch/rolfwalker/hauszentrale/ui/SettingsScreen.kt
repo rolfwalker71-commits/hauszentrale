@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 /** The areas of the settings: an overview with one tile each, a tile opens its own short page. */
 private enum class Sec(val title: String, val tvOnly: Boolean = false, val phoneOnly: Boolean = false) {
     Transfer("Übertragen"), Warn("Warnungen und Ton"), Notify("Handy-Mitteilungen"),
-    Proxmox("Proxmox"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"),
+    Proxmox("Proxmox"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"), HomeAssistant("Home Assistant"),
     Weather("Wetter"), Travel("Unterwegs"), Civil("Alertswiss"), Flights("Flüge"),
     Hockey("Hockey"), Shopping("Einkaufsliste"), Birthdays("Geburtstage"), Agenda("Kalender und Schichten"), Waste("Abfuhr"),
     Look("Anzeige und Uhr"), StatusBar("Statusleiste", tvOnly = true), Saver("Bildschirmschoner", tvOnly = true), Update("Update und Info"),
@@ -85,6 +85,7 @@ private fun secStatus(s: Sec): String? = when (s) {
     Sec.Fritz -> if (Settings.fritzUrl.isNotBlank() && Secrets.has(Secrets.FRITZ_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
     Sec.Guest -> Settings.guestSsid.ifBlank { "von der Fritzbox" }
     Sec.Eufy -> if (Settings.eufyEmail.isNotBlank() && Secrets.has(Secrets.EUFY_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
+    Sec.HomeAssistant -> if (ch.rolfwalker.hauszentrale.home.HomeAssistant.configured()) "eingerichtet" else "nicht eingerichtet"
     Sec.Lights -> ch.rolfwalker.hauszentrale.home.Lamps.state.value.lamps.size.let { if (it == 0) "keine Lampe" else if (it == 1) "1 Lampe" else "$it Lampen" }
     Sec.Travel -> Settings.travelStations.size.let { "$it Haltestelle" + (if (it == 1) "" else "n") } + if (Secrets.has(Secrets.TRAFFIC_TOKEN)) " · Verkehr" else ""
     Sec.Civil -> if (Settings.civilOn) "ein · " + Settings.civilCantonSet().sorted().joinToString(", ") else "aus"
@@ -199,6 +200,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 }
                 Sec.Eufy -> EufySettings()
                 Sec.Lights -> LampSettings()
+                Sec.HomeAssistant -> HomeAssistantSettings()
                 Sec.Weather -> WeatherSettings()
                 Sec.Travel -> TravelSettings(tv)
                 Sec.Civil -> CivilSettings(tv)
@@ -720,6 +722,50 @@ private fun LampSettings() {
         Text("Läuft der Fernseher nach Sonnenuntergang, schaltet diese Box die gewählte Lampe einmal ein, egal was läuft. Schaltest du sie danach aus, bleibt sie aus, bis der Fernseher das nächste Mal eingeschaltet wird. Geht der Fernseher aus, geht auch die Lampe aus. Gilt nur für diese Box.", fontSize = 10.5.sp, color = Hz.muted)
         st.lamps.forEach { l ->
             Toggle(l.name, if (Settings.lampAutoDid == l.did) "schaltet mit dem Fernseher ein und aus" else null, Settings.lampAutoDid == l.did) { Settings.lampAutoDid = if (it) l.did else "" }
+        }
+    }
+}
+
+@Composable
+private fun HomeAssistantSettings() {
+    val scope = rememberCoroutineScope()
+    val ha = ch.rolfwalker.hauszentrale.home.HomeAssistant
+    var url by remember { mutableStateOf(Settings.haUrl) }
+    var token by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+    val st by ha.state.collectAsStateWithLifecycle()
+    var chosen by remember { mutableStateOf(Settings.haPhones.toSet()) }
+    var at by remember { mutableStateOf(Settings.haBatteryAt) }
+    Group("Home Assistant") {
+        Text("Handys aus der Home-Assistant-App: Akku, Laden, nächster Wecker und WLAN, jederzeit unter der Kachel «Handys». Das Token erstellst du in Home Assistant unter Profil → Sicherheit → Langlebige Zugriffstoken. Es wird verschlüsselt gespeichert und mit «Übertragen» an andere Boxen mitgegeben.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Adresse", url, { url = it }, placeholder = "http://192.168.5.x:8123")
+        Field("Zugriffstoken", token, { token = it }, secret = true, placeholder = if (Secrets.has(Secrets.HA_TOKEN)) "gespeichert (leer lassen = behalten)" else null)
+        ActionButton("Speichern und testen", {
+            Settings.haUrl = url.trim()
+            if (token.isNotBlank()) { Secrets.set(Secrets.HA_TOKEN, token.trim()); token = "" }
+            scope.launch {
+                test = Test.Running
+                test = runCatching { ha.test(Settings.haUrl, Secrets.get(Secrets.HA_TOKEN).orEmpty()) }.fold(
+                    { list -> Test.Ok(if (list.isEmpty()) "Verbunden, aber kein Handy mit der Home-Assistant-App gefunden" else "Verbunden: " + list.joinToString(", ") { it.name }) },
+                    { Test.Fail(it.message ?: "Fehler") },
+                )
+                ha.restart(); ha.refresh()
+            }
+        }, primary = true)
+        TestResult(test) {}
+        if (st.phones.isNotEmpty()) {
+            Text("Angezeigte Handys", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+            Text("Keines gewählt heisst: alle. Gilt für diese Box.", fontSize = 10.5.sp, color = Hz.muted)
+            st.phones.forEach { p ->
+                Toggle(p.name, listOfNotNull(p.battery?.let { "Akku $it %" }, p.wifi?.let { "WLAN $it" }).joinToString(" · ").ifBlank { null }, p.id in chosen) { on ->
+                    chosen = if (on) chosen + p.id else chosen - p.id; Settings.haPhones = chosen.toList()
+                    ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh()
+                }
+            }
+            Text("Akku-Warnung unter", fontSize = 13.sp, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(10, 15, 20, 30).forEach { v -> ActionButton("$v %", { at = v; Settings.haBatteryAt = v; ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh() }, primary = v == at) }
+            }
         }
     }
 }

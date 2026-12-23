@@ -26,6 +26,7 @@ object Secrets {
     const val SCHICHTKLAR = "schichtklarLink"
     const val CARDDAV1_PASSWORD = "carddav1Password"
     const val CARDDAV2_PASSWORD = "carddav2Password"
+    const val HA_TOKEN = "homeAssistantToken"
     /** Xiaomi lamps: JSON list with name, device id, address and token. */
     const val LAMPS = "lamps"
 

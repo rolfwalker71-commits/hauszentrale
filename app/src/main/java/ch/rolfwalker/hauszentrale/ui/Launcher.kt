@@ -304,6 +304,7 @@ fun AppMenu(app: TvApp, isFavorite: Boolean, onDismiss: () -> Unit) {
 fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modifier, first: FocusRequester? = null, shop: ch.rolfwalker.hauszentrale.home.Poschte.State? = null) {
     data class Chip(val label: String, val ok: Boolean?, val screen: Screen, val color: Color? = null)
     fun warns(s: ch.rolfwalker.hauszentrale.home.Source) = house.alerts.count { it.source == s }
+    val haState = ch.rolfwalker.hauszentrale.home.HomeAssistant.state.collectAsStateWithLifecycle().value
     val chips = buildList {
         house.network.let { p ->
             val n = p.data
@@ -337,6 +338,8 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
                 else -> Chip(listOfNotNull(r.name, r.battery?.let { "$it %" }, r.state.label.takeIf { !it.contains("Station") }).joinToString(" · "), r.errors.isEmpty() && warns(ch.rolfwalker.hauszentrale.home.Source.ROBOT) == 0, Screen.Robot)
             })
         }
+        // phones from Home Assistant: battery of each, orange when one runs low
+        phonesChip(haState)?.let { (t, ok) -> add(Chip(t, ok, Screen.Phones)) }
         // shopping list (Poschte): open items, orange when something is urgent
         if (shop != null && shop.configured) add(when {
             shop.error != null -> Chip("Einkauf: ${shop.error}", false, Screen.Shopping)

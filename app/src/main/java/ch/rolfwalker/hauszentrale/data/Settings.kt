@@ -58,6 +58,9 @@ object Settings {
         statusFoehn = p.getBoolean("statusFoehn", true)
         statusSynology = p.getBoolean("statusSynology", false)
         alertChip = p.getBoolean("alertChip", false)
+        haUrl = p.getString("haUrl", "")!!
+        haPhones = p.getString("haPhones", "")!!.split(',').filter { it.isNotBlank() }
+        haBatteryAt = p.getInt("haBatteryAt", 15)
         flightServer = p.getString("flightServer", "")!!
         flightSpecial = p.getBoolean("flightSpecial", true)
         flightPhotos = p.getBoolean("flightPhotos", true)
@@ -179,6 +182,12 @@ object Settings {
     var statusSynology by prefB("statusSynology", false)
     /** Start page: the chip «Alles in Ordnung / n Warnungen» at the top. */
     var alertChip by prefB("alertChip", false)
+    /** Home Assistant (phones from the companion app): address; the token is in [Secrets]. */
+    var haUrl by pref("haUrl", "")
+    /** Entity prefixes of the phones to show; empty: all. */
+    var haPhones by prefList("haPhones")
+    /** Low-battery warning below this percentage. */
+    var haBatteryAt by prefI("haBatteryAt", 15)
 
     /** Überflug server (Docker) for the aircraft around the house; its access key is in [Secrets]. */
     var flightServer by pref("flightServer", "")

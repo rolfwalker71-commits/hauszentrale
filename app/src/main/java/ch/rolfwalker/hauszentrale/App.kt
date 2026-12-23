@@ -23,6 +23,7 @@ class App : Application() {
         ch.rolfwalker.hauszentrale.home.Travel.init(this)
         ch.rolfwalker.hauszentrale.home.Hockey.init(this)
         ch.rolfwalker.hauszentrale.home.Poschte.init(this)
+        ch.rolfwalker.hauszentrale.home.HomeAssistant.init(this)
         ch.rolfwalker.hauszentrale.net.Logos.init(this)
         ch.rolfwalker.hauszentrale.home.ShiftArt.init(this)
         ch.rolfwalker.hauszentrale.home.RobotMaps.init(this)

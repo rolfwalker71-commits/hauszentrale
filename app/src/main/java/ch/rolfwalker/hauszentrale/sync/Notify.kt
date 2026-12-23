@@ -191,7 +191,7 @@ object Notify {
                 val pct = s("text").toIntOrNull() ?: return
                 val fresh = PhoneInfo.setBattery(dev.id, dev.name, pct, s("title") == "low")
                 ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh()
-                if (fresh && Settings.notifyShow && PhoneInfo.shows(dev.id, "battery")) WarningOverlay.battery(ctx, dev.name, pct)
+                if (fresh && Settings.notifyShow && PhoneInfo.shows(dev.id, "battery") && ch.rolfwalker.hauszentrale.home.HomeAssistant.state.value.phones.isEmpty()) WarningOverlay.battery(ctx, dev.name, pct)
                 return
             }
             "alarm" -> { PhoneInfo.setAlarm(dev.id, dev.name, s("text").toLongOrNull() ?: 0L); return }
