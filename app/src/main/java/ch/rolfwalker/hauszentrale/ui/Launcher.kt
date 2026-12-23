@@ -375,14 +375,17 @@ private fun SidebarShift(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onCli
     val who = A.shiftName().substringBefore(" [").trim()
     val e = A.shiftsOn(java.time.LocalDate.now().plusDays(1), st).firstOrNull()
     Focusable(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.03f) { f ->
-        Column(
-            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+        val pic = A.hasPicture(e)
+        Row(
+            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = if (pic) 8.dp else 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+          // the shift picture on the left, when there is one
+          if (pic) { ShiftBadge(e, 44.dp); Spacer(Modifier.width(10.dp)) }
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("$who morgen", fontSize = 10.5.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Dot(e?.let { Color(A.look(it).color) } ?: Hz.muted, 9.dp)
-                Spacer(Modifier.width(8.dp))
+                if (!pic) { Dot(e?.let { Color(A.look(it).color) } ?: Hz.muted, 9.dp); Spacer(Modifier.width(8.dp)) }
                 Text(
                     when { st.updatedAt == 0L -> "lädt …"; e == null -> "frei"; else -> e.title },
                     fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -390,6 +393,7 @@ private fun SidebarShift(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onCli
                 // time in its own column on the right
                 if (e != null && !e.allDay) Text(A.timeText(e), fontSize = 12.sp, color = Hz.muted, maxLines = 1, softWrap = false)
             }
+          }
         }
     }
 }
