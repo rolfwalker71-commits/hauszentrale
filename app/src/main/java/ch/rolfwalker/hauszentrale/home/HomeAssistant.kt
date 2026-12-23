@@ -106,7 +106,7 @@ object HomeAssistant {
         if (!configured()) { _state.value = State(); return }
         runCatching { load(base(), Secrets.get(Secrets.HA_TOKEN).orEmpty()) }.fold(
             { _state.value = State(true, it, null, System.currentTimeMillis()); afterLoad()
-              android.util.Log.i("HzHA", "${it.size} Handys: " + it.joinToString(", ") { p -> "${p.name} ${p.battery ?: "–"} %" + (if (p.charging) " lädt" else "") }) },
+              android.util.Log.i("HzHA", "${runCatching { java.net.URI(base()).host }.getOrNull() ?: "?"}: ${it.size} Handys: " + it.joinToString(", ") { p -> "${p.name} ${p.battery ?: "–"} %" + (if (p.charging) " lädt" else "") }) },
             { _state.value = _state.value.copy(configured = true, error = it.message ?: "Nicht erreichbar"); android.util.Log.w("HzHA", "Fehler: ${it.message}") },
         )
     }
