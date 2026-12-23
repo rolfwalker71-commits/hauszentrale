@@ -124,7 +124,7 @@ fun ScreensaverContent() {
                 ),
             )
         }
-        travel.activeWarnings.sortedByDescending { it.level }.let { ws ->
+        travel.relevantWarnings.sortedByDescending { it.level }.let { ws ->
             ws.firstOrNull()?.let { w ->
                 add(Note(Icons.Outlined.Warning, "${w.name} Stufe ${w.level}", null,
                     (w.to?.let { "bis " + Fmt.dayClock(it) } ?: "MeteoSchweiz") + ws.drop(1).joinToString("") { " · dazu ${it.name} ${it.level}" }, warnColor(w.level)))

@@ -139,7 +139,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Travel) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { CivilPill(travel) }
                     Spacer(Modifier.width(10.dp))
                 }
-                if (travel.activeWarnings.isNotEmpty()) {
+                if (travel.relevantWarnings.isNotEmpty()) {
                     Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { WarnPill(travel) }
                     Spacer(Modifier.width(10.dp))
                 }

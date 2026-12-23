@@ -112,8 +112,8 @@ fun TravelPill(st: TravelState) {
 
 @Composable
 fun WarnPill(st: TravelState) {
-    val w = st.activeWarnings.maxByOrNull { it.level } ?: return
-    val more = st.activeWarnings.size - 1
+    val w = st.relevantWarnings.maxByOrNull { it.level } ?: return
+    val more = st.relevantWarnings.size - 1
     Row(
         Modifier.background(warnColor(w.level).copy(alpha = 0.18f), RoundedCornerShape(50)).border(1.dp, warnColor(w.level).copy(alpha = 0.6f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,

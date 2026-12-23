@@ -75,7 +75,7 @@ data class WeatherWarning(val type: Int, val level: Int, val from: Long, val to:
 }
 
 private val WARN_NAMES = mapOf(
-    0 to "Sturm", 1 to "Gewitter", 2 to "Regen", 3 to "Schnee", 4 to "Glätte", 5 to "Frost", 6 to "Rutschungen",
+    0 to "Wind", 1 to "Gewitter", 2 to "Regen", 3 to "Schnee", 4 to "Glätte", 5 to "Frost", 6 to "Rutschungen",
     7 to "Hitze", 8 to "Lawinen", 9 to "Erdbeben", 10 to "Waldbrand", 11 to "Hochwasser", 12 to "Trockenheit",
 )
 
@@ -100,6 +100,13 @@ data class TravelState(
     val gotthard: TrafficMsg? get() = traffic.filter { it.gotthard && !it.closed }.sortedWith(compareByDescending<TrafficMsg> { it.southbound }.thenByDescending { it.delayMin ?: 0 }).firstOrNull()
     val closures: List<TrafficMsg> get() = traffic.filter { it.closed }
     val activeWarnings get() = warnings.filter { !it.outlook && it.level >= 2 }
+    /**
+     * Worth a chip on the start page and a note in the screensaver: level 3 (considerable danger) or higher, in
+     * force now or starting within 12 hours. Level 2 (moderate, e.g. gusty wind) stays on the weather and travel pages.
+     */
+    val relevantWarnings get() = System.currentTimeMillis().let { now ->
+        warnings.filter { !it.outlook && it.level >= 3 && it.from < now + 12 * 3_600_000L && (it.to == null || it.to > now) }
+    }
     val next: Departure? get() = boards.flatMap { it.departures }.filter { !it.cancelled && it.real > System.currentTimeMillis() + Settings.travelMinutes * 60_000L }.minByOrNull { it.real }
 }
 
