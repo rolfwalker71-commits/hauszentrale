@@ -107,7 +107,7 @@ object Transfer {
     private fun boxProfile(): JsonObject = buildJsonObject {
         put("flags", buildJsonObject {
             put("landscape", Settings.landscape); put("flipClock", Settings.flipClock); put("stationClock", Settings.stationClock)
-            put("overlay", Settings.overlay); put("notifyShow", Settings.notifyShow); put("sound", Settings.sound); put("vibration", Settings.vibration)
+            put("overlay", Settings.overlay); put("cardBottom", Settings.cardBottom); put("notifyShow", Settings.notifyShow); put("sound", Settings.sound); put("vibration", Settings.vibration)
             put("notifications", Settings.notifications); put("homeOverride", Settings.homeOverride)
             put("robotNotes", Settings.robotNotes); put("presenceNotes", Settings.presenceNotes); put("wasteNotes", Settings.wasteNotes)
             put("flightSpecial", Settings.flightSpecial); put("flightOverhead", Settings.flightOverhead); put("flightSky", Settings.flightSky); put("flightPrivate", Settings.flightPrivate)
@@ -126,7 +126,7 @@ object Transfer {
         fun int(k: String) = (b[k] as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
         fun str(k: String) = (b[k] as? JsonPrimitive)?.contentOrNull
         flag("landscape")?.let { Settings.landscape = it }; flag("flipClock")?.let { Settings.flipClock = it }; flag("stationClock")?.let { Settings.stationClock = it }
-        flag("overlay")?.let { Settings.overlay = it }; flag("robotNotes")?.let { Settings.robotNotes = it }; flag("presenceNotes")?.let { Settings.presenceNotes = it }; flag("wasteNotes")?.let { Settings.wasteNotes = it }; flag("notifyShow")?.let { Settings.notifyShow = it }; flag("sound")?.let { Settings.sound = it }
+        flag("overlay")?.let { Settings.overlay = it }; flag("cardBottom")?.let { Settings.cardBottom = it }; flag("robotNotes")?.let { Settings.robotNotes = it }; flag("presenceNotes")?.let { Settings.presenceNotes = it }; flag("wasteNotes")?.let { Settings.wasteNotes = it }; flag("notifyShow")?.let { Settings.notifyShow = it }; flag("sound")?.let { Settings.sound = it }
         flag("vibration")?.let { Settings.vibration = it }; flag("notifications")?.let { Settings.notifications = it }; flag("homeOverride")?.let { Settings.homeOverride = it }
         flag("flightSpecial")?.let { Settings.flightSpecial = it }; flag("flightOverhead")?.let { Settings.flightOverhead = it }
         flag("flightSky")?.let { Settings.flightSky = it }; flag("flightPrivate")?.let { Settings.flightPrivate = it }

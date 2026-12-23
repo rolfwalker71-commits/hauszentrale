@@ -142,7 +142,11 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
     Group("Warnungen") {
                 var chip by remember { mutableStateOf(Settings.alertChip) }
                 Toggle("Chip «Warnungen» oben", "Auf der Startseite «Alles in Ordnung» bzw. «2 Warnungen»; die Liste bleibt über die Kacheln erreichbar", chip) { chip = it; Settings.alertChip = it }
-                if (tv) Toggle("Einblendung über laufenden Apps", "Karte oben rechts, verschwindet nach einigen Sekunden (Zurück schliesst sie sofort)", Settings.overlay) { Settings.overlay = it }
+                if (tv) Toggle("Einblendung über laufenden Apps", "Karte unten oder oben rechts, verschwindet nach einigen Sekunden (Zurück schliesst sie sofort)", Settings.overlay) { Settings.overlay = it }
+                if (tv && Settings.overlay) {
+                    var bottom by remember { mutableStateOf(Settings.cardBottom) }
+                    Toggle("Karten unten rechts", if (bottom) "Benachrichtigungen und Meldungen erscheinen unten rechts" else "aus: oben rechts", bottom) { bottom = it; Settings.cardBottom = it }
+                }
                 if (tv) Toggle("Wischroboter-Status einblenden", "Wenn er etwas Neues tut: putzt, wäscht Mopp, fährt zur Station, lädt …", Settings.robotNotes) { Settings.robotNotes = it }
                 if (tv) Toggle("Heimkommen melden", "Wenn eine Person aus «Wer ist daheim» (Seite Netzwerk) heimkommt", Settings.presenceNotes) { Settings.presenceNotes = it }
                 if (tv) Toggle("Wochenbericht Homelab", "Sonntags zwischen 18:00 und 21:30 einmal: Backups, Speicher der Woche, Temperaturen, Warnungen", Settings.weekReport) { Settings.weekReport = it }

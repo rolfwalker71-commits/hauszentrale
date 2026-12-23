@@ -62,6 +62,7 @@ object Settings {
         haPhones = p.getString("haPhones", "")!!.split(',').filter { it.isNotBlank() }
         haBatteryAt = p.getInt("haBatteryAt", 15)
         paperlessUrl = p.getString("paperlessUrl", "")!!
+        cardBottom = p.getBoolean("cardBottom", true)
         flightServer = p.getString("flightServer", "")!!
         flightSpecial = p.getBoolean("flightSpecial", true)
         flightPhotos = p.getBoolean("flightPhotos", true)
@@ -191,6 +192,8 @@ object Settings {
     var haBatteryAt by prefI("haBatteryAt", 15)
     /** Paperless-ngx address; API token and code are in [Secrets]. */
     var paperlessUrl by pref("paperlessUrl", "")
+    /** TV: cards over running apps at the bottom right (else top right). */
+    var cardBottom by prefB("cardBottom", true)
 
     /** Überflug server (Docker) for the aircraft around the house; its access key is in [Secrets]. */
     var flightServer by pref("flightServer", "")

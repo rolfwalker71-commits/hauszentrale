@@ -46,6 +46,8 @@ object StatusOverlay {
     @Volatile var occupiesTopRight = false
     /** Height (dp) the bar takes at the top edge, so warning cards go below it. */
     @Volatile var topReserve = 0
+    /** Room the bar takes at the bottom (dp), so cards at the bottom right sit above it. */
+    @Volatile var bottomReserve = 0
     /** Chips in the band have no frame and no own background: they sit straight on the dark band. */
     private var inBand = false
         private set
@@ -276,11 +278,12 @@ object StatusOverlay {
         } else runCatching { wm.updateViewLayout(root, lp) }
         occupiesTopRight = cn == 0
         topReserve = if (band && top) 42 else if (cn == 0) 62 else 0
+        bottomReserve = if (band && !top) 42 else if (cn == 2) 62 else 0
     }
 
     private fun remove() {
         view?.let { v -> runCatching { app.getSystemService(WindowManager::class.java).removeView(v) } }
-        view = null; lastSignature = ""; occupiesTopRight = false; topReserve = 0
+        view = null; lastSignature = ""; occupiesTopRight = false; topReserve = 0; bottomReserve = 0
     }
 
     private val DAYS = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
