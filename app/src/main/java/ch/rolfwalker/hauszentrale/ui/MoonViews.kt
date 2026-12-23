@@ -124,6 +124,19 @@ fun MoonBox(modifier: Modifier) {
 /** Full or new moon today, for the header; null on other days. */
 fun moonToday(): Moon.Event? = Moon.eventOn(LocalDate.now())
 
+/** Start page: the moon as a chip, e.g. "Zunehmend 85 % · Vollmond Sa". */
+@Composable
+fun MoonLinePill(illum: Double, waxing: Boolean, line: String) {
+    Row(
+        Modifier.background(Hz.glass, RoundedCornerShape(50)).border(1.dp, moonLight.copy(alpha = 0.35f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(13.dp)) { drawMoon(center, size.minDimension / 2, illum, waxing, Color(0xFF4A5060)) }
+        Spacer(Modifier.width(6.dp))
+        Text(line, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = Hz.text, maxLines = 1)
+    }
+}
+
 @Composable
 fun MoonPill(e: Moon.Event) {
     Row(

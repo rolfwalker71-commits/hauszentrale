@@ -173,20 +173,7 @@ object StatusOverlay {
             sig.append("b${b.name}${b.pct}")
         }
 
-        // collection of tomorrow, the evening before
-        val hour = java.time.LocalTime.now().hour
-        val pickup = if (!own && Settings.statusWaste && hour in 18..22)
-            ch.rolfwalker.hauszentrale.home.Waste.state.value.firstOrNull { it.date == java.time.LocalDate.now().plusDays(1) } else null
-        if (pickup != null) {
-            items += pill(Color.rgb(120, 200, 110)) {
-                pickup.kinds.take(3).forEach { k ->
-                    addView(View(app).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(k.color.toInt()) } },
-                        LinearLayout.LayoutParams(dp(8f), dp(8f)).apply { marginEnd = dp(3f) })
-                }
-                addView(text(" Morgen " + pickup.kinds.joinToString(", ") { it.name }.take(36), 13f, Color.WHITE, bold = true))
-            }
-            sig.append("k${pickup.date}${pickup.kinds.size}")
-        }
+        // tomorrow's collection and the moon: only on the start page (chips), not over running apps
 
         // clock
         // clock: big time, weekday and date below, then the weather at home
@@ -208,14 +195,6 @@ object StatusOverlay {
                 }
                 sig.append("w${w.sky}${Math.round(w.temp)}$night")
             }
-        }
-        if (band && Settings.statusMoon) moonLine()?.let { (m, line) ->
-            bandMoon = LinearLayout(app).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(ImageView(app).apply { setImageBitmap(moonGlyph(m.illum, m.waxing, dp(16f))) }, LinearLayout.LayoutParams(dp(16f), dp(16f)))
-                addView(text("  $line", 12f, Color.rgb(215, 220, 230), bold = true))
-            }
-            sig.append("m$line")
         }
         if (!band && !own && Settings.statusClock) {
             val now = java.time.LocalDateTime.now()
@@ -310,7 +289,8 @@ object StatusOverlay {
     private var moonCache: Pair<ch.rolfwalker.hauszentrale.home.Moon.Now, String>? = null
 
     /** Phase and percentage, then the next full/new moon within 3 days, else the moonrise of today (worked out on the box, every 10 minutes). */
-    private fun moonLine(): Pair<ch.rolfwalker.hauszentrale.home.Moon.Now, String>? = runCatching {
+    /** Moon now and a short line (phase, lit share, next full/new moon or moonrise), shared with the start page. */
+    fun moonLine(): Pair<ch.rolfwalker.hauszentrale.home.Moon.Now, String>? = runCatching {
         val now = java.time.Instant.now()
         val key = (now.epochSecond / 600).toString()
         if (key == moonKey) return@runCatching moonCache

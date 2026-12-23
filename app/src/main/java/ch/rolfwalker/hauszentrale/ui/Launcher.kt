@@ -121,9 +121,11 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { SnowPill(Math.round(s.next24).toInt(), s.name) }
                     Spacer(Modifier.width(10.dp))
                 }
-                val moonDay = remember(java.time.LocalDate.now()) { moonToday() }
-                moonDay?.let { e ->
-                    Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { MoonPill(e) }
+                // moon: phase, lit share and the next full/new moon (was in the band over apps before)
+                val moonMinute = remember { mutableStateOf(System.currentTimeMillis() / 600_000) }
+                LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(60_000); moonMinute.value = System.currentTimeMillis() / 600_000 } }
+                remember(moonMinute.value) { ch.rolfwalker.hauszentrale.system.StatusOverlay.moonLine() }?.let { (m, line) ->
+                    Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { MoonLinePill(m.illum, m.waxing, line) }
                     Spacer(Modifier.width(10.dp))
                 }
                 if (travel.civil.any { !it.allClear }) {
