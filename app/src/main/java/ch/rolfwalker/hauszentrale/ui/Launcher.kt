@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
@@ -139,10 +140,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Travel) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { CivilPill(travel) }
                     Spacer(Modifier.width(10.dp))
                 }
-                if (travel.relevantWarnings.isNotEmpty()) {
-                    Focusable({ nav(Screen.Weather) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { WarnPill(travel) }
-                    Spacer(Modifier.width(10.dp))
-                }
+                // weather warnings: in the left column between weather and shift (SidebarWarning)
                 val lamps by ch.rolfwalker.hauszentrale.home.Lamps.state.collectAsStateWithLifecycle()
                 if (lamps.configured) {
                     Focusable({ nav(Screen.Lights) }, shape = RoundedCornerShape(50), focusScale = 1.06f) { LightPill(lamps) }
@@ -195,6 +193,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                         if (ch.rolfwalker.hauszentrale.data.Settings.flipClock) FlipClock(96.dp) else AnalogClock(150.dp)
                     }
                     Focusable({ nav(Screen.Weather) }, Modifier.fillMaxWidth(), focusScale = 1.03f) { WeatherCard(house.weather, Modifier.fillMaxWidth(), compact = true) }
+                    if (travel.relevantWarnings.isNotEmpty()) SidebarWarning(travel) { nav(Screen.Weather) }
                     if (agenda.configured && ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) SidebarShift(agenda) { nav(Screen.Agenda) }
                     if (bdays.configured) ClockBirthdays(bdays, Modifier.fillMaxWidth())
                     else if (agenda.configured) SidebarAppointments(agenda) { nav(Screen.Agenda) }
@@ -403,6 +402,32 @@ private fun chipIcon(screen: Screen, label: String, robot: String?): Pair<androi
 /** The chip text without its name: "Netzwerk · 29 Geräte" → "29 Geräte", "Proxmox: lädt …" → "lädt …". */
 private fun chipText(label: String, name: String) =
     label.removePrefix(name).trimStart(' ', '·', ':').trim().ifBlank { label }
+
+/** Sidebar: a relevant MeteoSchweiz warning (level 3+, now or within 12 h); OK opens the weather page. */
+@Composable
+private fun SidebarWarning(st: ch.rolfwalker.hauszentrale.home.TravelState, onClick: () -> Unit) {
+    val ws = st.relevantWarnings.sortedByDescending { it.level }
+    val w = ws.firstOrNull() ?: return
+    val c = warnColor(w.level)
+    val now = System.currentTimeMillis()
+    Focusable(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.03f) { f ->
+        Row(
+            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else c.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                .border(1.dp, c.copy(alpha = 0.55f), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Warning, null, tint = c, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("${w.name} · Stufe ${w.level}" + if (ws.size > 1) " +${ws.size - 1}" else "", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    (if (w.from > now) "ab " + Fmt.dayClock(w.from) else "jetzt") + (w.to?.let { " bis " + Fmt.dayClock(it) } ?: "") + " · MeteoSchweiz",
+                    fontSize = 10.5.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
 
 /** Sidebar: tomorrow's shift in one line; OK opens the shift plan. */
 @Composable
