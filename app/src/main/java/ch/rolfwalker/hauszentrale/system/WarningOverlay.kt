@@ -205,7 +205,7 @@ object WarningOverlay {
         ).apply {
             // announcements at the top centre, everything else at the top right
             if (top) { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = dp(ctx, 40) }
-            else if (Settings.cardBottom) { gravity = Gravity.BOTTOM or Gravity.END; x = dp(ctx, 48); y = dp(ctx, maxOf(32, StatusOverlay.bottomReserve + 8)) }
+            else if (Settings.cardBottom) { gravity = Gravity.BOTTOM or Gravity.END; x = dp(ctx, 22); y = dp(ctx, if (StatusOverlay.bottomReserve > 0) StatusOverlay.bottomReserve + 6 else 16) }
             else { gravity = Gravity.TOP or Gravity.END; x = dp(ctx, 48); y = dp(ctx, maxOf(36, StatusOverlay.topReserve)) }
         }
         runCatching { wm.addView(view, lp); current = view }
