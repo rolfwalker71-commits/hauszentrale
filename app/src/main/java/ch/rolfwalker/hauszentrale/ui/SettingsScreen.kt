@@ -138,6 +138,8 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 }
                 Sec.Warn -> {
     Group("Warnungen") {
+                var chip by remember { mutableStateOf(Settings.alertChip) }
+                Toggle("Chip «Warnungen» oben", "Auf der Startseite «Alles in Ordnung» bzw. «2 Warnungen»; die Liste bleibt über die Kacheln erreichbar", chip) { chip = it; Settings.alertChip = it }
                 if (tv) Toggle("Einblendung über laufenden Apps", "Karte oben rechts, verschwindet nach einigen Sekunden (Zurück schliesst sie sofort)", Settings.overlay) { Settings.overlay = it }
                 if (tv) Toggle("Wischroboter-Status einblenden", "Wenn er etwas Neues tut: putzt, wäscht Mopp, fährt zur Station, lädt …", Settings.robotNotes) { Settings.robotNotes = it }
                 if (tv) Toggle("Heimkommen melden", "Wenn eine Person aus «Wer ist daheim» (Seite Netzwerk) heimkommt", Settings.presenceNotes) { Settings.presenceNotes = it }

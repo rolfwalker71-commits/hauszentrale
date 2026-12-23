@@ -57,6 +57,7 @@ object Settings {
         callPause = p.getBoolean("callPause", true)
         statusFoehn = p.getBoolean("statusFoehn", true)
         statusSynology = p.getBoolean("statusSynology", false)
+        alertChip = p.getBoolean("alertChip", false)
         flightServer = p.getString("flightServer", "")!!
         flightSpecial = p.getBoolean("flightSpecial", true)
         flightPhotos = p.getBoolean("flightPhotos", true)
@@ -176,6 +177,8 @@ object Settings {
     var statusFoehn by prefB("statusFoehn", true)
     /** TV: Synology warnings count in the red dot of the status bar (off: only Proxmox, network, robot). */
     var statusSynology by prefB("statusSynology", false)
+    /** Start page: the chip «Alles in Ordnung / n Warnungen» at the top. */
+    var alertChip by prefB("alertChip", false)
 
     /** Überflug server (Docker) for the aircraft around the house; its access key is in [Secrets]. */
     var flightServer by pref("flightServer", "")

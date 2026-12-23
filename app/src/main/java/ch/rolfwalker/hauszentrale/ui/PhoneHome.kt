@@ -71,7 +71,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                 }
             }
             val n = ch.rolfwalker.hauszentrale.home.HouseMonitor.shown(house.alerts).size
-            if (house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
+            if (ch.rolfwalker.hauszentrale.data.Settings.alertChip && (house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured)) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
                 Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
             }
             val pickups by ch.rolfwalker.hauszentrale.home.Waste.state.collectAsStateWithLifecycle()
