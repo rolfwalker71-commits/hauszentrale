@@ -52,6 +52,9 @@ object Birthdays {
     fun user(i: Int) = if (i == 0) Settings.carddav1User else Settings.carddav2User
     fun accountConfigured(i: Int) = url(i).startsWith("https://") && user(i).isNotBlank() && Secrets.has(secretId(i))
     fun configured() = (0 until ACCOUNTS).any { accountConfigured(it) }
+    /** Read and shown only when switched on in the settings; the accounts still serve as calendar login. */
+    fun active() = ch.rolfwalker.hauszentrale.data.Settings.birthdays && configured()
+    fun off() { loaded = false; _state.value = State() }
 
     /** Upcoming birthdays, today first. */
     fun upcoming(n: Int = 50, today: LocalDate = LocalDate.now()) = _state.value.list.sortedWith(compareBy({ it.daysUntil(today) }, { it.name })).take(n)
@@ -60,7 +63,7 @@ object Birthdays {
     suspend fun tick(ctx: Context) {
         if (demoOn) return
         val prefs = ctx.getSharedPreferences("birthdays", Context.MODE_PRIVATE)
-        if (!configured()) { _state.value = State(); return }
+        if (!active()) { _state.value = State(); return }
         if (!loaded) {
             loaded = true
             prefs.getString("data", null)?.let { _state.value = State(true, decode(it), null, prefs.getLong("at", 0)) }
@@ -80,7 +83,7 @@ object Birthdays {
 
     /** Loads all accounts now; returns an error text or null. Keeps the old list if nothing could be read. */
     suspend fun refresh(ctx: Context): String? = withContext(Dispatchers.IO) {
-        if (!configured()) { _state.value = State(); return@withContext null }
+        if (!active()) { _state.value = State(); return@withContext null }
         val all = mutableListOf<Birthday>()
         val errors = mutableListOf<String>()
         var anyOk = false
@@ -119,7 +122,7 @@ object Birthdays {
     fun reset(ctx: Context) {
         loaded = false
         ctx.getSharedPreferences("birthdays", Context.MODE_PRIVATE).edit().clear().apply()
-        _state.value = State(configured())
+        _state.value = State(active())
     }
 
     // --- CardDAV ---

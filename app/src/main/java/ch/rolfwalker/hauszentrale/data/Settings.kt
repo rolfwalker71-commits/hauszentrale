@@ -199,6 +199,8 @@ object Settings {
     var statusRain by prefB("statusRain", true)
     /** TV start page: «Guten Morgen» card from 05:00 to 09:00 (weather, shift, appointments, collection, birthdays, next connection). */
     var morningCard by prefB("morningCard", true)
+    /** Birthdays from the address books: read and shown only when switched on (off since 23.12.2026). */
+    var birthdays by prefB("birthdays", false)
     /** Sunday evening: homelab week report as a card over the picture. */
     var weekReport by prefB("weekReport", true)
     /** Band of the status bar: moon phase, illumination and the next full/new moon or moonrise. */

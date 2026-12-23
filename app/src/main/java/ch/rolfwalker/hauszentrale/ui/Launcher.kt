@@ -188,6 +188,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Focusable({ nav(Screen.Weather) }, Modifier.fillMaxWidth(), focusScale = 1.03f) { WeatherCard(house.weather, Modifier.fillMaxWidth(), compact = true) }
                     if (agenda.configured && ch.rolfwalker.hauszentrale.home.Agenda.hasShifts()) SidebarShift(agenda) { nav(Screen.Agenda) }
                     if (bdays.configured) ClockBirthdays(bdays, Modifier.fillMaxWidth())
+                    else if (agenda.configured) SidebarAppointments(agenda) { nav(Screen.Agenda) }
                 }
                 // right side
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -394,6 +395,38 @@ private fun SidebarShift(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onCli
                 if (e != null && !e.allDay) Text(A.timeText(e), fontSize = 12.sp, color = Hz.muted, maxLines = 1, softWrap = false)
             }
           }
+        }
+    }
+}
+
+/** The next two appointments of the chosen calendars, under the shift card. */
+@Composable
+private fun SidebarAppointments(st: ch.rolfwalker.hauszentrale.home.Agenda.State, onClick: () -> Unit) {
+    val A = ch.rolfwalker.hauszentrale.home.Agenda
+    val today = java.time.LocalDate.now()
+    val next = remember(st, today) { A.upcoming(30, st).take(2) }
+    if (next.isEmpty()) return
+    Focusable(onClick, Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), focusScale = 1.03f) { f ->
+        Column(
+            Modifier.fillMaxWidth().background(if (f) Hz.accent.copy(alpha = 0.3f) else Color(0x14FFFFFF), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Text("Termine", fontSize = 10.5.sp, color = Hz.muted, maxLines = 1)
+            next.forEach { e ->
+                val d = e.start.toLocalDate().let { if (e.allDay && it.isBefore(today)) today else it }
+                val day = when (d) {
+                    today -> "heute"; today.plusDays(1) -> "morgen"
+                    else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EE dd.MM.", java.util.Locale("de", "CH"))).replace(".,", ".")
+                }
+                val time = if (e.allDay) "" else " " + e.start.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Dot(e.color?.let { Color(it) } ?: Hz.blue, 7.dp)
+                    Spacer(Modifier.width(7.dp))
+                    Text(e.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(6.dp))
+                    Text(day + time, fontSize = 11.sp, color = Hz.muted, maxLines = 1, softWrap = false)
+                }
+            }
         }
     }
 }

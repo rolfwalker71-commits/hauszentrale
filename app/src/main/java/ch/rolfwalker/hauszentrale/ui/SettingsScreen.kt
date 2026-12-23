@@ -873,7 +873,12 @@ private fun BirthdaySettings(tv: Boolean) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val B = ch.rolfwalker.hauszentrale.home.Birthdays
     Group("Geburtstage (Adressbuch, CardDAV)") {
-        Text("Bis zu zwei Adressbücher, zum Beispiel Hetzner-Webmail (https://webmail.your-server.de/rpc/, Benutzer ist die Mailadresse). Die Box liest die Kontakte einmal am Tag und behält nur Name und Geburtstag.", fontSize = 10.5.sp, color = Hz.muted)
+        Text("Bis zu zwei Adressbücher, zum Beispiel Hetzner-Webmail (https://webmail.your-server.de/rpc/, Benutzer ist die Mailadresse). Die Box liest die Kontakte einmal am Tag und behält nur Name und Geburtstag. Die Anmeldung dient auch dem Kalender.", fontSize = 10.5.sp, color = Hz.muted)
+        var bdOn by remember { mutableStateOf(Settings.birthdays) }
+        Toggle("Geburtstage abgleichen und anzeigen", "Aus: keine Geburtstage auf Startseite, Bildschirmschoner und in Meldungen, das Adressbuch wird nicht gelesen", bdOn) {
+            bdOn = it; Settings.birthdays = it
+            if (it) { B.reload(); scope.launch { B.refresh(ctx) } } else B.off()
+        }
         for (i in 0 until B.ACCOUNTS) {
             var url by remember { mutableStateOf(B.url(i)) }
             var user by remember { mutableStateOf(B.user(i)) }
