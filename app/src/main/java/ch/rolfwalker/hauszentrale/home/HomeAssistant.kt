@@ -144,7 +144,7 @@ object HomeAssistant {
     /** Sensor suffixes the app reads, as the companion app names them. */
     private val SUFFIXES = listOf(
         "battery_level", "battery_state", "charger_type", "battery_temperature", "battery_health", "battery_cycles", "battery_power",
-        "remaining_charge_time", "next_alarm", "wifi_connection", "wifi_state", "network_type", "wifi_signal_strength", "interactive",
+        "remaining_charge_time", "next_alarm", "wifi_connection", "wifi_state", "network_type", "wifi_signal_strength", "wifi_frequency", "wifi_link_speed", "hotspot_state", "interactive",
         "android_auto", "detected_activity", "ringer_mode", "do_not_disturb_sensor", "power_save", "bluetooth_connection",
         "internal_storage", "last_reboot",
     )
@@ -170,7 +170,7 @@ object HomeAssistant {
             ents.forEach { e ->
                 val domain = e.substringBefore('.')
                 if (domain == "device_tracker") out.putIfAbsent("device_tracker.$id", e)
-                SUFFIXES.firstOrNull { e.endsWith("_$it") }?.let { suf -> out.putIfAbsent("$domain.${id}_$suf", e) }
+                SUFFIXES.firstOrNull { e.replace("_wi_fi_", "_wifi_").replace("_battery_cycle_count", "_battery_cycles").endsWith("_$it") }?.let { suf -> out.putIfAbsent("$domain.${id}_$suf", e) }
             }
             val renamed = ents.count { !it.substringAfter('.').startsWith(id) }
             android.util.Log.i("HzHA", "$id: ${ents.size} Sensoren am Gerät" + (if (renamed > 0) ", $renamed mit anderem Namen" else ""))
@@ -200,7 +200,10 @@ object HomeAssistant {
     internal fun parse(body: String, alias: Map<String, String> = emptyMap()): List<Phone> {
         val all = json.parseToJsonElement(body).jsonArray.mapNotNull { it as? JsonObject }
         val real = all.associateBy { (it["entity_id"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
-        val byId = real + alias.mapNotNull { (k, v) -> real[v]?.let { k to it } }.filter { it.first !in real }
+        // newer companion apps name some sensors differently ("wi_fi_" instead of "wifi_"): map them to one name
+        val renames = listOf("_wi_fi_" to "_wifi_", "_battery_cycle_count" to "_battery_cycles")
+        val alt = real.keys.mapNotNull { k -> renames.firstOrNull { k.contains(it.first) }?.let { (a, b) -> k.replace(a, b) to real.getValue(k) } }
+        val byId = real + (alias.mapNotNull { (k, v) -> real[v]?.let { k to it } } + alt).filter { it.first !in real }
         fun st(o: JsonObject?) = (o?.get("state") as? JsonPrimitive)?.contentOrNull?.takeIf { it != "unavailable" && it != "unknown" && it.isNotBlank() }
         fun attr(o: JsonObject?, k: String) = (o?.get("attributes") as? JsonObject)?.get(k)?.let { it as? JsonPrimitive }?.contentOrNull
         // companion app phones: a battery level together with a battery state of the same device
@@ -235,6 +238,12 @@ object HomeAssistant {
                 st(byId["sensor.${id}_wifi_signal_strength"])?.toDoubleOrNull()?.let { dbm ->
                     add("WLAN-Signal" to "${dbm.toInt()} dBm (" + when { dbm >= -60 -> "gut"; dbm >= -72 -> "mittel"; else -> "schwach" } + ")") }
                 if (netType != null && netType != "wifi") add("Netz" to when (netType) { "cellular" -> "mobil"; "ethernet" -> "LAN"; "none", "unavailable" -> "keins"; else -> netType })
+                if (ssid != null || netType == "wifi") {
+                    val ghz = st(byId["sensor.${id}_wifi_frequency"])?.toDoubleOrNull()?.let { if (it > 5900) "6 GHz" else if (it > 4000) "5 GHz" else "2,4 GHz" }
+                    val mbit = st(byId["sensor.${id}_wifi_link_speed"])?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 }?.let { "$it Mbit/s" }
+                    listOfNotNull(ghz, mbit).joinToString(", ").takeIf { it.isNotEmpty() }?.let { add("WLAN" to it) }
+                }
+                if (st(byId["binary_sensor.${id}_hotspot_state"]) == "on") add("Hotspot" to "an")
                 st(byId["sensor.${id}_bluetooth_connection"])?.toIntOrNull()?.takeIf { it > 0 }?.let { add("Bluetooth" to "$it verbunden") }
                 st(byId["sensor.${id}_internal_storage"])?.toDoubleOrNull()?.let { v ->
                     add("Speicher" to (if (unit("sensor.${id}_internal_storage") == "%") "${v.toInt()} % frei" else "%.1f %s frei".format(v, unit("sensor.${id}_internal_storage")).trim())) }
