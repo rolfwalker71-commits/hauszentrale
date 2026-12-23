@@ -149,13 +149,20 @@ private fun PhoneCard(p: HomeAssistant.Phone, modifier: Modifier = Modifier) {
                 Text(when (p.batteryState) {
                     "charging" -> "lädt"; "full" -> "voll, am Ladegerät"; "not_charging" -> "am Ladegerät, lädt nicht"; "discharging" -> "Akku"; else -> p.batteryState ?: "–"
                 }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (low) Hz.warnText else Hz.text)
-                Text(if (p.wifi != null) "im WLAN" + (if (p.wifi.isNotEmpty()) " ${p.wifi}" else "") else "nicht im WLAN", fontSize = 12.sp, color = if (p.wifi != null) Hz.okText else Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val where = when {
+                    p.wifi != null -> "im WLAN" + (if (p.wifi.isNotEmpty()) " ${p.wifi}" else "")
+                    p.wifiKnown -> "nicht im WLAN"
+                    else -> null
+                }
+                val line = listOfNotNull(p.place, where).joinToString(" · ").ifBlank { "Ort unbekannt" }
+                Text(line, fontSize = 12.sp, color = if (p.wifi != null || p.place == "Zuhause") Hz.okText else Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(Modifier.fillMaxWidth().background(Color(0x0FFFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text("Wecker", fontSize = 12.sp, color = Hz.muted, modifier = Modifier.weight(1f))
             Text(p.nextAlarm?.let { whenText(it) } ?: "keiner", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
         }
+        if (p.extras.isNotEmpty()) Text(p.extras.take(3).joinToString(" · ") { it.second }, fontSize = 11.5.sp, color = Hz.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text("gemeldet ${agoText(p.updated)}", fontSize = 10.5.sp, color = Hz.faint)
     }
 }
@@ -190,6 +197,9 @@ private fun PhoneDetail(p: HomeAssistant.Phone, tv: Boolean, onBack: () -> Unit)
             )
             Text(facts.joinToString(" · "), fontSize = 13.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        val more = listOfNotNull(p.place?.let { "Ort" to it }) + p.extras
+        if (more.isNotEmpty()) Text(more.joinToString(" · ") { "${it.first}: ${it.second}" }, fontSize = 12.sp, color = Hz.muted, maxLines = 2,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp))
         Spacer(Modifier.height(8.dp))
         val d = data
         when {
@@ -208,6 +218,10 @@ private fun PhoneDetail(p: HomeAssistant.Phone, tv: Boolean, onBack: () -> Unit)
                     "Grün hinterlegt: am Laden" + (if (screen) " · Streifen unten: Bildschirm an" else " · Bildschirmzeit: Sensor «Interactive» in der Home-Assistant-App einschalten") +
                         (if (temp == null) " · Temperatur: Sensor «Battery temperature» einschalten" else ""),
                     fontSize = 10.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp),
+                )
+                if (p.missing.isNotEmpty()) Text(
+                    "Mehr Infos: in der Home-Assistant-App auf dem Handy unter Einstellungen › Companion App › Sensoren verwalten einschalten: " + p.missing.joinToString(", "),
+                    fontSize = 10.sp, color = Hz.faint, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
             }
         }

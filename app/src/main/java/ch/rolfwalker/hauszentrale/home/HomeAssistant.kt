@@ -51,6 +51,14 @@ object HomeAssistant {
         val chargeMinutes: Int? = null,
         /** Screen on, from binary_sensor.<id>_interactive. */
         val screenOn: Boolean? = null,
+        /** False when the phone reports none of the Wi-Fi sensors, so "not on Wi-Fi" would be a guess. */
+        val wifiKnown: Boolean = true,
+        /** Location from device_tracker.<id>: "Zuhause", "unterwegs" or the zone name. */
+        val place: String? = null,
+        /** Further facts the phone reports (label to value), e.g. ringer mode, storage, activity. */
+        val extras: List<Pair<String, String>> = emptyList(),
+        /** Useful sensors the phone does not report (names as in the Home Assistant app), for a hint. */
+        val missing: List<String> = emptyList(),
     ) {
         val charging get() = batteryState == "charging" || batteryState == "full"
     }
@@ -161,6 +169,38 @@ object HomeAssistant {
             val onWifi = ssid != null || (ssidRaw != null && ssidRaw.startsWith("<") && wifiOn == true) || netType == "wifi" ||
                 (ssidRaw == null && wifiOn == true && netType == null)
             val wifi = ssid ?: if (onWifi) "" else null
+            val wifiKnown = ssidRaw != null || wifiOn != null || netType != null
+            val tracker = byId["device_tracker.$id"]
+            val place = st(tracker)?.let { when (it) { "home" -> "Zuhause"; "not_home" -> "unterwegs"; else -> it.replaceFirstChar { c -> c.uppercase() } } }
+            fun unit(e: String) = attr(byId[e], "unit_of_measurement").orEmpty()
+            val extras = buildList {
+                if (st(byId["binary_sensor.${id}_android_auto"]) == "on") add("Auto" to "Android Auto verbunden")
+                st(byId["sensor.${id}_detected_activity"])?.let { a -> when (a) {
+                    "still" -> "ruhig"; "walking", "on_foot" -> "zu Fuss"; "running" -> "rennt"; "on_bicycle" -> "auf dem Velo"; "in_vehicle" -> "im Fahrzeug"; else -> null
+                }?.let { add("Aktivität" to it) } }
+                st(byId["sensor.${id}_ringer_mode"])?.let { r -> add("Ton" to when (r) { "normal" -> "Klingeln"; "vibrate" -> "Vibration"; "silent" -> "lautlos"; else -> r }) }
+                st(byId["sensor.${id}_do_not_disturb_sensor"])?.takeIf { it != "off" }?.let { d -> add("Nicht stören" to when (d) {
+                    "priority_only" -> "nur Wichtiges"; "total_silence" -> "absolute Ruhe"; "alarms_only" -> "nur Wecker"; else -> d }) }
+                if (st(byId["binary_sensor.${id}_power_save"]) == "on") add("Energiesparen" to "an")
+                st(byId["sensor.${id}_wifi_signal_strength"])?.toDoubleOrNull()?.let { dbm ->
+                    add("WLAN-Signal" to "${dbm.toInt()} dBm (" + when { dbm >= -60 -> "gut"; dbm >= -72 -> "mittel"; else -> "schwach" } + ")") }
+                if (netType != null && netType != "wifi") add("Netz" to when (netType) { "cellular" -> "mobil"; "ethernet" -> "LAN"; "none", "unavailable" -> "keins"; else -> netType })
+                st(byId["sensor.${id}_bluetooth_connection"])?.toIntOrNull()?.takeIf { it > 0 }?.let { add("Bluetooth" to "$it verbunden") }
+                st(byId["sensor.${id}_internal_storage"])?.toDoubleOrNull()?.let { v ->
+                    add("Speicher" to (if (unit("sensor.${id}_internal_storage") == "%") "${v.toInt()} % frei" else "%.1f %s frei".format(v, unit("sensor.${id}_internal_storage")).trim())) }
+                st(byId["sensor.${id}_last_reboot"])?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }?.let { t ->
+                    add("Neustart" to t.atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))) }
+            }
+            val missing = listOfNotNull(
+                "Wi-Fi Connection".takeIf { ssidRaw == null },
+                "Next Alarm".takeIf { "sensor.${id}_next_alarm" !in byId },
+                "Interactive".takeIf { "binary_sensor.${id}_interactive" !in byId },
+                "Battery Temperature".takeIf { "sensor.${id}_battery_temperature" !in byId },
+                "Ringer Mode".takeIf { "sensor.${id}_ringer_mode" !in byId },
+                "Do Not Disturb".takeIf { "sensor.${id}_do_not_disturb_sensor" !in byId },
+                "Detected Activity".takeIf { "sensor.${id}_detected_activity" !in byId },
+                "Storage".takeIf { "sensor.${id}_internal_storage" !in byId },
+            )
             android.util.Log.i("HzHA", "$id WLAN: ssid=${if (ssidRaw == null) "fehlt" else if (ssid == null) ssidRaw.take(20) else "ok"}, " +
                 "wifi_state=${wifiOn ?: "fehlt"}, network_type=${netType ?: "fehlt"}")
             Phone(
@@ -177,6 +217,10 @@ object HomeAssistant {
                 power = st(byId["sensor.${id}_battery_power"])?.toDoubleOrNull(),
                 chargeMinutes = st(byId["sensor.${id}_remaining_charge_time"])?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 },
                 screenOn = st(byId["binary_sensor.${id}_interactive"])?.let { it == "on" },
+                wifiKnown = wifiKnown,
+                place = place,
+                extras = extras,
+                missing = missing,
                 updated = (lvl?.get("last_updated") as? JsonPrimitive)?.contentOrNull?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() },
             )
         }.sortedBy { it.name.lowercase() }
