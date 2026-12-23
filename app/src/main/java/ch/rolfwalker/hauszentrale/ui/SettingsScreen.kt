@@ -803,7 +803,7 @@ private fun HomeAssistantSettings() {
             Text("Angezeigte Handys", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
             Text("Keines gewählt heisst: alle. Gilt für diese Box.", fontSize = 10.5.sp, color = Hz.muted)
             st.phones.forEach { p ->
-                Toggle(p.name, listOfNotNull(p.battery?.let { "Akku $it %" }, p.wifi?.let { "WLAN $it" }).joinToString(" · ").ifBlank { null }, p.id in chosen) { on ->
+                Toggle(p.name, listOfNotNull(p.battery?.let { "Akku $it %" }, p.wifi?.let { "WLAN $it".trim() }).joinToString(" · ").ifBlank { null }, p.id in chosen) { on ->
                     chosen = if (on) chosen + p.id else chosen - p.id; Settings.haPhones = chosen.toList()
                     ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh()
                 }

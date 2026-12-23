@@ -149,7 +149,7 @@ private fun PhoneCard(p: HomeAssistant.Phone, modifier: Modifier = Modifier) {
                 Text(when (p.batteryState) {
                     "charging" -> "lädt"; "full" -> "voll, am Ladegerät"; "not_charging" -> "am Ladegerät, lädt nicht"; "discharging" -> "Akku"; else -> p.batteryState ?: "–"
                 }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (low) Hz.warnText else Hz.text)
-                Text(if (p.wifi != null) "Zuhause · WLAN ${p.wifi}" else "nicht im WLAN", fontSize = 12.sp, color = if (p.wifi != null) Hz.okText else Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (p.wifi != null) "im WLAN" + (if (p.wifi.isNotEmpty()) " ${p.wifi}" else "") else "nicht im WLAN", fontSize = 12.sp, color = if (p.wifi != null) Hz.okText else Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(Modifier.fillMaxWidth().background(Color(0x0FFFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {

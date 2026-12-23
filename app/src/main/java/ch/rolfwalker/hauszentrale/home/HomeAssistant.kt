@@ -152,7 +152,17 @@ object HomeAssistant {
             if (stateKey !in byId) return@mapNotNull null
             val lvl = byId[key]
             val alarm = st(byId["sensor.${id}_next_alarm"])?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
-            val wifi = st(byId["sensor.${id}_wifi_connection"])?.takeIf { !it.startsWith("<") }
+            // SSID needs the "Wi-Fi Connection" sensor plus location permission on the phone; without it the app reports
+            // "<unknown ssid>". Fall back to "Wi-Fi State" or the network type, then shown as plain "WLAN" (empty string).
+            val ssidRaw = st(byId["sensor.${id}_wifi_connection"])
+            val ssid = ssidRaw?.takeIf { !it.startsWith("<") }
+            val wifiOn = st(byId["binary_sensor.${id}_wifi_state"])?.let { it == "on" }
+            val netType = st(byId["sensor.${id}_network_type"])?.lowercase()
+            val onWifi = ssid != null || (ssidRaw != null && ssidRaw.startsWith("<") && wifiOn == true) || netType == "wifi" ||
+                (ssidRaw == null && wifiOn == true && netType == null)
+            val wifi = ssid ?: if (onWifi) "" else null
+            android.util.Log.i("HzHA", "$id WLAN: ssid=${if (ssidRaw == null) "fehlt" else if (ssid == null) ssidRaw.take(20) else "ok"}, " +
+                "wifi_state=${wifiOn ?: "fehlt"}, network_type=${netType ?: "fehlt"}")
             Phone(
                 id = id,
                 name = deviceName(attr(lvl, "friendly_name"), id),
