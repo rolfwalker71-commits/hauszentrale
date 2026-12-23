@@ -20,6 +20,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import java.time.Instant
 import java.time.OffsetDateTime
@@ -126,11 +127,59 @@ object HomeAssistant {
             if (!r.isSuccessful) error("Home Assistant meldet ${r.code}")
             r.body?.string().orEmpty()
         }
-        if (!inventoryDone) { inventoryDone = true; runCatching { inventory(body) } }
-        parse(body)
+        val count = Regex("\"entity_id\"").findAll(body).count()
+        if (count != inventoryCount) { inventoryCount = count; runCatching { inventory(body) } }
+        if (System.currentTimeMillis() - aliasAt > 10 * 60_000L || count != aliasCount) {
+            runCatching { aliases = deviceAliases(base, token, body) }.onFailure { android.util.Log.w("HzHA", "Geräte-Zuordnung: ${it.message}") }
+            aliasAt = System.currentTimeMillis(); aliasCount = count
+        }
+        parse(body, aliases)
     }
 
-    @Volatile private var inventoryDone = false
+    @Volatile private var inventoryCount = -1
+    @Volatile private var aliases: Map<String, String> = emptyMap()
+    @Volatile private var aliasAt = 0L
+    @Volatile private var aliasCount = -1
+
+    /** Sensor suffixes the app reads, as the companion app names them. */
+    private val SUFFIXES = listOf(
+        "battery_level", "battery_state", "charger_type", "battery_temperature", "battery_health", "battery_cycles", "battery_power",
+        "remaining_charge_time", "next_alarm", "wifi_connection", "wifi_state", "network_type", "wifi_signal_strength", "interactive",
+        "android_auto", "detected_activity", "ringer_mode", "do_not_disturb_sensor", "power_save", "bluetooth_connection",
+        "internal_storage", "last_reboot",
+    )
+
+    /**
+     * Entities of one phone do not always share a prefix: after renaming the device in Home Assistant, new sensors get the
+     * new name (sensor.galaxy_…) while old ones keep theirs (sensor.samsung_…). Ask Home Assistant per phone which entities
+     * belong to its device and map "domain.<id>_<suffix>" (id from the battery level) to the real entity id.
+     */
+    private fun deviceAliases(base: String, token: String, body: String): Map<String, String> {
+        val tpl = "{% for s in states.sensor if s.entity_id.endswith('_battery_level') %}{{ s.entity_id }}={{ device_entities(device_id(s.entity_id)) | join(',') }}\n{% endfor %}"
+        val payload = kotlinx.serialization.json.buildJsonObject { put("template", JsonPrimitive(tpl)) }.toString()
+        val req = Request.Builder().url("$base/api/template").header("Authorization", "Bearer $token").header("User-Agent", Http.USER_AGENT)
+            .post(okhttp3.RequestBody.create("application/json".toMediaType(), payload)).build()
+        val text = Http.lan(null, timeoutSeconds = 10).first.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) error("Vorlage: ${r.code}"); r.body?.string().orEmpty()
+        }
+        val out = mutableMapOf<String, String>()
+        text.lines().forEach { line ->
+            val key = line.substringBefore('=', "").trim(); if (!key.endsWith("_battery_level")) return@forEach
+            val id = key.removePrefix("sensor.").removeSuffix("_battery_level")
+            val ents = line.substringAfter('=').split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            ents.forEach { e ->
+                val domain = e.substringBefore('.')
+                if (domain == "device_tracker") out.putIfAbsent("device_tracker.$id", e)
+                SUFFIXES.firstOrNull { e.endsWith("_$it") }?.let { suf -> out.putIfAbsent("$domain.${id}_$suf", e) }
+            }
+            val renamed = ents.count { !it.substringAfter('.').startsWith(id) }
+            android.util.Log.i("HzHA", "$id: ${ents.size} Sensoren am Gerät" + (if (renamed > 0) ", $renamed mit anderem Namen" else ""))
+        }
+        return out.filter { (k, v) -> k != v }
+    }
+
+    /** Real entity id for "domain.<id>_<suffix>" (see [deviceAliases]). */
+    fun entity(canonical: String) = aliases[canonical] ?: canonical
 
     /**
      * Once per start: what Home Assistant knows, as log lines (tag HzHAInv): per entity its domain, device class,
@@ -148,13 +197,14 @@ object HomeAssistant {
         }
     }
 
-    internal fun parse(body: String): List<Phone> {
+    internal fun parse(body: String, alias: Map<String, String> = emptyMap()): List<Phone> {
         val all = json.parseToJsonElement(body).jsonArray.mapNotNull { it as? JsonObject }
-        val byId = all.associateBy { (it["entity_id"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
+        val real = all.associateBy { (it["entity_id"] as? JsonPrimitive)?.contentOrNull.orEmpty() }
+        val byId = real + alias.mapNotNull { (k, v) -> real[v]?.let { k to it } }.filter { it.first !in real }
         fun st(o: JsonObject?) = (o?.get("state") as? JsonPrimitive)?.contentOrNull?.takeIf { it != "unavailable" && it != "unknown" && it.isNotBlank() }
         fun attr(o: JsonObject?, k: String) = (o?.get("attributes") as? JsonObject)?.get(k)?.let { it as? JsonPrimitive }?.contentOrNull
         // companion app phones: a battery level together with a battery state of the same device
-        return byId.keys.filter { it.startsWith("sensor.") && it.endsWith("_battery_level") }.mapNotNull { key ->
+        return real.keys.filter { it.startsWith("sensor.") && it.endsWith("_battery_level") }.mapNotNull { key ->
             val id = key.removePrefix("sensor.").removeSuffix("_battery_level")
             val stateKey = "sensor.${id}_battery_state"
             if (stateKey !in byId) return@mapNotNull null
@@ -234,8 +284,10 @@ object HomeAssistant {
      * level, state (charging), charger type, temperature and screen on, whichever exist. Keyed by entity id.
      */
     suspend fun history(phoneId: String, hours: Int): Map<String, Series> = withContext(Dispatchers.IO) {
-        val ids = listOf("sensor.${phoneId}_battery_level", "sensor.${phoneId}_battery_state", "sensor.${phoneId}_charger_type",
+        val canon = listOf("sensor.${phoneId}_battery_level", "sensor.${phoneId}_battery_state", "sensor.${phoneId}_charger_type",
             "sensor.${phoneId}_battery_temperature", "binary_sensor.${phoneId}_interactive")
+        val ids = canon.map { entity(it) }
+        val back = canon.associateBy { entity(it) }
         val start = Instant.now().minusSeconds(hours * 3600L)
         val url = "${base()}/api/history/period/$start?filter_entity_id=${ids.joinToString(",")}&minimal_response&no_attributes&significant_changes_only=0"
         val req = Request.Builder().url(url).header("Authorization", "Bearer ${Secrets.get(Secrets.HA_TOKEN).orEmpty()}").header("User-Agent", Http.USER_AGENT).build()
@@ -243,7 +295,7 @@ object HomeAssistant {
             if (!r.isSuccessful) error("Verlauf: Home Assistant meldet ${r.code}")
             r.body?.string().orEmpty()
         }
-        parseHistory(body)
+        parseHistory(body).mapKeys { (k, _) -> back[k] ?: k }
     }
 
     internal fun parseHistory(body: String): Map<String, Series> =
