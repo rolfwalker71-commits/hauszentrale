@@ -191,9 +191,9 @@ object StatusOverlay {
                 val night = w.sunrise != null && w.sunset != null && (now.isBefore(w.sunrise) || now.isAfter(w.sunset))
                 bandWeather = LinearLayout(app).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(17f))) }, LinearLayout.LayoutParams(dp(17f), dp(17f)))
-                    addView(text(" " + Math.round(w.temp) + "°", 16f, Color.WHITE, bold = true, heavy = true))
-                    addView(text("  " + Settings.weatherName, 12f, Color.rgb(200, 206, 215), bold = true))
+                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(21f))) }, LinearLayout.LayoutParams(dp(21f), dp(21f)))
+                    addView(text(" " + Math.round(w.temp) + "°", 20f, Color.WHITE, bold = true, black = true))
+                    addView(text("  " + Settings.weatherName, 13f, Color.rgb(200, 206, 215), bold = true))
                 }
                 sig.append("w${w.sky}${Math.round(w.temp)}$night")
             }
