@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 /** The areas of the settings: an overview with one tile each, a tile opens its own short page. */
 private enum class Sec(val title: String, val tvOnly: Boolean = false, val phoneOnly: Boolean = false) {
     Transfer("Übertragen"), Warn("Warnungen und Ton"), Notify("Handy-Mitteilungen"),
-    Proxmox("Proxmox"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"), HomeAssistant("Home Assistant"),
+    Proxmox("Proxmox"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"), HomeAssistant("Home Assistant"), Paperless("Paperless"),
     Weather("Wetter"), Travel("Unterwegs"), Civil("Alertswiss"), Flights("Flüge"),
     Hockey("Hockey"), Shopping("Einkaufsliste"), Birthdays("Geburtstage"), Agenda("Kalender und Schichten"), Waste("Abfuhr"),
     Look("Anzeige und Uhr"), StatusBar("Statusleiste", tvOnly = true), Saver("Bildschirmschoner", tvOnly = true), Update("Update und Info"),
@@ -86,6 +86,7 @@ private fun secStatus(s: Sec): String? = when (s) {
     Sec.Guest -> Settings.guestSsid.ifBlank { "von der Fritzbox" }
     Sec.Eufy -> if (Settings.eufyEmail.isNotBlank() && Secrets.has(Secrets.EUFY_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
     Sec.HomeAssistant -> if (ch.rolfwalker.hauszentrale.home.HomeAssistant.configured()) "eingerichtet" else "nicht eingerichtet"
+    Sec.Paperless -> if (ch.rolfwalker.hauszentrale.home.Paperless.configured()) "eingerichtet" + (if (ch.rolfwalker.hauszentrale.home.Paperless.hasCode()) " · Code gesetzt" else " · ohne Code") else "nicht eingerichtet"
     Sec.Lights -> ch.rolfwalker.hauszentrale.home.Lamps.state.value.lamps.size.let { if (it == 0) "keine Lampe" else if (it == 1) "1 Lampe" else "$it Lampen" }
     Sec.Travel -> Settings.travelStations.size.let { "$it Haltestelle" + (if (it == 1) "" else "n") } + if (Secrets.has(Secrets.TRAFFIC_TOKEN)) " · Verkehr" else ""
     Sec.Civil -> if (Settings.civilOn) "ein · " + Settings.civilCantonSet().sorted().joinToString(", ") else "aus"
@@ -201,6 +202,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 Sec.Eufy -> EufySettings()
                 Sec.Lights -> LampSettings()
                 Sec.HomeAssistant -> HomeAssistantSettings()
+                Sec.Paperless -> PaperlessSettings()
                 Sec.Weather -> WeatherSettings()
                 Sec.Travel -> TravelSettings(tv)
                 Sec.Civil -> CivilSettings(tv)
@@ -723,6 +725,46 @@ private fun LampSettings() {
         st.lamps.forEach { l ->
             Toggle(l.name, if (Settings.lampAutoDid == l.did) "schaltet mit dem Fernseher ein und aus" else null, Settings.lampAutoDid == l.did) { Settings.lampAutoDid = if (it) l.did else "" }
         }
+    }
+}
+
+@Composable
+private fun PaperlessSettings() {
+    val scope = rememberCoroutineScope()
+    val pl = ch.rolfwalker.hauszentrale.home.Paperless
+    var url by remember { mutableStateOf(Settings.paperlessUrl) }
+    var token by remember { mutableStateOf("") }
+    var test by remember { mutableStateOf<Test?>(null) }
+    var code by remember { mutableStateOf("") }
+    var code2 by remember { mutableStateOf("") }
+    var codeMsg by remember { mutableStateOf<Test?>(null) }
+    var has by remember { mutableStateOf(pl.hasCode()) }
+    Group("Paperless") {
+        Text("Zahlen aus Paperless-ngx (Dokumente, Eingang, Neuzugänge) für alle; Titel, Vorschaubilder und Dokumente nur mit dem Code. Den API-Schlüssel findest du in Paperless unter Profil (oben rechts) → API-Token. Schlüssel und Code gehen mit «Übertragen» an die anderen Geräte.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Adresse", url, { url = it }, placeholder = "https://paperless.example.ch")
+        Field("API-Schlüssel", token, { token = it }, secret = true, placeholder = if (Secrets.has(Secrets.PAPERLESS_TOKEN)) "gespeichert (leer lassen = behalten)" else null)
+        ActionButton("Speichern und testen", {
+            Settings.paperlessUrl = url.trim()
+            if (token.isNotBlank()) { Secrets.set(Secrets.PAPERLESS_TOKEN, token.trim()); token = "" }
+            pl.restart()
+            scope.launch {
+                test = Test.Running
+                test = runCatching { pl.test() }.fold({ Test.Ok(it) }, { Test.Fail(it.message ?: "Fehler") })
+            }
+        }, primary = true)
+        TestResult(test) {}
+        Text(if (has) "Code für Dokumente ändern" else "Code für Dokumente festlegen", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.padding(top = 6.dp))
+        Text("4 bis 8 Ziffern. Nach 5 falschen Versuchen ist 5 Minuten gesperrt, nach 5 Minuten ohne Bedienung sperrt sich die Ansicht wieder.", fontSize = 10.5.sp, color = Hz.muted)
+        Field("Neuer Code", code, { code = it.filter(Char::isDigit).take(8) }, secret = true)
+        Field("Code wiederholen", code2, { code2 = it.filter(Char::isDigit).take(8) }, secret = true)
+        ActionButton("Code speichern", {
+            codeMsg = when {
+                code.length < 4 -> Test.Fail("Mindestens 4 Ziffern")
+                code != code2 -> Test.Fail("Die beiden Codes sind verschieden")
+                else -> { pl.setCode(code); code = ""; code2 = ""; has = true; Test.Ok("Code gespeichert") }
+            }
+        })
+        TestResult(codeMsg) {}
     }
 }
 

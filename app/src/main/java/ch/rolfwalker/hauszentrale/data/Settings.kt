@@ -61,6 +61,7 @@ object Settings {
         haUrl = p.getString("haUrl", "")!!
         haPhones = p.getString("haPhones", "")!!.split(',').filter { it.isNotBlank() }
         haBatteryAt = p.getInt("haBatteryAt", 15)
+        paperlessUrl = p.getString("paperlessUrl", "")!!
         flightServer = p.getString("flightServer", "")!!
         flightSpecial = p.getBoolean("flightSpecial", true)
         flightPhotos = p.getBoolean("flightPhotos", true)
@@ -188,6 +189,8 @@ object Settings {
     var haPhones by prefList("haPhones")
     /** Low-battery warning below this percentage. */
     var haBatteryAt by prefI("haBatteryAt", 15)
+    /** Paperless-ngx address; API token and code are in [Secrets]. */
+    var paperlessUrl by pref("paperlessUrl", "")
 
     /** Überflug server (Docker) for the aircraft around the house; its access key is in [Secrets]. */
     var flightServer by pref("flightServer", "")

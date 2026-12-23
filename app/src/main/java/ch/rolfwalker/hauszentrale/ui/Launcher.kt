@@ -305,6 +305,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
     data class Chip(val label: String, val ok: Boolean?, val screen: Screen, val color: Color? = null)
     fun warns(s: ch.rolfwalker.hauszentrale.home.Source) = house.alerts.count { it.source == s }
     val haState = ch.rolfwalker.hauszentrale.home.HomeAssistant.state.collectAsStateWithLifecycle().value
+    val plState = ch.rolfwalker.hauszentrale.home.Paperless.state.collectAsStateWithLifecycle().value
     val chips = buildList {
         house.network.let { p ->
             val n = p.data
@@ -340,6 +341,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
         }
         // phones from Home Assistant: battery of each, orange when one runs low
         phonesChip(haState)?.let { (t, ok) -> add(Chip(t, ok, Screen.Phones)) }
+        paperlessChip(plState)?.let { (t, ok) -> add(Chip(t, ok, Screen.Paperless)) }
         // shopping list (Poschte): open items, orange when something is urgent
         if (shop != null && shop.configured) add(when {
             shop.error != null -> Chip("Einkauf: ${shop.error}", false, Screen.Shopping)

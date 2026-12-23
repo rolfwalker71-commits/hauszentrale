@@ -60,7 +60,7 @@ object Transfer {
         "wasteArea", "wasteAreaName", "atcUrl", "carddav1Url", "carddav1User", "carddav2Url", "carddav2User",
         "calUrl", "calAccount", "calShow", "calShift", "calShiftName", "shiftSymbols",
     )
-    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_DEVICE, Secrets.POSCHTE_TOKEN, Secrets.CARDDAV1_PASSWORD, Secrets.CARDDAV2_PASSWORD, Secrets.SCHICHTKLAR, Secrets.LAMPS, Secrets.HA_TOKEN)
+    private val secretIds = listOf(Secrets.PROXMOX_TOKEN, Secrets.SYNOLOGY_PASSWORD, Secrets.FRITZ_PASSWORD, Secrets.EUFY_PASSWORD, Secrets.FLIGHT_TOKEN, Secrets.TRAFFIC_TOKEN, Secrets.GUEST_WIFI, Secrets.HOCKEY_DEVICE, Secrets.POSCHTE_TOKEN, Secrets.CARDDAV1_PASSWORD, Secrets.CARDDAV2_PASSWORD, Secrets.SCHICHTKLAR, Secrets.LAMPS, Secrets.HA_TOKEN, Secrets.PAPERLESS_TOKEN, Secrets.PAPERLESS_PIN)
 
     /** What a payload contains, in words, for the confirmation. */
     fun describe(p: JsonObject): List<String> {
@@ -157,6 +157,7 @@ object Transfer {
             put("wasteArea", Settings.wasteArea.toString()); put("wasteAreaName", Settings.wasteAreaName); put("atcUrl", Settings.atcUrl)
             put("carddav1Url", Settings.carddav1Url); put("carddav1User", Settings.carddav1User); put("carddav2Url", Settings.carddav2Url); put("carddav2User", Settings.carddav2User)
             put("calUrl", Settings.calUrl); put("calAccount", Settings.calAccount.toString()); put("calShow", Settings.calShowRaw); put("calShift", Settings.calShift); put("calShiftName", Settings.calShiftName); put("shiftSymbols", Settings.shiftSymbolsRaw)
+            put("paperlessUrl", Settings.paperlessUrl)
             put("haUrl", Settings.haUrl); put("haPhones", Settings.haPhones.joinToString(",")); put("haBatteryAt", Settings.haBatteryAt.toString())
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
@@ -201,6 +202,7 @@ object Transfer {
             str("calShiftName")?.let { Settings.calShiftName = it }
         }
         str("shiftSymbols")?.takeIf { it.isNotBlank() }?.let { Settings.shiftSymbolsRaw = it }
+        str("paperlessUrl")?.takeIf { it.isNotBlank() }?.let { Settings.paperlessUrl = it }
         str("haUrl")?.takeIf { it.isNotBlank() }?.let { Settings.haUrl = it }
         str("haPhones")?.let { Settings.haPhones = it.split(',').filter { s -> s.isNotBlank() } }
         str("haBatteryAt")?.toIntOrNull()?.let { Settings.haBatteryAt = it }
@@ -212,7 +214,7 @@ object Transfer {
         p["box"]?.jsonObject?.let { applyBox(it) }
         p["secrets"]?.jsonObject?.forEach { (id, v) -> if (id in secretIds) (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { Secrets.set(id, it) } }
         Synology.logout(); Eufy.forget(); Flights.restart(); Travel.restart()
-        ch.rolfwalker.hauszentrale.home.Hockey.restart(); ch.rolfwalker.hauszentrale.home.Poschte.restart(); ch.rolfwalker.hauszentrale.home.HomeAssistant.restart()
+        ch.rolfwalker.hauszentrale.home.Hockey.restart(); ch.rolfwalker.hauszentrale.home.Poschte.restart(); ch.rolfwalker.hauszentrale.home.HomeAssistant.restart(); ch.rolfwalker.hauszentrale.home.Paperless.restart()
         ch.rolfwalker.hauszentrale.home.Birthdays.reload()
         ch.rolfwalker.hauszentrale.home.Agenda.reload()
         ch.rolfwalker.hauszentrale.home.Lamps.reload()
