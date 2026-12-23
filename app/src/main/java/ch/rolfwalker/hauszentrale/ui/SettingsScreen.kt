@@ -1045,6 +1045,12 @@ private fun AgendaSettings(tv: Boolean) {
             }
             TestResult(artMsg) {}
             Text(A.shiftSource(ctx, st), fontSize = 10.5.sp, color = if (st.fromServer) Hz.text else Hz.muted)
+            // Own symbols win over the pictures: say so and offer to drop them.
+            val own = Settings.shiftSymbols.map { it.substringBefore('|') }
+            if (own.isNotEmpty() && st.fromServer) {
+                Text("Eigene Symbole statt Bild: " + own.joinToString(", "), fontSize = 10.5.sp, color = Hz.warnText)
+                ActionButton("Bilder statt eigener Symbole zeigen", { Settings.shiftSymbolsRaw = ""; A.reload(); scope.launch { A.refresh(ctx) } })
+            }
         }
         if (shift.isNotBlank() || st.fromServer) {
             Field("Name beim Schichtplan", shiftName, { shiftName = it.take(30) }, placeholder = "Valentyna")

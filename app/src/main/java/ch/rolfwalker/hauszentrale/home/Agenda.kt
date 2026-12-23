@@ -374,6 +374,7 @@ object Agenda {
         val first = days.firstOrNull()?.let { (it as? kotlinx.serialization.json.JsonObject)?.s("date") }; val last = days.lastOrNull()?.let { (it as? kotlinx.serialization.json.JsonObject)?.s("date") }
         fun dmy(s: String?) = s?.let { runCatching { LocalDate.parse(it).format(DMY) }.getOrNull() } ?: "?"
         android.util.Log.i("Schichtklar", "Abgleich: ${list.size} Tage mit Schicht von ${days.size} Tagen (${dmy(first)}–${dmy(last)})")
+        android.util.Log.i("Schichtklar", "Eigene Symbole: " + Settings.shiftSymbols.map { it.substringBefore('|') }.ifEmpty { listOf("keine") }.joinToString(", ") + " · Bilder lokal: ${ShiftArt.arts.value.count { it.file != null }}")
         list.forEach { e -> android.util.Log.i("Schichtklar", "${e.start.toLocalDate().format(DMY)} ${e.code ?: "-"} ${e.title} ${timeText(e)}" + (if (e.image != null) " mit Bild" else "")) }
         return list
     }
