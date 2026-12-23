@@ -119,7 +119,7 @@ object HomeAssistant {
     private suspend fun withAccessPoints(list: List<Phone>): List<Phone> {
         if (list.none { it.bssid != null }) return list
         val aps = runCatching { Fritz.accessPoints() }.onFailure { android.util.Log.w("HzHA", "Zugangspunkte: ${it.message}") }.getOrNull().orEmpty()
-        return list.map { p -> p.copy(accessPoint = Fritz.accessPointName(aps, p.bssid)).also {
+        return list.map { p -> p.copy(accessPoint = Fritz.accessPointName(aps, p.bssid, p.wifi)).also {
             if (p.bssid != null) android.util.Log.i("HzHA", "${p.id} Zugangspunkt: ${it.accessPoint ?: "unbekannt (${aps.size} bekannt)"}")
         } }
     }

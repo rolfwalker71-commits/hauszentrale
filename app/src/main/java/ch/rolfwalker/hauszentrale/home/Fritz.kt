@@ -126,6 +126,8 @@ object Fritz {
 
     @Volatile private var apCache: Map<String, String> = emptyMap()
     @Volatile private var apCacheAt = 0L
+    /** SSIDs of the Fritzbox (from the fallback), to tell a repeater of the home network from a foreign Wi-Fi. */
+    private val homeSsids = java.util.concurrent.CopyOnWriteArraySet<String>()
 
     /**
      * WLAN access points of the mesh (Fritzbox and repeaters): radio MAC (BSSID, lower case) to device name.
@@ -134,8 +136,22 @@ object Fritz {
     suspend fun accessPoints(): Map<String, String> {
         if (!configured || !hasLogin) return emptyMap()
         if (System.currentTimeMillis() - apCacheAt < 30 * 60_000L && apCache.isNotEmpty()) return apCache
-        val path = soap("/upnp/control/hosts", HOSTS, "X_AVM-DE_GetMeshListPath", auth = true)["NewX_AVM-DE_MeshListPath"]
-            ?: throw SoapException("Fritzbox: keine Mesh-Liste")
+        val path = runCatching { soap("/upnp/control/hosts", HOSTS, "X_AVM-DE_GetMeshListPath", auth = true)["NewX_AVM-DE_MeshListPath"] }
+            .onFailure { android.util.Log.w("HzFritz", "Mesh-Liste: ${it.message}, nehme die WLAN-Funkzellen der Fritzbox") }.getOrNull()
+        if (path == null) {
+            // fallback: the Fritzbox's own radios (WLANConfiguration 1..4, 3/4 = guest) by their BSSID; repeaters stay unnamed
+            val out = mutableMapOf<String, String>()
+            for (n in 1..4) {
+                val info = runCatching { soap("/upnp/control/wlanconfig$n", "urn:dslforum-org:service:WLANConfiguration:$n", "GetInfo", auth = true) }.getOrNull() ?: continue
+                val mac = info["NewBSSID"]?.lowercase()?.takeIf { it.length == 17 } ?: continue
+                val band = info["NewX_AVM-DE_FrequencyBand"]?.let { if (it.startsWith("6")) "6 GHz" else if (it.startsWith("5")) "5 GHz" else "2,4 GHz" }
+                out[mac] = (if (n >= 3) "Fritzbox (Gäste)" else "Fritzbox") + (band?.let { "|$it" } ?: "")
+                info["NewSSID"]?.takeIf { it.isNotBlank() }?.let { homeSsids += it }
+            }
+            android.util.Log.i("HzFritz", "WLAN-Funkzellen der Fritzbox: ${out.size}")
+            apCache = out; apCacheAt = System.currentTimeMillis()
+            return out
+        }
         val text = withContext(Dispatchers.IO) {
             val url = Settings.fritzUrl.trimEnd('/') + (if (path.startsWith("/")) path else "/$path")
             authClient.newCall(Request.Builder().url(url).build()).execute().use { r ->
@@ -164,11 +180,13 @@ object Fritz {
     }
 
     /** Name of the access point for a BSSID: exact, else the radio whose MAC differs only in one byte (extra SSIDs). */
-    fun accessPointName(aps: Map<String, String>, bssid: String?): String? {
+    fun accessPointName(aps: Map<String, String>, bssid: String?, ssid: String? = null): String? {
         val b = bssid?.lowercase()?.takeIf { it.length == 17 } ?: return null
         aps[b]?.let { return it.substringBefore('|') }
         val parts = b.split(':')
-        return aps.entries.firstOrNull { (k, _) -> k.split(':').zip(parts).count { (x, y) -> x != y } == 1 }?.value?.substringBefore('|')
+        aps.entries.firstOrNull { (k, _) -> k.split(':').zip(parts).count { (x, y) -> x != y } == 1 }?.let { return it.value.substringBefore('|') }
+        // only the Fritzbox's own radios known (no mesh list): another BSSID in the home network is a repeater
+        return if (aps.isNotEmpty() && aps.values.all { it.startsWith("Fritzbox") } && ssid != null && ssid in homeSsids) "Repeater" else null
     }
 
     private suspend fun model(): String? = withContext(Dispatchers.IO) {
