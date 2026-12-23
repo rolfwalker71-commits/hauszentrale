@@ -145,7 +145,6 @@ fun AgendaScreen(tv: Boolean, onBack: () -> Unit) {
         TileGrid(tv) {
             st.error?.let { err -> wide("err") { Text(err, fontSize = 11.sp, color = Hz.warnText) } }
             if (Agenda.hasShifts()) {
-                wide("month") { ShiftMonth(st, tv) }
                 // whole weeks, Monday to Sunday, from this week up to the last shift (2 to 6 weeks)
                 val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
                 val last = st.shifts.maxOfOrNull { it.start.toLocalDate() }
@@ -264,8 +263,8 @@ private fun ShiftWeek(st: Agenda.State, monday: LocalDate, today: LocalDate, tv:
             val cell: @Composable (Boolean) -> Unit = { f ->
                 Column(
                     Modifier.fillMaxWidth()
-                        .background(if (f) Color(0xE62C3542) else if (isToday) Hz.accent.copy(alpha = 0.16f) else Hz.glass, shape)
-                        .border(1.dp, if (isToday) Hz.accent else Hz.glassBorder, shape)
+                        .background(if (f) Color(0xE62C3542) else if (isToday) Hz.accent.copy(alpha = 0.10f) else Hz.glass, shape)
+                        .border(1.dp, if (isToday) Hz.accent.copy(alpha = 0.45f) else Hz.glassBorder, shape)
                         .padding(if (tv) 8.dp else 4.dp)
                         .then(if (past) Modifier.alpha(0.45f) else Modifier),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
