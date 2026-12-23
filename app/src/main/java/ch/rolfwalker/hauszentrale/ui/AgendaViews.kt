@@ -22,6 +22,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.remember
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -144,25 +146,19 @@ fun AgendaScreen(tv: Boolean, onBack: () -> Unit) {
             st.error?.let { err -> wide("err") { Text(err, fontSize = 11.sp, color = Hz.warnText) } }
             if (Agenda.hasShifts()) {
                 wide("month") { ShiftMonth(st, tv) }
+                // whole weeks, Monday to Sunday, from this week up to the last shift (2 to 6 weeks)
+                val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
                 val last = st.shifts.maxOfOrNull { it.start.toLocalDate() }
-                val days = if (last != null) java.time.temporal.ChronoUnit.DAYS.between(today, last).coerceIn(13L, 41L) + 1 else 14L
-                header("Schichtplan " + Agenda.shiftName() + " · nächste ${(days + 6) / 7} Wochen")
-                (0L until days).forEach { i ->
-                    val d = today.plusDays(i)
-                    item(key = "s$i") {
-                        val s = Agenda.shiftsOn(d, st)
-                        val e = s.firstOrNull()
-                        Tile(tv, accent = if (i == 0L) Hz.accent else null, minHeight = 70.dp) {
-                            Text(dayLabel(d, today), fontSize = 11.sp, fontWeight = if (i == 0L) FontWeight.Bold else FontWeight.Normal, color = if (i == 0L) Hz.text else Hz.muted)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                ShiftBadge(e, if (Agenda.hasPicture(e)) 56.dp else 30.dp); Spacer(Modifier.width(10.dp))
-                                Column {
-                                    Text(e?.title ?: "nichts eingetragen", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (e != null) Hz.text else Hz.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    if (e != null) TileLine(Agenda.timeText(e) + if (s.size > 1) " · +${s.size - 1}" else "")
-                                }
-                            }
-                        }
-                    }
+                val weeks = if (last != null) (java.time.temporal.ChronoUnit.DAYS.between(monday, last) / 7 + 1).coerceIn(2L, 6L) else 2L
+                (0L until weeks).forEach { w ->
+                    val mo = monday.plusWeeks(w)
+                    val su = mo.plusDays(6)
+                    val kw = mo.get(java.time.temporal.IsoFields.WEEK_OF_WEEK_BASED_YEAR)
+                    val inWeek = (0L..6L).mapNotNull { Agenda.shiftsOn(mo.plusDays(it), st).firstOrNull() }
+                    val hours = inWeek.filter { !it.allDay }.sumOf { java.time.Duration.between(it.start, it.end).toMinutes() } / 60.0
+                    header("KW $kw · ${mo.format(DateTimeFormatter.ofPattern("dd.MM."))} – ${su.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}" +
+                        (if (w == 0L) " · " + Agenda.shiftName() else "") + (if (hours > 0) " · ${Math.round(hours)} h" else ""))
+                    wide("w$w") { ShiftWeek(st, mo, today, tv) }
                 }
             }
             if (ch.rolfwalker.hauszentrale.data.Settings.calShow.isNotEmpty()) {
@@ -251,5 +247,45 @@ private fun MonthButton(label: String, onClick: () -> Unit) {
     Focusable(onClick, Modifier) { f ->
         Text(label, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (f) Color.Black else Hz.text,
             modifier = Modifier.background(if (f) Hz.accent else Color(0x1AFFFFFF), RoundedCornerShape(50)).padding(horizontal = 11.dp, vertical = 5.dp))
+    }
+}
+
+/** One week of the shift plan, Monday to Sunday, with large pictures. */
+@Composable
+private fun ShiftWeek(st: Agenda.State, monday: LocalDate, today: LocalDate, tv: Boolean) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (tv) 10.dp else 6.dp)) {
+        (0L..6L).forEach { i ->
+            val d = monday.plusDays(i)
+            val s = Agenda.shiftsOn(d, st)
+            val e = s.firstOrNull()
+            val isToday = d == today
+            val past = d.isBefore(today)
+            val shape = RoundedCornerShape(12.dp)
+            val cell: @Composable (Boolean) -> Unit = { f ->
+                Column(
+                    Modifier.fillMaxWidth()
+                        .background(if (f) Color(0xE62C3542) else if (isToday) Hz.accent.copy(alpha = 0.16f) else Hz.glass, shape)
+                        .border(1.dp, if (isToday) Hz.accent else Hz.glassBorder, shape)
+                        .padding(if (tv) 8.dp else 4.dp)
+                        .then(if (past) Modifier.alpha(0.45f) else Modifier),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(WD[d.dayOfWeek.value - 1] + " " + d.format(DateTimeFormatter.ofPattern("dd.MM.")), fontSize = if (tv) 12.sp else 10.sp,
+                        fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal, color = if (isToday) Hz.text else Hz.muted, maxLines = 1)
+                    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+                        if (e != null) ShiftBadge(e, if (Agenda.hasPicture(e)) maxWidth else maxWidth * 0.6f)
+                        else Text("–", fontSize = 18.sp, color = Hz.faint)
+                    }
+                    Text(e?.title ?: "frei", fontSize = if (tv) 13.sp else 10.5.sp, fontWeight = FontWeight.SemiBold, color = if (e != null) Hz.text else Hz.faint,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (e == null) " " else if (e.allDay) "ganzer Tag" else Agenda.timeText(e) + if (s.size > 1) " +${s.size - 1}" else "",
+                        fontSize = if (tv) 11.sp else 9.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            // on the TV every day takes the focus, so the remote can scroll through the weeks
+            if (tv) Focusable({}, Modifier.weight(1f), shape = shape, focusScale = 1.04f) { cell(it) }
+            else Box(Modifier.weight(1f)) { cell(false) }
+        }
     }
 }
