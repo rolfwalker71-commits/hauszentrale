@@ -714,6 +714,12 @@ private fun LampSettings() {
         }, primary = true)
         TestResult(test) {}
     }
+    if (st.lamps.isNotEmpty() && ch.rolfwalker.hauszentrale.system.Device.isTv(LocalContext.current)) Group("Mit dem Fernseher einschalten") {
+        Text("Läuft der Fernseher nach Sonnenuntergang, schaltet diese Box die gewählte Lampe einmal ein, egal was läuft. Schaltest du sie danach aus, bleibt sie aus, bis der Fernseher das nächste Mal eingeschaltet wird. Gilt nur für diese Box.", fontSize = 10.5.sp, color = Hz.muted)
+        st.lamps.forEach { l ->
+            Toggle(l.name, if (Settings.lampAutoDid == l.did) "schaltet mit dem Fernseher ein" else null, Settings.lampAutoDid == l.did) { Settings.lampAutoDid = if (it) l.did else "" }
+        }
+    }
 }
 
 @Composable

@@ -70,6 +70,7 @@ object Settings {
         gotthardAlertMin = p.getInt("gotthardAlertMin", 30)
         people = p.getString("people", "")!!.split(',').filter { it.isNotBlank() }
         presenceNotes = p.getBoolean("presenceNotes", true)
+        lampAutoDid = p.getString("lampAutoDid", "")!!
         guestSsid = p.getString("guestSsid", "")!!
         wasteArea = p.getInt("wasteArea", 295)
         wasteAreaName = p.getString("wasteAreaName", "Altdorf")!!
@@ -244,6 +245,8 @@ object Settings {
     var people by prefList("people")
     /** TV: note when someone comes home. */
     var presenceNotes by prefB("presenceNotes", true)
+    /** TV box only, not transferred: this lamp switches on when the TV runs after sunset ("" = off). */
+    var lampAutoDid by pref("lampAutoDid", "")
     /** Waste calendar (ZAKU Sammelkalender): collection area id (295 = Altdorf), 0 = off. */
     var wasteArea by prefI("wasteArea", 295)
     /** Guest WLAN name typed in by hand; empty = read it from the Fritzbox. Its password lives in Secrets.GUEST_WIFI. */
