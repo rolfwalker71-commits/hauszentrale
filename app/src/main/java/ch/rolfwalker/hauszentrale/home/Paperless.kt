@@ -117,12 +117,12 @@ object Paperless {
 
     private fun request(path: String): Request = Request.Builder().url(base() + path)
         .header("Authorization", "Token ${Secrets.get(Secrets.PAPERLESS_TOKEN).orEmpty()}")
-        .header("Accept", "application/json; version=5").header("User-Agent", Http.USER_AGENT).build()
+        .header("Accept", "application/json").header("User-Agent", Http.USER_AGENT).build()
 
     private fun client() = Http.lan(null, timeoutSeconds = 20).first
 
     private fun get(path: String): String = client().newCall(request(path)).execute().use { r ->
-        when (r.code) { 401, 403 -> error("API-Schlüssel ungültig"); 404 -> error("Keine Paperless-Schnittstelle unter dieser Adresse") }
+        when (r.code) { 401, 403 -> error("API-Schlüssel ungültig"); 404 -> error("Keine Paperless-Schnittstelle unter dieser Adresse"); 406 -> error("Paperless lehnt die API-Version ab (406)") }
         if (!r.isSuccessful) error("Paperless meldet ${r.code}")
         r.body?.string().orEmpty()
     }
