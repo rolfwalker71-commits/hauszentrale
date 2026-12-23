@@ -974,7 +974,8 @@ private fun StatusBarSettings() {
         if (Settings.statusBar) {
             Toggle("Uhr", null, Settings.statusClock) { Settings.statusClock = it; upd() }
             Toggle("Hockey live", "Spielstand mit Logos, Drittel und Spielzeit, nur während des Spiels", Settings.statusHockey) { Settings.statusHockey = it; upd() }
-            Toggle("Warnungspunkt", "Roter Punkt mit Anzahl, wenn Proxmox, Synology, Netz oder Roboter eine Warnung haben", Settings.statusWarn) { Settings.statusWarn = it; upd() }
+            Toggle("Warnungspunkt", "Roter Punkt mit Anzahl, wenn Proxmox, Netz oder Roboter eine Warnung haben", Settings.statusWarn) { Settings.statusWarn = it; upd() }
+            if (Settings.statusWarn) Toggle("Auch Synology", "Warnungen der Synology zählen im roten Punkt mit", Settings.statusSynology) { Settings.statusSynology = it; upd() }
             Toggle("Küchentimer", "Läuft mit, wenn du am Handy einen Timer startest", Settings.statusTimer) { Settings.statusTimer = it; upd() }
             Toggle("Regen-Vorwarnung", "«Regen in 20 Min», wenn es trocken ist und in der nächsten Stunde Regen oder Schnee kommt", Settings.statusRain) { Settings.statusRain = it; upd() }
             Toggle("Föhn-Vorwarnung", "«Föhn ab 14:00 · Böen bis 75 km/h», wenn in den nächsten 12 Stunden Föhn erwartet wird", Settings.statusFoehn) { Settings.statusFoehn = it; upd() }

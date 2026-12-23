@@ -102,7 +102,7 @@ object StatusOverlay {
         }
 
         // warnings: a red dot with the number
-        val alerts = HouseMonitor.state.value.alerts.size
+        val alerts = HouseMonitor.state.value.alerts.count { Settings.statusSynology || it.source != ch.rolfwalker.hauszentrale.home.Source.SYNOLOGY }
         if (!own && Settings.statusWarn && alerts > 0) {
             items += pill(Color.rgb(255, 90, 80)) {
                 addView(View(app).apply { background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.rgb(255, 90, 80)) } }, LinearLayout.LayoutParams(dp(9f), dp(9f)))
