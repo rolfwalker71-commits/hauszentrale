@@ -215,19 +215,23 @@ object Flights {
 
     /**
      * Preview without a server: a snapshot in `flightdemo.json` (app folder on the external storage, only reachable
-     * by adb) is shown as if it came live; "favorites" maps callsigns to aircraft. Nothing is fetched or sent.
+     * by adb) is shown as if it came live; "favorites" maps callsigns to aircraft,
+     * "extra" is an answer of /api/extra. Nothing is fetched or sent.
      */
+    @Volatile private var demoExtra: JsonObject? = null
     private fun demo() {
         val f = java.io.File(app.getExternalFilesDir(null), "flightdemo.json")
         if (!f.exists()) return
         scope.launch {
             val o = runCatching { json.parseToJsonElement(f.readText()).jsonObject }.getOrNull() ?: return@launch
+            demoExtra = o.o("extra")
             val favs = o.o("favorites")?.mapValues { (_, v) -> runCatching { plane(v.jsonObject) }.getOrNull() }.orEmpty()
             while (isActive && f.exists()) {
                 o.o("snapshot")?.let { take(it, live = true) }
                 _state.value = _state.value.copy(favorites = favs)
                 delay(5_000)
             }
+            demoExtra = null
             // file removed: back to the real state
             _state.value = FlightState(configured = configured)
         }
@@ -332,11 +336,16 @@ object Flights {
 
     /** FR24 times, OpenSky history and the sky at its level; null when the server has none of it (older server, no keys). */
     suspend fun extra(p: Plane): FlightExtra? {
+        demoExtra?.let { return extraOf(it) }
         val q = buildList {
             p.callsign?.trim()?.takeIf { it.isNotEmpty() }?.let { add("callsign=" + java.net.URLEncoder.encode(it, "UTF-8")) }
             if (p.altM != null && !p.onGround) { add("lat=${p.lat}"); add("lon=${p.lon}"); add("alt=${p.altM.toInt()}") }
         }.joinToString("&")
         val o = runCatching { get("/api/extra/" + p.hex.lowercase() + if (q.isEmpty()) "" else "?$q") }.getOrNull() ?: return null
+        return extraOf(o)
+    }
+
+    private fun extraOf(o: JsonObject): FlightExtra? {
         val t = o.o("times")
         val sky = o.o("sky")
         val history = o.a("history")?.mapNotNull { e ->

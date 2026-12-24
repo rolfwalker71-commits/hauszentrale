@@ -7,14 +7,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -192,7 +199,8 @@ private fun gcPath(lat1: Double, lon1: Double, lat2: Double, lon2: Double, n: In
 
 /**
  * One flight on a large map, followed until it lands: live from the home data while it is near, then from the
- * server's worldwide lookup every 10 s. Details along the bottom.
+ * server's worldwide lookup every 10 s. The details have their own column on the left (upright phone: below the map),
+ * so nothing lies over the map while zooming.
  */
 @Composable
 fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
@@ -255,16 +263,44 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
     val quietMin = ((System.currentTimeMillis() - seenAt) / 60_000).toInt()
     val landed = (p.onGround && (leftKm ?: 0.0) < 25) || (quietMin >= 5 && leftKm != null && leftKm < 40 && (p.altM ?: 0.0) < 2_000)
 
-    Page(p.label + (p.airline?.takeIf { it != p.label }?.let { " · $it" } ?: ""), onBack, tv) {
-        Box(Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).background(Color(0xFFDDE3E6)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
+    val map: @Composable (Modifier) -> Unit = { m ->
+        Box(m.clip(RoundedCornerShape(16.dp)).background(Color(0xFFDDE3E6)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
             FollowMap(p, seenAt, trail, orig, dest, home.homeLat, home.homeLon, delta, { clock.value }, tiles, Modifier.fillMaxSize())
-            Row(Modifier.align(Alignment.TopEnd).padding(10.dp).background(Color(0xE6131820), RoundedCornerShape(14.dp)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActionButton("−", { delta = (delta - 1).coerceAtLeast(-12) })
+        }
+    }
+    val zoomOut = remember { FocusRequester() }
+    val panel: @Composable (Modifier) -> Unit = { m ->
+        Column(m.background(Color(0xFF131820), RoundedCornerShape(16.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            // always the same buttons: none disappears under the focus
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                ActionButton("−", { delta = (delta - 1).coerceAtLeast(-12) }, Modifier.focusRequester(zoomOut))
                 ActionButton("+", { delta = (delta + 1).coerceAtMost(30) })
-                if (delta != 0) ActionButton("Ganze Strecke", { delta = 0 })
+                ActionButton("Strecke", { delta = 0 })
                 if (tv) ActionButton("Zurück", onBack)
             }
-            FollowDetails(p, extra, orig, dest, leftKm, landed, quietMin, seenAt, error, tv, Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(10.dp))
+            Spacer(Modifier.height(if (tv) 8.dp else 6.dp))
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                FollowDetails(p, extra, orig, dest, leftKm, landed, quietMin, seenAt, error)
+            }
+        }
+    }
+    if (tv) {
+        // no page title: flight and airline head the column, the map gets the whole height
+        Row(Modifier.fillMaxSize().background(Hz.ground).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            panel(Modifier.width(276.dp).fillMaxHeight())
+            map(Modifier.weight(1f).fillMaxHeight())
+        }
+        LaunchedEffect(Unit) { delay(250); runCatching { zoomOut.requestFocus() } }
+    } else Page(p.label, onBack, tv) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val maxPanel = maxHeight * 0.45f
+            if (maxWidth > maxHeight) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                panel(Modifier.width(276.dp).fillMaxHeight())
+                map(Modifier.weight(1f).fillMaxHeight())
+            } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                map(Modifier.fillMaxWidth().weight(1f))
+                panel(Modifier.fillMaxWidth().heightIn(max = maxPanel))
+            }
         }
     }
 }
@@ -287,10 +323,9 @@ private fun FollowMap(
             add(la to lo)
             if (delta <= 0) { dest?.let { add(it) }; addAll(trail.takeLast(60)) }
         }
-        val bottomPad = size.height * 0.36f
         val minX = pts.minOf { Merc.x(it.second) }; val maxX = pts.maxOf { Merc.x(it.second) }
         val minY = pts.minOf { Merc.y(it.first) }; val maxY = pts.maxOf { Merc.y(it.first) }
-        val availW = size.width * 0.82f; val availH = (size.height - bottomPad) * 0.8f
+        val availW = size.width * 0.82f; val availH = size.height * 0.8f
         val spanX = (maxX - minX).coerceAtLeast(1e-6); val spanY = (maxY - minY).coerceAtLeast(1e-6)
         val fit = if (pts.size == 1) 8.0 else minOf(log2(availW * 256 / (tile * spanX)), log2(availH * 256 / (tile * spanY))).coerceIn(2.0, 9.0)
         // a third of a zoom level per step
@@ -299,7 +334,7 @@ private fun FollowMap(
         val world = tile * 2.0.pow(zf) / 256 // screen px per zoom-0 world px
         // zoomed in: the aircraft in the middle
         val cx = if (delta > 0) Merc.x(lo) else (minX + maxX) / 2; val cy = if (delta > 0) Merc.y(la) else (minY + maxY) / 2
-        val centreY = (size.height - bottomPad) / 2 + 6.dp.toPx()
+        val centreY = size.height / 2
         fun screen(lat: Double, lon: Double) = Offset((size.width / 2 + (Merc.x(lon) - cx) * world).toFloat(), (centreY + (Merc.y(lat) - cy) * world).toFloat())
 
         drawTiles(cx, cy, world, zf, tile, centreY)
@@ -336,69 +371,79 @@ private fun FollowMap(
         // the aircraft
         val o = screen(la, lo)
         drawPlane(o, (p.track ?: 0.0).toFloat(), 20.dp.toPx(), if (p.onGround) col.copy(alpha = 0.6f) else col, p.helicopter)
-        chip(tm.measure("Karte: Esri, HERE, Garmin, USGS, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server, Zeiten Flightradar24, frühere Flüge OpenSky, Wetter Open-Meteo", credit), Offset(10.dp.toPx(), 8.dp.toPx()), Color(0xB3FFFFFF))
+        tm.measure("Karte: Esri, HERE, Garmin, USGS, © OpenStreetMap-Mitwirkende · Flugdaten: eigener Überflug-Server, Zeiten Flightradar24, frühere Flüge OpenSky, Wetter Open-Meteo", credit, (size.width - 20.dp.toPx()).toInt()).let { c ->
+            chip(c, Offset(10.dp.toPx(), size.height - c.size.height - 6.dp.toPx()), Color(0xB3FFFFFF))
+        }
     }
 }
 
 @Composable
 private fun FollowDetails(
     p: Plane, x: ch.rolfwalker.hauszentrale.home.FlightExtra?, orig: Pair<Double, Double>?, dest: Pair<Double, Double>?, leftKm: Double?, landed: Boolean, quietMin: Int, seenAt: Long,
-    error: String?, tv: Boolean, modifier: Modifier,
+    error: String?,
 ) {
-    Column(modifier.background(Color(0xEE131820), RoundedCornerShape(14.dp)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            AirlineBadge(p, if (tv) 44.dp else 38.dp)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(p.label, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = Hz.text)
-                    p.special?.let { Spacer(Modifier.width(8.dp)); Text(it, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = planeColor(p)) }
-                }
-                val route = when {
-                    p.fromName != null || p.toName != null ->
-                        "${p.fromName ?: "?"}${p.from?.let { " ($it)" } ?: ""} → ${p.toName ?: "?"}${p.to?.let { " ($it)" } ?: ""}"
-                    p.routeDoubt != null -> "Strecke unklar: die Datenbank nennt ${p.routeDoubt}, das passt nicht zu diesem Flug"
-                    else -> "Strecke unbekannt"
-                }
-                Text(route, fontSize = 12.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull(p.typeName ?: p.type, p.reg, p.callsign?.takeIf { it != p.label }).joinToString(" · "), fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            val status = when {
-                x?.landed != null -> "Gelandet ${Fmt.clock(x.landed)}" + (x.runwayLanded?.let { " · Piste $it" } ?: "")
-                landed -> "Gelandet" + (p.toName?.let { " in $it" } ?: "")
-                p.onGround -> "Am Boden"
-                quietMin >= 2 -> "Kein Signal seit ${Fmt.clock(seenAt)}"
-                error != null && quietMin >= 1 -> error
-                else -> "Live · ${Fmt.clock(seenAt)}"
-            }
-            Text(status, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = if (landed) Hz.teal else if (quietMin >= 2) Hz.warnText else Hz.muted)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        AirlineBadge(p, 40.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(p.label, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 22.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            p.airline?.takeIf { it != p.label }?.let { Text(it, fontSize = 12.sp, lineHeight = 14.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
-        Spacer(Modifier.height(10.dp))
-        val speed = p.speedKmh
-        val eta = if (!landed && !p.onGround && leftKm != null && speed != null && speed > 150) seenAt + (leftKm / speed * 3_600_000).toLong() else null
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Stat("Höhe", if (p.onGround) "am Boden" else p.altM?.let { Fmt.altitude(it) } ?: "–", Modifier.weight(1.3f))
-            Stat("Tempo", speed?.let { Fmt.speed(it) } ?: "–", Modifier.weight(1.3f))
-            Stat("Kurs", p.track?.let { "${Math.round(it) % 360}° ${compassName(it)}" } ?: "–", Modifier.weight(0.8f))
-            Stat("Steigen", p.vrateMs?.let { v -> if (kotlin.math.abs(v) < 1) "gleich" else (if (v > 0) "↑ " else "↓ ") + "${Math.round(kotlin.math.abs(v) * 60)} m/min" } ?: "–", Modifier.weight(0.9f))
-            Stat("Noch", leftKm?.let { if (landed) "–" else Fmt.km(it).substringBefore(" (") } ?: "–", Modifier.weight(0.9f))
-            val fr24 = x?.eta?.takeIf { x.landed == null && !landed }
-            Stat(if (fr24 != null) "Ankunft FR24" else "Ankunft ca.", fr24?.let { Fmt.clock(it) } ?: eta?.let { Fmt.clock(it) } ?: if (landed || x?.landed != null) "gelandet" else "–", Modifier.weight(0.9f), highlight = fr24 != null)
-        }
+    }
+    Spacer(Modifier.height(6.dp))
+    p.special?.let { Text(it, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = planeColor(p)) }
+    val status = when {
+        x?.landed != null -> "Gelandet ${Fmt.clock(x.landed)}" + (x.runwayLanded?.let { " · Piste $it" } ?: "")
+        landed -> "Gelandet" + (p.toName?.let { " in $it" } ?: "")
+        p.onGround -> "Am Boden"
+        quietMin >= 2 -> "Kein Signal seit ${Fmt.clock(seenAt)}"
+        error != null && quietMin >= 1 -> error
+        else -> "Live · ${Fmt.clock(seenAt)}"
+    }
+    Text(status, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = if (landed) Hz.teal else if (quietMin >= 2) Hz.warnText else Hz.muted)
+    Text(listOfNotNull(p.typeName ?: p.type, p.reg, p.callsign?.takeIf { it != p.label }).joinToString(" · "), fontSize = 11.sp, lineHeight = 13.sp, color = Hz.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+
+    Spacer(Modifier.height(8.dp))
+    if (p.fromName != null || p.toName != null) {
+        RouteEnd(p.from, p.fromName)
         if (orig != null && dest != null) {
             val done = gcKm(orig.first, orig.second, p.lat, p.lon)
             val frac = if (landed) 1f else (done / (done + (leftKm ?: 0.0)).coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(p.from ?: "", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
-                Box(Modifier.weight(1f).padding(horizontal = 8.dp).height(5.dp).background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(3.dp))) {
-                    Box(Modifier.fillMaxWidth(frac).height(5.dp).background(Hz.accent, RoundedCornerShape(3.dp)))
-                }
-                Text(p.to ?: "", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
+            Box(Modifier.padding(vertical = 5.dp).fillMaxWidth().height(5.dp).background(Color.White.copy(alpha = 0.12f), RoundedCornerShape(3.dp))) {
+                Box(Modifier.fillMaxWidth(frac).height(5.dp).background(Hz.accent, RoundedCornerShape(3.dp)))
             }
         }
-        if (x != null) ExtraLines(x)
+        RouteEnd(p.to, p.toName)
+    } else Text(
+        p.routeDoubt?.let { "Strecke unklar: die Datenbank nennt $it, das passt nicht zu diesem Flug" } ?: "Strecke unbekannt",
+        fontSize = 12.sp, lineHeight = 14.sp, color = Hz.text,
+    )
+
+    Spacer(Modifier.height(8.dp))
+    val speed = p.speedKmh
+    val eta = if (!landed && !p.onGround && leftKm != null && speed != null && speed > 150) seenAt + (leftKm / speed * 3_600_000).toLong() else null
+    val fr24 = x?.eta?.takeIf { x.landed == null && !landed }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("Höhe", if (p.onGround) "am Boden" else p.altM?.let { Fmt.altitude(it) } ?: "–", Modifier.weight(1f))
+            Stat("Tempo", speed?.let { Fmt.speed(it) } ?: "–", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("Steigen", p.vrateMs?.let { v -> if (kotlin.math.abs(v) < 1) "gleich" else (if (v > 0) "↑ " else "↓ ") + "${Math.round(kotlin.math.abs(v) * 60)} m/min" } ?: "–", Modifier.weight(1f))
+            Stat("Kurs", p.track?.let { "${Math.round(it) % 360}° ${compassName(it)}" } ?: "–", Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Stat("Noch", leftKm?.let { if (landed) "–" else Fmt.km(it) } ?: "–", Modifier.weight(1f))
+            Stat(if (fr24 != null) "Ankunft FR24" else "Ankunft ca.", fr24?.let { Fmt.clock(it) } ?: eta?.let { Fmt.clock(it) } ?: if (landed || x?.landed != null) "gelandet" else "–", Modifier.weight(1f), highlight = fr24 != null)
+        }
     }
+    if (x != null) ExtraLines(x)
+}
+
+@Composable
+private fun RouteEnd(code: String?, name: String?) = Row(verticalAlignment = Alignment.CenterVertically) {
+    code?.let { Text(it, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Bold, color = Hz.accent, modifier = Modifier.width(42.dp)) }
+    Text(name ?: "unbekannt", fontSize = 13.sp, lineHeight = 16.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 /** Take-off and diversion (Flightradar24), contrails and clouds (Open-Meteo), earlier flights (OpenSky). */
@@ -409,7 +454,7 @@ private fun ExtraLines(x: ch.rolfwalker.hauszentrale.home.FlightExtra) {
         x.toActual?.let { add("Umgeleitet nach $it" + (x.to?.let { t -> " statt $t" } ?: "")) }
         x.contrail?.let { c ->
             val t = x.tempC?.let { t -> " (${if (t < 0) "−" else ""}${kotlin.math.abs(t)} °C, ${Math.round(t * 9 / 5.0 + 32).toString().replace("-", "−")} °F)" } ?: ""
-            add(when (c) { "persistent" -> "Kondensstreifen bleibt stehen"; "short" -> "Kondensstreifen nur kurz"; else -> "Kein Kondensstreifen" } + t)
+            add(when (c) { "persistent" -> "Kondensstreifen bleibt"; "short" -> "Kondensstreifen kurz"; else -> "Kein Kondensstreifen" } + t)
         }
         if (x.contrail != null) {
             val cover = maxOf(x.cloudsLow, x.cloudsMid)
@@ -418,7 +463,7 @@ private fun ExtraLines(x: ch.rolfwalker.hauszentrale.home.FlightExtra) {
     }
     if (facts.isNotEmpty()) {
         Spacer(Modifier.height(8.dp))
-        Text(facts.joinToString("  ·  "), fontSize = 12.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        facts.forEach { Text(it, fontSize = 11.5.sp, lineHeight = 14.sp, color = Hz.text, maxLines = 2, overflow = TextOverflow.Ellipsis) }
     }
     // earlier legs: the current one is already on screen
     val past = x.history.filter { it.arrived > 0 && System.currentTimeMillis() - it.arrived > 20 * 60_000 }.take(4)
@@ -426,18 +471,18 @@ private fun ExtraLines(x: ch.rolfwalker.hauszentrale.home.FlightExtra) {
         val today = java.time.LocalDate.now()
         fun day(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { if (it == today) "" else "gestern " }
         Spacer(Modifier.height(4.dp))
-        Text(
-            "Vorher: " + past.joinToString("  ·  ") { "${day(it.departed)}${Fmt.clock(it.departed)} ${it.from ?: "?"}–${it.to ?: "?"}" },
-            fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-        )
+        Text("Vorher", fontSize = 11.sp, lineHeight = 14.sp, color = Hz.muted)
+        past.chunked(2).forEach { two -> Text(two.joinToString("  ·  ") { "${day(it.departed)}${Fmt.clock(it.departed)} ${it.from ?: "?"}–${it.to ?: "?"}" }, fontSize = 11.sp, lineHeight = 14.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
+/** One value; the US unit in brackets goes small on its own line. */
 @Composable
 private fun Stat(title: String, value: String, modifier: Modifier, highlight: Boolean = false) {
     Column(modifier) {
-        Text(title, fontSize = 11.sp, color = Hz.muted)
-        Text(value, fontFamily = Grotesk, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = if (highlight) Hz.accent else Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, fontSize = 10.5.sp, lineHeight = 12.sp, color = Hz.muted)
+        Text(value.substringBefore(" ("), fontFamily = Grotesk, fontSize = 17.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = if (highlight) Hz.accent else Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (" (" in value) Text(value.substringAfter(" (").removeSuffix(")"), fontSize = 10.5.sp, lineHeight = 12.sp, color = Hz.muted, maxLines = 1)
     }
 }
 

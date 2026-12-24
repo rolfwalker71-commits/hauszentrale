@@ -133,12 +133,12 @@ private fun rememberNow(): Long {
 
 /** Text layouts kept between frames: measuring text is the expensive part of a drawing on the box. */
 class CachedMeasurer(private val m: androidx.compose.ui.text.TextMeasurer) {
-    private val cache = HashMap<Pair<String, TextStyle>, androidx.compose.ui.text.TextLayoutResult>()
-    fun measure(text: String, style: TextStyle): androidx.compose.ui.text.TextLayoutResult {
-        val k = text to style
+    private val cache = HashMap<Triple<String, TextStyle, Int>, androidx.compose.ui.text.TextLayoutResult>()
+    fun measure(text: String, style: TextStyle, maxWidth: Int = Int.MAX_VALUE): androidx.compose.ui.text.TextLayoutResult {
+        val k = Triple(text, style, maxWidth)
         cache[k]?.let { return it }
         if (cache.size > 400) cache.clear()
-        return m.measure(text, style).also { cache[k] = it }
+        return m.measure(text, style, constraints = androidx.compose.ui.unit.Constraints(maxWidth = if (maxWidth == Int.MAX_VALUE) maxWidth else maxWidth.coerceAtLeast(1))).also { cache[k] = it }
     }
 }
 
