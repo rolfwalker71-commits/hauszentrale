@@ -1,0 +1,125 @@
+# Home Assistant: Einstellungen → Dashboards → Dashboard hinzufügen → Neues Dashboard,
+# dort Stift → ⋮ → Raw-Konfigurationseditor, alles ersetzen. Nicht benutzte Module einfach löschen.
+title: Hauszentrale
+views:
+  - title: Hauszentrale
+    path: hauszentrale
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Schichtplan
+            icon: mdi:briefcase-clock
+          - type: tile
+            entity: sensor.hauszentrale_shift_today
+            name: Heute
+          - type: tile
+            entity: sensor.hauszentrale_shift_tomorrow
+            name: Morgen
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              {% set tage = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] %}
+              {% for s in (state_attr('sensor.hauszentrale_shift_today', 'upcoming') or [])[:7] %}
+              {% set d = as_datetime(s.date) %}
+              **{{ tage[d.weekday()] }} {{ d.strftime('%d.%m.') }}** {{ s.name }}{% if s.start %} {{ s.start[11:16] }}–{{ s.end[11:16] }}{% endif %}
+
+              {% endfor %}
+          - type: heading
+            heading: Abfuhr
+            icon: mdi:trash-can-outline
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              {% set tage = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'] %}
+              {% for p in (state_attr('sensor.hauszentrale_next_pickup', 'upcoming') or [])[:5] %}
+              {% set d = as_datetime(p.date) %}
+              **{{ tage[d.weekday()] }} {{ d.strftime('%d.%m.%Y') }}** {{ p.kinds | join(', ') }}
+
+              {% endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Hockey
+            icon: mdi:hockey-puck
+          - type: tile
+            entity: sensor.hauszentrale_hockey_game_status
+            name: Spiel
+          - type: tile
+            entity: sensor.hauszentrale_hockey_score
+            name: Spielstand
+          - type: tile
+            entity: sensor.hauszentrale_hockey_rank
+            name: Rang
+          - type: tile
+            entity: sensor.hauszentrale_hockey_points
+            name: Punkte
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              {% set s = 'sensor.hauszentrale_hockey_score' %}
+              {% if state_attr(s, 'home') %}{{ state_attr(s, 'home') }} – {{ state_attr(s, 'away') }}{% if state_attr(s, 'period') %} · {{ state_attr(s, 'period') }}{% endif %}{% endif %}
+
+              {% set n = states('sensor.hauszentrale_hockey_next_game') %}
+              {% if n not in ['unknown', 'unavailable'] %}Nächstes Spiel: {{ as_local(as_datetime(n)).strftime('%d.%m.%Y %H:%M') }}{% endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Warnungen
+            icon: mdi:alert-outline
+          - type: tile
+            entity: sensor.hauszentrale_warning_level
+            name: Unwetter, Stufe
+          - type: tile
+            entity: binary_sensor.hauszentrale_civil_alert
+            name: Alertswiss
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              {% for w in state_attr('sensor.hauszentrale_warning_level', 'warnings') or [] %}
+              **{{ w.name }}, Stufe {{ w.level }}**{% if w.start %} ab {{ as_datetime(w.start).strftime('%d.%m.%Y %H:%M') }}{% endif %}{% if w.end %} bis {{ as_datetime(w.end).strftime('%d.%m.%Y %H:%M') }}{% endif %}
+
+              {% else %}
+              Keine Unwetterwarnungen
+              {% endfor %}
+
+              {% for a in state_attr('binary_sensor.hauszentrale_civil_alert', 'alerts') or [] %}
+              **{{ a.title }}** ({{ a.publisher }})
+
+              {% endfor %}
+          - type: heading
+            heading: Pässe
+            icon: mdi:image-filter-hdr
+          - type: tile
+            entity: sensor.hauszentrale_passes_gotthardpass
+            name: Gotthard
+          - type: tile
+            entity: sensor.hauszentrale_passes_furkapass
+            name: Furka
+          - type: tile
+            entity: sensor.hauszentrale_passes_sustenpass
+            name: Susten
+          - type: tile
+            entity: sensor.hauszentrale_passes_klausenpass
+            name: Klausen
+          - type: tile
+            entity: sensor.hauszentrale_passes_oberalppass
+            name: Oberalp
+      - type: grid
+        cards:
+          - type: heading
+            heading: Abfahrten
+            icon: mdi:train
+          - type: markdown
+            grid_options: {columns: full}
+            content: >-
+              {% for e in states.sensor | selectattr('entity_id', 'match', 'sensor.hauszentrale_departures_') %}
+              **{{ e.name | replace('Abfahrten ', '') }}**
+
+              {% for d in (e.attributes.departures or [])[:6] %}
+              {{ d.planned[11:16] }}{% if d.delay %} +{{ d.delay }}{% endif %} · {{ d.line }} → {{ d.to }}{% if d.platform %} ({{ d.platform }}){% endif %}{% if d.cancelled %} **fällt aus**{% endif %}
+
+              {% endfor %}
+              {% endfor %}

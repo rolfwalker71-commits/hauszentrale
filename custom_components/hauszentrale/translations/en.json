@@ -1,0 +1,123 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Open sources",
+        "description": "Leave empty what you do not need.",
+        "data": {
+          "waste_area": "Waste collection area (canton of Uri)",
+          "plz": "Weather warnings: postcode",
+          "cantons": "Alertswiss: cantons",
+          "passes": "Mountain passes (Gotthard, Furka, Susten, Klausen, Oberalp)",
+          "stations": "Departures: stations"
+        },
+        "data_description": {
+          "stations": "Name as in the timetable, e.g. «Altdorf UR»"
+        }
+      },
+      "accounts": {
+        "title": "Sources with a login",
+        "description": "Both are optional. Home Assistant keeps the logins in its configuration. Saved ones are not shown; leave empty to keep them.",
+        "data": {
+          "shift_name": "Shift plan: name",
+          "shift_link": "Shift plan: link from Schichtklar",
+          "remove_shift": "Remove shift plan",
+          "hockey_url": "Hockey: address",
+          "hockey_team": "Hockey: team number",
+          "hockey_name": "Hockey: name",
+          "hockey_pin": "Hockey: PIN",
+          "remove_hockey": "Remove hockey"
+        },
+        "data_description": {
+          "shift_link": "Copy it in Schichtklar under widgets",
+          "hockey_pin": "Only used to sign in, not stored"
+        }
+      }
+    },
+    "error": {
+      "invalid_plz": "Four digits, please",
+      "unknown_station": "Station not found or without departures",
+      "invalid_link": "Invalid link, copy it again in Schichtklar",
+      "cannot_connect": "Not reachable, try again later",
+      "invalid_auth": "Wrong name or PIN",
+      "https_only": "Only addresses with https://",
+      "hockey_incomplete": "Hockey needs team number, name and PIN",
+      "login_again": "New address: please enter name and PIN again"
+    },
+    "abort": {
+      "reconfigure_successful": "Saved",
+      "single_instance_allowed": "Already set up"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "next_pickup": {
+        "name": "Next collection"
+      },
+      "warning_level": {
+        "name": "Warning level"
+      },
+      "mountain_pass": {
+        "name": "{name}",
+        "state": {
+          "open": "Open",
+          "restricted": "Restricted",
+          "closed": "Closed"
+        }
+      },
+      "departure": {
+        "name": "{station}"
+      },
+      "shift_today": {
+        "name": "Today"
+      },
+      "shift_tomorrow": {
+        "name": "Tomorrow"
+      },
+      "game_status": {
+        "name": "Game",
+        "state": {
+          "none": "No game",
+          "scheduled": "Scheduled",
+          "live": "Live",
+          "intermission": "Intermission",
+          "finished": "Finished"
+        }
+      },
+      "score": {
+        "name": "Score"
+      },
+      "next_game": {
+        "name": "Next game"
+      },
+      "rank": {
+        "name": "Rank"
+      },
+      "points": {
+        "name": "Points"
+      }
+    },
+    "binary_sensor": {
+      "pickup_tomorrow": {
+        "name": "Tomorrow"
+      },
+      "severe_weather": {
+        "name": "Warning from level 3"
+      },
+      "civil_alert": {
+        "name": "Alert"
+      },
+      "live": {
+        "name": "Game running"
+      }
+    },
+    "calendar": {
+      "pickups": {
+        "name": "Calendar"
+      },
+      "shifts": {
+        "name": "Calendar"
+      }
+    }
+  }
+}

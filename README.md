@@ -37,3 +37,7 @@ sh scripts/release.sh 2026121701 "Notizen"    # Release auf GitHub
 ```
 
 Signierschlüssel (`keystore.properties`, `*.jks`) liegen nur lokal und werden nie eingecheckt.
+
+## Home Assistant
+
+Die Integration in `custom_components/` zeigt Abfuhr, Unwetter, Alertswiss, Pässe, Abfahrten, Schichtplan und Hockey auch in Home Assistant: siehe [Anleitung](custom_components/README.md).

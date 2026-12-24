@@ -16,3 +16,6 @@ apk/*.apk
 
 # icon.png is a release asset (scripts/icon-png.py), not part of the repo
 icon.png
+
+# Home Assistant integration
+__pycache__/

@@ -1,0 +1,59 @@
+{
+  "entity": {
+    "sensor": {
+      "next_pickup": {
+        "default": "mdi:trash-can-outline"
+      },
+      "warning_level": {
+        "default": "mdi:weather-lightning"
+      },
+      "mountain_pass": {
+        "default": "mdi:image-filter-hdr",
+        "state": {
+          "closed": "mdi:boom-gate",
+          "restricted": "mdi:alert-outline"
+        }
+      },
+      "departure": {
+        "default": "mdi:train"
+      },
+      "shift_today": {
+        "default": "mdi:briefcase-clock"
+      },
+      "shift_tomorrow": {
+        "default": "mdi:briefcase-clock-outline"
+      },
+      "game_status": {
+        "default": "mdi:hockey-puck"
+      },
+      "score": {
+        "default": "mdi:scoreboard-outline"
+      },
+      "next_game": {
+        "default": "mdi:calendar-clock"
+      },
+      "rank": {
+        "default": "mdi:podium"
+      },
+      "points": {
+        "default": "mdi:numeric"
+      }
+    },
+    "binary_sensor": {
+      "pickup_tomorrow": {
+        "default": "mdi:trash-can-outline"
+      },
+      "live": {
+        "default": "mdi:hockey-sticks"
+      }
+    },
+    "calendar": {
+      "pickups": {
+        "default": "mdi:trash-can-outline"
+      },
+      "shifts": {
+        "default": "mdi:briefcase-clock"
+      }
+    }
+  }
+}
