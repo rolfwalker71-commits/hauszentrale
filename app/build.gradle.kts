@@ -22,8 +22,9 @@ android {
         // 31: same baseline as the other apps; the Strong box runs Android 14
         minSdk = 31
         targetSdk = 36
-        versionCode = 2026122404
-        versionName = "0.73.0"
+        versionCode = 2026122405
+        versionName = "0.74.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // In-app update: public repository, the updater reads the latest release without a token.
         buildConfigField("String", "UPDATE_API", "\"https://api.github.com/repos/rolfwalker71-commits/hauszentrale/releases/latest\"")
     }
@@ -80,4 +81,6 @@ dependencies {
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

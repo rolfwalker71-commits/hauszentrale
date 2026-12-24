@@ -1,7 +1,6 @@
 package ch.rolfwalker.hauszentrale.home
 
 import ch.rolfwalker.hauszentrale.data.Secrets
-import ch.rolfwalker.hauszentrale.data.Settings
 import ch.rolfwalker.hauszentrale.net.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,9 +23,13 @@ data class PveGuest(
     val mem: Long,
     val maxMem: Long,
     val uptime: Long,
+    /** Id of the server it runs on, "" for the first one. */
+    val server: String = "",
 ) {
     val running get() = status == "running"
-    val key get() = "$node/$vmid"
+    /** Unique over all servers (two of them may both have a node "pve" with a guest 100). */
+    val key get() = if (server.isEmpty()) "$node/$vmid" else "$server:$node/$vmid"
+    val uid get() = if (server.isEmpty()) id else "$server:$id"
     val kind get() = if (type == "lxc") "Container" else "VM"
 }
 
@@ -91,16 +94,18 @@ enum class PowerAction(val path: String, val label: String, val question: String
 
 class ApiException(message: String) : Exception(message)
 
-/** Proxmox VE API with an API token (`PVEAPIToken=user@realm!id=secret`). */
 object Proxmox {
-    val configured get() = Settings.proxmoxUrl.isNotBlank() && Settings.proxmoxTokenId.contains('!') && Secrets.has(Secrets.PROXMOX_TOKEN)
+    data class Probe(val fingerprint: String?, val code: Int, val version: String?, val error: String?)
+}
 
-    private fun auth(): String = "PVEAPIToken=${Settings.proxmoxTokenId}=${Secrets.get(Secrets.PROXMOX_TOKEN).orEmpty()}"
+/** Proxmox VE API with an API token (`PVEAPIToken=user@realm!id=secret`). */
+class Pve(private val sv: Server) {
+    private fun auth(): String = "PVEAPIToken=${sv.tokenId}=${Secrets.get(sv.secretId).orEmpty()}"
 
-    private suspend fun call(path: String, method: String = "GET", form: Map<String, String> = emptyMap(), pin: String? = Settings.proxmoxFingerprint): JsonElement? =
+    private suspend fun call(path: String, method: String = "GET", form: Map<String, String> = emptyMap()): JsonElement? =
         withContext(Dispatchers.IO) {
-            val (client, _) = Http.lan(pin)
-            val url = (Settings.proxmoxUrl.trimEnd('/') + "/api2/json/" + path.trimStart('/')).toHttpUrl()
+            val (client, _) = Http.lan(sv.fingerprint)
+            val url = (sv.url.trimEnd('/') + "/api2/json/" + path.trimStart('/')).toHttpUrl()
             val body = if (method == "GET") null else FormBody.Builder().apply { form.forEach { (k, v) -> add(k, v) } }.build()
             val req = Request.Builder().url(url).header("Authorization", auth()).header("User-Agent", Http.USER_AGENT)
                 .method(method, body ?: if (method == "GET") null else "".toRequestBody()).build()
@@ -121,7 +126,7 @@ object Proxmox {
             PveGuest(
                 id = it.s("id").orEmpty(), vmid = it.d("vmid")?.toInt() ?: 0, type = it.s("type").orEmpty(), node = it.s("node").orEmpty(),
                 name = it.s("name") ?: "VM ${it.d("vmid")?.toInt()}", status = it.s("status").orEmpty(),
-                cpu = it.d("cpu") ?: 0.0, mem = it.l("mem") ?: 0, maxMem = it.l("maxmem") ?: 0, uptime = it.l("uptime") ?: 0,
+                cpu = it.d("cpu") ?: 0.0, mem = it.l("mem") ?: 0, maxMem = it.l("maxmem") ?: 0, uptime = it.l("uptime") ?: 0, server = sv.id,
             )
         }.sortedBy { it.vmid }
         val storages = rows.filter { it.s("type") == "storage" && it.s("status") == "available" }.map {
@@ -201,19 +206,4 @@ object Proxmox {
     /** Returns the task id (UPID). */
     suspend fun power(guest: PveGuest, action: PowerAction): String? =
         call("nodes/${guest.node}/${guest.type}/${guest.vmid}/status/${action.path}", "POST")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
-
-    /** For the settings test: reaches the server without pinning and reports the certificate. */
-    suspend fun probe(): Probe = withContext(Dispatchers.IO) {
-        val (client, trust) = Http.lan(null, probe = true)
-        val url = (Settings.proxmoxUrl.trimEnd('/') + "/api2/json/version").toHttpUrl()
-        val req = Request.Builder().url(url).header("Authorization", auth()).build()
-        runCatching {
-            client.newCall(req).execute().use { r ->
-                val version = if (r.isSuccessful) json.parseToJsonElement(r.body.string()).obj().o("data").s("version") else null
-                Probe(trust.observed, r.code, version, null)
-            }
-        }.getOrElse { Probe(trust.observed, 0, null, it.message ?: it.javaClass.simpleName) }
-    }
-
-    data class Probe(val fingerprint: String?, val code: Int, val version: String?, val error: String?)
 }

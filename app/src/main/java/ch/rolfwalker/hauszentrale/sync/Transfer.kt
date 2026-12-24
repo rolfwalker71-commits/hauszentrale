@@ -11,6 +11,7 @@ import ch.rolfwalker.hauszentrale.data.Settings
 import ch.rolfwalker.hauszentrale.home.Eufy
 import ch.rolfwalker.hauszentrale.home.Flights
 import ch.rolfwalker.hauszentrale.home.HouseMonitor
+import ch.rolfwalker.hauszentrale.home.Servers
 import ch.rolfwalker.hauszentrale.home.Travel
 import ch.rolfwalker.hauszentrale.home.Synology
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +55,7 @@ object Transfer {
     private val gson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
 
     private val settingKeys = listOf(
-        "proxmoxUrl", "proxmoxTokenId", "proxmoxFingerprint", "synologyUrl", "synologyUser", "synologyFingerprint",
+        "proxmoxUrl", "proxmoxTokenId", "proxmoxFingerprint", "proxmoxName", "servers", "synologyUrl", "synologyUser", "synologyFingerprint",
         "fritzUrl", "fritzUser", "netEnabled", "eufyEmail", "weatherName", "weatherLat", "weatherLon", "flightServer", "flightFavorites",
         "travelStations", "travelMinutes", "warnPlz", "trafficWatch", "people", "guestSsid", "hockeyUrl", "hockeyTeam", "poschteUrl",
         "wasteArea", "wasteAreaName", "atcUrl", "carddav1Url", "carddav1User", "carddav2Url", "carddav2User",
@@ -68,6 +69,7 @@ object Transfer {
         fun str(key: String) = (s[key] as? JsonPrimitive)?.contentOrNull.orEmpty()
         return buildList {
             if (str("proxmoxUrl").isNotBlank()) add("Proxmox: ${str("proxmoxUrl")}" + if (Secrets.PROXMOX_TOKEN in k) " mit Token" else "")
+            Servers.parse(str("servers")).forEach { sv -> add((if (sv.isPbs) "Backup Server" else "Proxmox") + " «${sv.name}»: ${sv.url}" + if (sv.secretId in k) " mit Token" else "") }
             if (str("synologyUrl").isNotBlank() && (Secrets.SYNOLOGY_PASSWORD in k || str("synologyUser").isNotBlank())) add("Synology: ${str("synologyUser")} @ ${str("synologyUrl")}" + if (Secrets.SYNOLOGY_PASSWORD in k) " mit Passwort" else "")
             if (str("fritzUrl").isNotBlank()) add("Fritzbox: ${str("fritzUrl")}" + if (Secrets.FRITZ_PASSWORD in k) " mit Anmeldung" else "")
             if (str("eufyEmail").isNotBlank()) add("Eufy: ${str("eufyEmail")}" + if (Secrets.EUFY_PASSWORD in k) " mit Passwort" else "")
@@ -141,11 +143,12 @@ object Transfer {
         b["phones"]?.jsonObject?.let { Notify.importDevices(it) }
     }
 
-    private fun payload(pairNotify: Boolean = false, box: Boolean = false): JsonObject = buildJsonObject {
+    internal fun payload(pairNotify: Boolean = false, box: Boolean = false): JsonObject = buildJsonObject {
         if (pairNotify) put("notify", Notify.pairingBlock(Device.name()))
         if (box) put("box", boxProfile())
         put("settings", buildJsonObject {
             put("proxmoxUrl", Settings.proxmoxUrl); put("proxmoxTokenId", Settings.proxmoxTokenId); Settings.proxmoxFingerprint?.let { put("proxmoxFingerprint", it) }
+            put("proxmoxName", Settings.proxmoxName); put("servers", Settings.serversRaw)
             put("synologyUrl", Settings.synologyUrl); put("synologyUser", Settings.synologyUser); Settings.synologyFingerprint?.let { put("synologyFingerprint", it) }
             put("fritzUrl", Settings.fritzUrl); put("fritzUser", Settings.fritzUser); put("netEnabled", Settings.netEnabled.toString())
             put("eufyEmail", Settings.eufyEmail)
@@ -164,7 +167,7 @@ object Transfer {
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
         if (ch.rolfwalker.hauszentrale.home.ShiftArt.has()) put("shiftArt", ch.rolfwalker.hauszentrale.home.ShiftArt.exportJson())
-        put("secrets", buildJsonObject { secretIds.forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
+        put("secrets", buildJsonObject { (secretIds + Servers.extra.map { it.secretId }).forEach { id -> Secrets.get(id)?.takeIf { it.isNotEmpty() }?.let { put(id, it) } } })
     }
 
     fun apply(p: JsonObject) {
@@ -173,6 +176,13 @@ object Transfer {
         str("proxmoxUrl")?.takeIf { it.isNotBlank() }?.let { Settings.proxmoxUrl = it }
         str("proxmoxTokenId")?.takeIf { it.isNotBlank() }?.let { Settings.proxmoxTokenId = it }
         str("proxmoxFingerprint")?.let { Settings.proxmoxFingerprint = it }
+        str("proxmoxName")?.takeIf { it.isNotBlank() }?.let { Settings.proxmoxName = it }
+        // further Proxmox and Backup Servers: joined with the ones here, their tokens under the id used here
+        val (servers, ids) = Servers.merge(Servers.extra, Servers.parse(str("servers").orEmpty()))
+        if (ids.isNotEmpty()) {
+            Settings.serversRaw = Servers.format(servers)
+            ids.forEach { (from, to) -> (p["secrets"]?.jsonObject?.get("server_$from") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { Secrets.set("server_$to", it) } }
+        }
         str("synologyUrl")?.takeIf { it.isNotBlank() }?.let { Settings.synologyUrl = it }
         str("synologyUser")?.takeIf { it.isNotBlank() }?.let { Settings.synologyUser = it }
         str("synologyFingerprint")?.let { Settings.synologyFingerprint = it }

@@ -72,7 +72,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                 }
             }
             val n = ch.rolfwalker.hauszentrale.home.HouseMonitor.shown(house.alerts).size
-            if (ch.rolfwalker.hauszentrale.data.Settings.alertChip && (house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured)) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
+            if (ch.rolfwalker.hauszentrale.data.Settings.alertChip && (house.servers.isNotEmpty() || house.synology.configured || house.network.configured || house.robot.configured)) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50)) {
                 Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
             }
             val pickups by ch.rolfwalker.hauszentrale.home.Waste.state.collectAsStateWithLifecycle()
@@ -87,7 +87,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                 Focusable({ nav(Screen.Weather) }, Modifier.weight(1f)) { WeatherCard(house.weather, Modifier.fillMaxWidth()) }
             }
             val cards: List<@Composable (Modifier) -> Unit> = listOf<@Composable (Modifier) -> Unit>(
-                { m -> Focusable({ nav(if (house.proxmox.configured) Screen.Proxmox else Screen.Settings) }, m) { f -> ProxmoxCard(house, f, Modifier.fillMaxWidth()) } },
+                { m -> Focusable({ nav(if (house.servers.isNotEmpty()) Screen.Proxmox else Screen.Settings) }, m) { f -> ProxmoxCard(house, f, Modifier.fillMaxWidth()) } },
                 { m -> Focusable({ nav(if (house.synology.configured) Screen.Synology else Screen.Settings) }, m) { f -> SynologyCard(house, f, Modifier.fillMaxWidth()) } },
                 { m -> Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f -> RobotCard(house, f, Modifier.fillMaxWidth()) } },
                 { m -> Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, m) { f -> NetworkCard(house, f, Modifier.fillMaxWidth().height(150.dp)) } },

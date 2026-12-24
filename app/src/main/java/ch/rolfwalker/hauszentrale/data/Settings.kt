@@ -18,6 +18,8 @@ object Settings {
         proxmoxUrl = p.getString("proxmoxUrl", "https://192.168.5.101:8006")!!
         proxmoxTokenId = p.getString("proxmoxTokenId", "root@pam!hauszentrale")!!
         proxmoxFingerprint = p.getString("proxmoxFingerprint", null)
+        proxmoxName = p.getString("proxmoxName", "")!!
+        serversRaw = p.getString("servers", "")!!
         synologyUrl = p.getString("synologyUrl", "https://192.168.5.5:5501")!!
         synologyUser = p.getString("synologyUser", "hauszentrale")!!
         synologyFingerprint = p.getString("synologyFingerprint", null)
@@ -142,6 +144,10 @@ object Settings {
     var proxmoxUrl by pref("proxmoxUrl", "")
     var proxmoxTokenId by pref("proxmoxTokenId", "")
     var proxmoxFingerprint by prefN("proxmoxFingerprint")
+    /** Name of the first Proxmox, only needed with several servers. */
+    var proxmoxName by pref("proxmoxName", "")
+    /** Further Proxmox and Backup Servers as JSON, see `home/Servers.kt`; tokens are in [Secrets]. */
+    var serversRaw by pref("servers", "")
     var synologyUrl by pref("synologyUrl", "")
     var synologyUser by pref("synologyUser", "")
     var synologyFingerprint by prefN("synologyFingerprint")

@@ -57,7 +57,10 @@ import ch.rolfwalker.hauszentrale.home.HouseMonitor
 import ch.rolfwalker.hauszentrale.home.Eufy
 import ch.rolfwalker.hauszentrale.home.Fritz
 import ch.rolfwalker.hauszentrale.home.Place
-import ch.rolfwalker.hauszentrale.home.Proxmox
+import ch.rolfwalker.hauszentrale.home.Pbs
+import ch.rolfwalker.hauszentrale.home.Pve
+import ch.rolfwalker.hauszentrale.home.Server
+import ch.rolfwalker.hauszentrale.home.Servers
 import ch.rolfwalker.hauszentrale.home.Synology
 import ch.rolfwalker.hauszentrale.home.WeatherApi
 import ch.rolfwalker.hauszentrale.net.PinningTrust
@@ -72,7 +75,7 @@ import kotlinx.coroutines.launch
 /** The areas of the settings: an overview with one tile each, a tile opens its own short page. */
 private enum class Sec(val title: String, val tvOnly: Boolean = false, val phoneOnly: Boolean = false) {
     Transfer("Übertragen"), Warn("Warnungen und Ton"), Notify("Handy-Mitteilungen"),
-    Proxmox("Proxmox"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"), HomeAssistant("Home Assistant"), Speakers("Lautsprecher und Durchsagen"), Paperless("Paperless"),
+    Proxmox("Proxmox und PBS"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"), HomeAssistant("Home Assistant"), Speakers("Lautsprecher und Durchsagen"), Paperless("Paperless"),
     Weather("Wetter"), Travel("Unterwegs"), Civil("Alertswiss"), Flights("Flüge"),
     Hockey("Hockey"), Shopping("Einkaufsliste"), Birthdays("Geburtstage"), Agenda("Kalender und Schichten"), Waste("Abfuhr"),
     Look("Anzeige und Uhr"), StatusBar("Statusleiste", tvOnly = true), Saver("Bildschirmschoner", tvOnly = true), Update("Update und Info"),
@@ -80,7 +83,7 @@ private enum class Sec(val title: String, val tvOnly: Boolean = false, val phone
 
 /** One line under the tile title: what is set up. */
 private fun secStatus(s: Sec): String? = when (s) {
-    Sec.Proxmox -> if (Settings.proxmoxUrl.isNotBlank() && Secrets.has(Secrets.PROXMOX_TOKEN)) "eingerichtet" else "nicht eingerichtet"
+    Sec.Proxmox -> Servers.configured().size.let { if (it == 0) "nicht eingerichtet" else if (it == 1) "eingerichtet" else "$it Server eingerichtet" }
     Sec.Synology -> if (Secrets.has(Secrets.SYNOLOGY_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
     Sec.Fritz -> if (Settings.fritzUrl.isNotBlank() && Secrets.has(Secrets.FRITZ_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
     Sec.Guest -> Settings.guestSsid.ifBlank { "von der Fritzbox" }
@@ -372,38 +375,78 @@ private fun TestResult(t: Test?, onTrust: (String) -> Unit) {
 
 @Composable
 private fun ProxmoxSettings() {
-    val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf(Settings.proxmoxUrl) }
-    var tokenId by remember { mutableStateOf(Settings.proxmoxTokenId) }
-    var secret by remember { mutableStateOf("") }
-    var test by remember { mutableStateOf<Test?>(null) }
+    // a new server is only kept once «Speichern und testen» was pressed
+    var drafts by remember { mutableStateOf<List<Server>>(emptyList()) }
+    val extra = Servers.extra
+    ServerSettings(Servers.main, onGone = {})
+    (extra + drafts.filter { d -> extra.none { it.id == d.id } }).forEach { s ->
+        androidx.compose.runtime.key(s.id) { ServerSettings(s, onGone = { drafts = drafts.filter { it.id != s.id } }) }
+    }
+    Group("Weiterer Server") {
+        Text("Alle Server stehen auf der Seite «Proxmox», oben zum Umschalten. Knoten im selben Cluster sind mit dem ersten Server schon dabei. «Übertragen» gibt alle Server samt Token an andere Geräte weiter.", fontSize = 10.5.sp, color = Hz.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val n = extra + drafts
+            ActionButton("Proxmox", { drafts = drafts + Server(Servers.newId(), Server.PVE, "Proxmox ${n.count { !it.isPbs } + 2}", "", "root@pam!hauszentrale") })
+            ActionButton("Backup Server", { drafts = drafts + Server(Servers.newId(), Server.PBS, n.count { it.isPbs }.let { if (it == 0) "Backup Server" else "Backup Server ${it + 1}" }, "", "root@pam!hauszentrale") })
+        }
+    }
+}
 
+/** Fields of one Proxmox or Backup Server; the first Proxmox keeps its own settings, the others are in the list. */
+@Composable
+private fun ServerSettings(start: Server, onGone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(if (start.isMain) Settings.proxmoxName else start.name) }
+    var url by remember { mutableStateOf(start.url) }
+    var tokenId by remember { mutableStateOf(start.tokenId) }
+    var secret by remember { mutableStateOf("") }
+    var warn by remember { mutableStateOf(start.warnDown) }
+    var test by remember { mutableStateOf<Test?>(null) }
+    var ask by remember { mutableStateOf(false) }
+
+    fun current() = if (start.isMain) Servers.main else Servers.extra.firstOrNull { it.id == start.id }
+    fun store(fingerprint: String?) {
+        if (start.isMain) {
+            Settings.proxmoxName = name.trim(); Settings.proxmoxUrl = url; Settings.proxmoxTokenId = tokenId.trim(); Settings.proxmoxFingerprint = fingerprint
+        } else Servers.save(start.copy(name = name.trim().ifBlank { start.name }, url = url, tokenId = tokenId.trim(), fingerprint = fingerprint, warnDown = warn))
+    }
     fun run() = scope.launch {
+        val s = current() ?: return@launch
+        if (!s.configured) { test = Test.Fail(if (s.url.isBlank()) "Adresse fehlt" else if (!s.tokenId.contains('!')) "Token-ID braucht die Form benutzer@realm!name" else "Token-Secret fehlt"); return@launch }
         test = Test.Running
-        val probe = Proxmox.probe()
+        val probe = Servers.probe(s)
         val fp = probe.fingerprint
         if (probe.error != null && fp == null) { test = Test.Fail("Nicht erreichbar: ${probe.error}"); return@launch }
-        if (fp != null && Settings.proxmoxFingerprint?.let { PinningTrust.normalize(it) } != PinningTrust.normalize(fp)) {
-            test = Test.AskTrust(fp); return@launch
-        }
-        test = runCatching { Proxmox.status() }.fold(
-            { Test.Ok("Verbunden · ${it.nodes.size} Knoten · ${it.guests.size} VMs und Container") },
-            { Test.Fail(it.message ?: "Fehler") },
-        )
+        if (fp != null && s.fingerprint?.let { PinningTrust.normalize(it) } != PinningTrust.normalize(fp)) { test = Test.AskTrust(fp); return@launch }
+        test = runCatching {
+            if (s.isPbs) Pbs(s).status().let { "Verbunden · Version ${it.version ?: "?"} · ${it.stores.size} Datenspeicher" + if (it.stores.isEmpty()) "\nDem Token die Rolle «Audit» auf dem Pfad «/» geben." else "" }
+            else Pve(s).status().let { "Verbunden · ${it.nodes.size} Knoten · ${it.guests.size} VMs und Container" }
+        }.fold({ Test.Ok(it) }, { Test.Fail(it.message ?: "Fehler") })
         HouseMonitor.refreshNow()
     }
 
-    Group("Proxmox") {
-        Field("Adresse", url, { url = it })
+    Group(if (start.isPbs) "Backup Server" + (if (start.name.startsWith("Backup Server")) start.name.removePrefix("Backup Server") else " · ${start.name}") else if (start.isMain) "Proxmox" else if (start.name.startsWith("Proxmox")) start.name else "Proxmox · ${start.name}") {
+        Field("Name", name, { name = it }, placeholder = if (start.isMain) "Proxmox" else null)
+        Field("Adresse", url, { url = it }, placeholder = if (start.isPbs) "z. B. 192.168.5.102 (Port 8007)" else "z. B. 192.168.5.102 (Port 8006)")
         Field("Token-ID", tokenId, { tokenId = it }, placeholder = "root@pam!hauszentrale")
-        Field("Token-Secret", secret, { secret = it }, secret = true, placeholder = if (Secrets.has(Secrets.PROXMOX_TOKEN)) "gespeichert (leer lassen = behalten)" else null)
-        ActionButton("Speichern und testen", {
-            Settings.proxmoxUrl = url.trim(); Settings.proxmoxTokenId = tokenId.trim()
-            if (secret.isNotBlank()) { Secrets.set(Secrets.PROXMOX_TOKEN, secret.trim()); secret = "" }
-            run()
-        }, primary = true)
-        TestResult(test) { fp -> Settings.proxmoxFingerprint = fp; run() }
+        Field("Token-Secret", secret, { secret = it }, secret = true, placeholder = if (Secrets.has(start.secretId)) "gespeichert (leer lassen = behalten)" else null)
+        if (start.isPbs) Text("Token im Backup Server: Konfiguration → Zugriffskontrolle → API-Token. Danach unter Berechtigungen dem Token auf dem Pfad «/» die Rolle «Audit» geben; mehr braucht es nicht, die App liest nur.", fontSize = 10.5.sp, color = Hz.muted)
+        if (!start.isMain) Toggle("Warnen, wenn nicht erreichbar", "Ausschalten, wenn der Server nur zeitweise läuft", warn) { warn = it; current()?.let { s -> Servers.save(s.copy(warnDown = it)) } }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            ActionButton("Speichern und testen", {
+                url = Servers.normalizeUrl(url, start.kind)
+                if (secret.isNotBlank()) { Secrets.set(start.secretId, secret.trim()); secret = "" }
+                store(current()?.fingerprint)
+                run()
+            }, primary = true)
+            if (!start.isMain) ActionButton("Entfernen", { ask = true })
+        }
+        TestResult(test) { fp -> store(fp); run() }
     }
+    if (ask) Choice("${name.ifBlank { start.name }} entfernen?", listOf("Entfernen", "Abbrechen"), onPick = { i ->
+        ask = false
+        if (i == 0) { Servers.remove(start.id); onGone(); HouseMonitor.refreshNow() }
+    }, onDismiss = { ask = false }, startOnSecond = true)
 }
 
 @Composable

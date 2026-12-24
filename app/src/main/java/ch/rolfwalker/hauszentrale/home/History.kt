@@ -66,6 +66,8 @@ object History {
         return if (left in 0.0..3650.0) left.toInt() else null
     }
 
+    fun prefix(s: Server) = if (s.isMain) "pve." else "srv.${s.id}."
+
     /** What the monitor saw: Synology volumes and temperatures, Proxmox storages and node load. */
     fun note(h: House) {
         val v = mutableMapOf<String, Double>()
@@ -75,13 +77,19 @@ object History {
             s.disks.forEach { d -> d.temp?.let { v["syn.temp.${d.name}"] = it.toDouble() } }
             s.cpu?.let { v["syn.load.CPU"] = it.toDouble() }
         }
-        h.proxmox.data?.let { p ->
-            p.storages.filter { !it.shared || p.nodes.firstOrNull()?.name == it.node }.forEach { v["pve.vol.${it.node} ${it.name}"] = it.percent }
+        // first Proxmox: "pve.vol."/"pve.load." as ever; further servers: "srv.<id>.vol."/"srv.<id>.load."
+        h.pbss.filter { it.pbs.error == null }.forEach { st -> st.pbs.data?.let { b ->
+            b.stores.filter { it.total > 0 }.forEach { v["${prefix(st.server)}vol.${it.name}"] = it.percent }
+            b.node?.let { n -> v["${prefix(st.server)}load.CPU"] = n.cpu * 100; if (n.maxMem > 0) v["${prefix(st.server)}load.RAM"] = n.mem * 100.0 / n.maxMem }
+        } }
+        h.pves.filter { it.pve.error == null }.forEach { st -> st.pve.data?.let { p ->
+            val k = prefix(st.server)
+            p.storages.filter { !it.shared || p.nodes.firstOrNull()?.name == it.node }.forEach { v["${k}vol.${it.node} ${it.name}"] = it.percent }
             p.nodes.filter { it.online }.forEach { n ->
-                v["pve.load.${n.name} CPU"] = n.cpu * 100
-                if (n.maxMem > 0) v["pve.load.${n.name} RAM"] = n.mem * 100.0 / n.maxMem
+                v["${k}load.${n.name} CPU"] = n.cpu * 100
+                if (n.maxMem > 0) v["${k}load.${n.name} RAM"] = n.mem * 100.0 / n.maxMem
             }
-        }
+        } }
         record(v)
     }
 }

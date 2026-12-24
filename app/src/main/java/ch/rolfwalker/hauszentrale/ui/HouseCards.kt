@@ -25,13 +25,15 @@ import ch.rolfwalker.hauszentrale.ui.theme.Hz
 
 @Composable
 fun ProxmoxCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
-    val p = house.proxmox
+    val px = house.pveTotal
+    val failed = house.servers.firstOrNull { it.error != null }
     GlassCard(modifier, focused) {
         CardHeader(Icons.Outlined.Dns, "Proxmox", warnings = house.alerts.count { it.source == ch.rolfwalker.hauszentrale.home.Source.PROXMOX })
-        val px = p.data
+        val pbs = house.pbss.firstNotNullOfOrNull { it.pbs.data }?.fullest
         when {
-            !p.configured -> NotSetUp()
-            px == null -> Problem(p.error ?: "Wird geladen …")
+            house.servers.isEmpty() -> if (ch.rolfwalker.hauszentrale.home.Servers.configured().isEmpty()) NotSetUp() else Problem("Wird geladen …")
+            px == null && pbs != null && house.pves.isEmpty() -> Text("Backup Server · ${pbs.name} ${Fmt.pct(pbs.percent)}", fontSize = 12.sp, color = Hz.text)
+            px == null -> Problem(failed?.error ?: "Wird geladen …")
             else -> {
                 val warns = house.alerts.filter { it.source == Source.PROXMOX }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -41,19 +43,20 @@ fun ProxmoxCard(house: House, focused: Boolean, modifier: Modifier = Modifier) {
                     Ring(px.runningCount * 100.0 / total, if (warns.any { it.guestKey != null }) Hz.warn else Hz.ok, "${px.runningCount}/${px.guests.size}", size = 40.dp, stroke = 4.dp, caption = "VMs", labelSize = 10)
                 }
                 when {
-                    p.error != null -> Text("Letzter Stand ${Fmt.time(p.at)} · ${p.error}", fontSize = 10.sp, color = Hz.warnText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    failed != null && failed.server.warnDown -> Text((if (house.servers.size > 1) "${failed.server.name}: " else "Letzter Stand ${Fmt.time(failed.at)} · ") + failed.error, fontSize = 10.sp, color = Hz.warnText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     warns.isNotEmpty() -> Text(warns.first().title + if (warns.size > 1) " · +${warns.size - 1}" else "", fontSize = 10.5.sp, color = Hz.warnText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     else -> {
-                        val x = px.extra
-                        val days = x?.oldestBackupDays(px.guests.map { it.vmid })
+                        val xs = house.pves.mapNotNull { it.pve.data }
+                        val days = xs.mapNotNull { d -> d.extra?.oldestBackupDays(d.guests.map { it.vmid }) }.maxOrNull()
+                        val lastTask = xs.mapNotNull { it.extra?.lastBackupTask }.maxByOrNull { it.start }
                         val stale = days != null && days >= 7
                         val bk = when {
                             stale -> "Backup vor $days Tagen"
-                            x?.lastBackupTask != null -> "Backup " + Fmt.ago(x.lastBackupTask!!.start * 1000).orEmpty()
+                            lastTask != null -> "Backup " + Fmt.ago(lastTask.start * 1000).orEmpty()
                             days != null -> if (days == 0L) "Backup heute" else "Backup vor $days Tagen"
                             else -> null
                         }
-                        val up = x?.updateCount?.takeIf { it > 0 && !stale }?.let { "$it Updates" }
+                        val up = xs.sumOf { it.extra?.updateCount ?: 0 }.takeIf { it > 0 && !stale }?.let { "$it Updates" }
                         Text(listOfNotNull(bk, up).joinToString(" · ").ifBlank { "Alle Dienste laufen" }, fontSize = 10.5.sp, color = if (stale) Hz.warnText else Hz.okText, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }

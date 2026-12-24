@@ -37,18 +37,22 @@ object WeekReport {
                     (b.at?.let { " (" + it.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM. HH:mm")) + ")" } ?: "")
             }
         }
-        h.proxmox.data?.extra?.lastBackupTask?.let { t ->
+        h.pves.forEach { st -> st.pve.data?.extra?.lastBackupTask?.let { t ->
             val ok = t.status.equals("OK", true)
             if (!ok) issues++
-            lines += "Proxmox-Backup: " + (if (ok) "erfolgreich" else (t.status ?: "unbekannt")) + " (" +
+            lines += (if (st.server.isMain && h.pves.size == 1) "Proxmox-Backup: " else "Backup ${st.server.name}: ") + (if (ok) "erfolgreich" else (t.status ?: "unbekannt")) + " (" +
                 java.time.Instant.ofEpochSecond(t.start).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM. HH:mm")) + ")"
+        } }
+        h.pbss.forEach { st -> st.pbs.data?.extra?.broken?.forEach { issues++; lines += "${st.server.name}: ${Pbs.taskName(it.type)} fehlgeschlagen (${it.id})" } }
+        val volumes = History.keys("syn.vol.").map { it to it.removePrefix("syn.vol.") } + h.servers.flatMap { st ->
+            val pre = History.prefix(st.server) + "vol."
+            History.keys(pre).map { it to (if (st.server.isMain) "" else st.server.name + " ") + it.removePrefix(pre) }
         }
-        (History.keys("syn.vol.") + History.keys("pve.vol.")).forEach { k ->
+        volumes.forEach { (k, name) ->
             val s = History.series(k)
             val now = s.lastOrNull() ?: return@forEach
             val then = s.firstOrNull { it.first >= weekAgo } ?: return@forEach
             val d = now.second - then.second
-            val name = k.removePrefix("syn.vol.").removePrefix("pve.vol.")
             if (now.second >= Settings.storageWarnPercent) issues++
             lines += "$name: " + "%.0f %%".format(now.second) + (if (Math.abs(d) >= 0.5) " (" + (if (d > 0) "+" else "−") + "%.1f".format(java.util.Locale.forLanguageTag("de-CH"), Math.abs(d)) + " Punkte)" else "") +
                 (History.daysToFull(s)?.let { " · voll in ca. $it Tagen" } ?: "")
@@ -57,8 +61,10 @@ object WeekReport {
             .maxByOrNull { it.second }?.let { (n, t) -> lines += "Höchste Temperatur: ${Math.round(t)} °C (${Math.round(t * 9 / 5 + 32)} °F), $n" }
         val alerts = ctx.getSharedPreferences("weekreport", Context.MODE_PRIVATE).getStringSet("alerts_" + week(), emptySet()).orEmpty()
         lines += if (alerts.isEmpty()) "Keine Warnungen in dieser Woche" else "Warnungen in dieser Woche: ${alerts.size} (" + alerts.take(3).joinToString(", ") + ")"
-        val updates = h.proxmox.data?.extra?.updateCount ?: 0
-        if (updates > 0) lines += "Proxmox: $updates Updates verfügbar"
+        h.servers.forEach { st ->
+            val updates = (if (st.server.isPbs) st.pbs.data?.extra?.updates?.size else st.pve.data?.extra?.updateCount) ?: 0
+            if (updates > 0) lines += "${st.server.name}: $updates Updates verfügbar"
+        }
         h.synology.data?.dsmUpdate?.let { lines += "Synology: DSM $it verfügbar" }
         val title = if (issues == 0) "Alles in Ordnung" else if (issues == 1) "1 Punkt prüfen" else "$issues Punkte prüfen"
         return title to lines
@@ -71,8 +77,8 @@ object WeekReport {
         if (LocalDate.now().dayOfWeek != DayOfWeek.SUNDAY || now.isBefore(LocalTime.of(18, 0)) || now.isAfter(LocalTime.of(21, 30))) return
         if (!ch.rolfwalker.hauszentrale.system.Device.isTv(ctx) || !ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(ctx)) return
         if (ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive != true) return
-        if (!h.synology.configured && !h.proxmox.configured) return
-        if (h.synology.configured && h.synology.data == null && h.proxmox.data == null) return
+        if (!h.synology.configured && h.servers.isEmpty()) return
+        if (h.synology.configured && h.synology.data == null && h.servers.none { it.loaded }) return
         val p = ctx.getSharedPreferences("weekreport", Context.MODE_PRIVATE)
         if (p.getString("shown", "") == week()) return
         p.edit().putString("shown", week()).apply()

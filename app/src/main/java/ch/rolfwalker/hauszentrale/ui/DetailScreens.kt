@@ -65,15 +65,20 @@ private fun RowCard(onClick: (() -> Unit)?, content: @Composable () -> Unit) {
 
 @Composable
 fun ProxmoxScreen(house: House, tv: Boolean, onBack: () -> Unit) {
-    val px = house.proxmox.data
+    var picked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val st = house.servers.firstOrNull { it.server.id == picked } ?: house.servers.firstOrNull()
+    val px = st?.pve?.data
     var actionsFor by remember { mutableStateOf<PveGuest?>(null) }
     var confirm by remember { mutableStateOf<Pair<PveGuest, PowerAction>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
     Page("Proxmox", onBack, tv) {
-        if (px == null) { Text(house.proxmox.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
+        if (house.servers.size > 1) ServerTabs(house, st?.server?.id.orEmpty()) { picked = it; error = null }
+        if (st == null || !st.loaded) { Text(st?.error ?: "Wird geladen …", color = Hz.warnText, fontSize = 13.sp); return@Page }
+        if (st.error != null && house.servers.size > 1) Text("Letzter Stand ${Fmt.time(st.at)} · ${st.error}", color = Hz.warnText, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp))
         error?.let { Text(it, color = Hz.warnText, fontSize = 12.sp) }
-        TileGrid(tv) {
+        androidx.compose.runtime.key(st.server.id) {
+        if (px == null) PbsGrid(st, tv) else TileGrid(tv) {
             val running = px.guests.count { it.running }
             header("Übersicht")
             px.nodes.forEach { n ->
@@ -98,7 +103,7 @@ fun ProxmoxScreen(house: House, tv: Boolean, onBack: () -> Unit) {
             header("VMs und Container · OK für Aktionen")
             px.guests.forEachIndexed { idx, g ->
                 item(key = g.id) {
-                    val busy = house.busy[g.id]
+                    val busy = house.busy[g.uid]
                     Tile(tv, if (idx == 0) Modifier.focusRequester(first) else Modifier, onClick = { actionsFor = g }) {
                         TileTitle(g.name, when { busy != null -> Hz.accent; g.running -> Hz.ok; else -> Hz.faint }, "${g.vmid}")
                         TileLine(busy ?: (if (g.running) "läuft seit ${Fmt.uptime(g.uptime)}" else statusDe(g.status)), if (busy != null) Hz.accent else Hz.muted)
@@ -130,12 +135,14 @@ fun ProxmoxScreen(house: House, tv: Boolean, onBack: () -> Unit) {
             }
             proxmoxExtra(px, tv)
             header("Verlauf ${ch.rolfwalker.hauszentrale.home.History.DAYS} Tage")
-            wide("histVol") { HistoryChart("Belegung der Speicher", "pve.vol.", "%") }
-            wide("histLoad") { HistoryChart("Auslastung CPU und RAM", "pve.load.", "%") }
+            wide("histVol") { HistoryChart("Belegung der Speicher", ch.rolfwalker.hauszentrale.home.History.prefix(st.server) + "vol.", "%") }
+            wide("histLoad") { HistoryChart("Auslastung CPU und RAM", ch.rolfwalker.hauszentrale.home.History.prefix(st.server) + "load.", "%") }
+        }
         }
     }
     LaunchedEffect(Unit) { HouseMonitor.refreshNow(all = true) }
-    LaunchedEffect(px != null) { if (tv && px != null && px.guests.isNotEmpty()) runCatching { first.requestFocus() } }
+    // only when the page opens: after a change of the server the focus stays on its button
+    LaunchedEffect(px != null) { if (tv && picked.isEmpty() && px != null && px.guests.isNotEmpty()) runCatching { first.requestFocus() } }
 
     actionsFor?.let { g ->
         val acts = if (g.running) listOf(PowerAction.SHUTDOWN, PowerAction.REBOOT, PowerAction.STOP) else listOf(PowerAction.START)
@@ -273,7 +280,7 @@ fun AlertsScreen(house: House, tv: Boolean, onBack: () -> Unit) {
     }
     LaunchedEffect(house.alerts.isNotEmpty()) { if (tv && house.alerts.isNotEmpty() && house.alerts.first().guestKey != null) runCatching { first.requestFocus() } }
     ask?.let { a ->
-        val guest = house.proxmox.data?.guests?.firstOrNull { it.key == a.guestKey }
+        val guest = house.guests.firstOrNull { it.key == a.guestKey }
         val opts = listOfNotNull(if (guest != null) "Starten" else null, "Absichtlich gestoppt (nicht mehr warnen)", "Abbrechen")
         Choice(a.title, opts, onPick = { i ->
             when (opts[i]) {

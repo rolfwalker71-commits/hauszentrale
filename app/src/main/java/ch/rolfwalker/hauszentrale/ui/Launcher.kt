@@ -152,7 +152,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     Spacer(Modifier.width(10.dp))
                 }
                 val n = ch.rolfwalker.hauszentrale.home.HouseMonitor.shown(house.alerts).size
-                val anyConfigured = house.proxmox.configured || house.synology.configured || house.network.configured || house.robot.configured
+                val anyConfigured = house.servers.isNotEmpty() || house.synology.configured || house.network.configured || house.robot.configured
                 if (anyConfigured && ch.rolfwalker.hauszentrale.data.Settings.alertChip) Focusable({ nav(Screen.Alerts) }, shape = RoundedCornerShape(50), focusScale = 1.06f) {
                     Pill(if (n == 0) "Alles in Ordnung" else if (n == 1) "1 Warnung" else "$n Warnungen", n > 0)
                 }
@@ -325,12 +325,14 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
                 else -> Chip("Netzwerk · ${n.hosts.count { it.active }} Geräte", n.connected && p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.NETWORK) == 0, Screen.Network)
             })
         }
-        house.proxmox.let { p ->
-            val x = p.data
+        house.pveTotal.let { x ->
+            val bad = house.servers.firstOrNull { it.error != null && it.server.warnDown }
+            val pbs = house.pbss.firstNotNullOfOrNull { it.pbs.data }?.fullest
             add(when {
-                !p.configured -> if (ch.rolfwalker.hauszentrale.data.Settings.proxmoxUrl.isNotBlank() && ch.rolfwalker.hauszentrale.data.Secrets.has(ch.rolfwalker.hauszentrale.data.Secrets.PROXMOX_TOKEN)) Chip("Proxmox: lädt …", null, Screen.Proxmox) else Chip("Proxmox: nicht eingerichtet", null, Screen.Settings)
-                x == null -> Chip("Proxmox: ${p.error ?: "lädt …"}", if (p.error != null) false else null, Screen.Proxmox)
-                else -> Chip("Proxmox · ${x.runningCount}/${x.guests.size}", p.error == null && warns(ch.rolfwalker.hauszentrale.home.Source.PROXMOX) == 0, Screen.Proxmox)
+                house.servers.isEmpty() -> if (ch.rolfwalker.hauszentrale.home.Servers.configured().isNotEmpty()) Chip("Proxmox: lädt …", null, Screen.Proxmox) else Chip("Proxmox: nicht eingerichtet", null, Screen.Settings)
+                x == null && pbs != null && house.pves.isEmpty() -> Chip("Proxmox · Backup ${Fmt.pct(pbs.percent)}", bad == null && warns(ch.rolfwalker.hauszentrale.home.Source.PROXMOX) == 0, Screen.Proxmox)
+                x == null -> Chip("Proxmox: ${bad?.error ?: "lädt …"}", if (bad != null) false else null, Screen.Proxmox)
+                else -> Chip("Proxmox · ${x.runningCount}/${x.guests.size}", bad == null && warns(ch.rolfwalker.hauszentrale.home.Source.PROXMOX) == 0, Screen.Proxmox)
             })
         }
         house.synology.let { p ->

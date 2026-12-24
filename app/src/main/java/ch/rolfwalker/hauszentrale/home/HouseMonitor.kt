@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,8 +23,16 @@ data class Alert(val key: String, val source: Source, val title: String, val det
 /** Result of the last poll of one system: data, or an error text, or not set up. */
 data class Part<T>(val data: T? = null, val error: String? = null, val configured: Boolean = false, val at: LocalDateTime? = null)
 
+/** One Proxmox or Backup Server with its last answer; only the part of its kind is used. */
+data class ServerState(val server: Server, val pve: Part<ProxmoxStatus> = Part(), val pbs: Part<PbsStatus> = Part()) {
+    val error get() = if (server.isPbs) pbs.error else pve.error
+    val loaded get() = if (server.isPbs) pbs.data != null else pve.data != null
+    val at get() = if (server.isPbs) pbs.at else pve.at
+}
+
 data class House(
-    val proxmox: Part<ProxmoxStatus> = Part(),
+    /** All set up Proxmox and Backup Servers, the first Proxmox first. */
+    val servers: List<ServerState> = emptyList(),
     val synology: Part<SynologyStatus> = Part(),
     val network: Part<NetStatus> = Part(),
     val robot: Part<RobotStatus> = Part(),
@@ -35,7 +45,16 @@ data class House(
     val updatedAt: LocalDateTime? = null,
     /** Guest id → progress text of a running power action. */
     val busy: Map<String, String> = emptyMap(),
-)
+) {
+    val pves get() = servers.filter { !it.server.isPbs }
+    val pbss get() = servers.filter { it.server.isPbs }
+    val guests get() = pves.flatMap { it.pve.data?.guests.orEmpty() }
+
+    /** All Proxmox together for the summaries; null while none has answered. */
+    val pveTotal: ProxmoxStatus? get() = pves.mapNotNull { it.pve.data }.takeIf { it.isNotEmpty() }?.let { l ->
+        ProxmoxStatus(l.flatMap { it.nodes }, l.flatMap { it.guests }, l.flatMap { it.storages })
+    }
+}
 
 /**
  * Polls Proxmox and Synology every minute and the weather every 15 minutes while someone needs it
@@ -49,7 +68,7 @@ object HouseMonitor {
     private var job: Job? = null
     private var users = 0
     private var weatherAt = 0L
-    private var proxmoxFailures = 0
+    private val serverFailures = mutableMapOf<String, Int>()
     private val alertSince = mutableMapOf<String, LocalDateTime>()
     private val announced = mutableSetOf<String>()
     private lateinit var app: Context
@@ -210,15 +229,14 @@ object HouseMonitor {
         if (::app.isInitialized) runCatching { Mountains.tick(app) }
         runCatching { ShiftArt.tick() }
 
-        val oldExtra = s.proxmox.data?.extra
+        // side by side: a server that is switched off must not hold up the others
+        val fresh = extraNow; extraNow = false
+        val before = s.servers.associateBy { it.server.id }
+        val polled = kotlinx.coroutines.coroutineScope {
+            Servers.configured().map { sv -> async { pollServer(sv, before[sv.id]?.takeIf { it.server.kind == sv.kind && it.server.url == sv.url }, fresh, now) } }.awaitAll()
+        }
         s = s.copy(
-            proxmox = if (!Proxmox.configured) Part() else runCatching { Proxmox.status().let { st ->
-                val extra = if (oldExtra == null || System.currentTimeMillis() - oldExtra.at > 10 * 60_000 || extraNow) { extraNow = false; runCatching { Proxmox.extra(st) }.getOrNull() ?: oldExtra } else oldExtra
-                st.copy(extra = extra)
-            } }.fold(
-                { proxmoxFailures = 0; Part(it, null, true, now) },
-                { proxmoxFailures++; Part(s.proxmox.data, it.message ?: "Nicht erreichbar", true, s.proxmox.at) },
-            ),
+            servers = polled,
             synology = if (!Synology.configured) Part() else runCatching { Synology.status() }.fold(
                 { Part(it, null, true, now) },
                 { Synology.logout(); Part(s.synology.data, it.message ?: "Nicht erreichbar", true, s.synology.at) },
@@ -226,10 +244,35 @@ object HouseMonitor {
             updatedAt = now,
         )
         // clear progress of power actions once Proxmox reports the new state
-        s.proxmox.data?.let { px -> s = s.copy(busy = s.busy.filterKeys { id -> px.guests.none { g -> g.id == id && g.status != busyFrom[id] } }) }
+        s = s.copy(busy = s.busy.filterKeys { id -> s.guests.none { g -> g.uid == id && g.status != busyFrom[id] } })
 
         // the network part is owned by pollNetwork(); keep the newest one
         publish(s.copy(network = _state.value.network, traffic = _state.value.traffic, robot = _state.value.robot, robotBusy = _state.value.robotBusy))
+    }
+
+    private fun reason(e: Throwable) = when (e) {
+        is java.net.ConnectException, is java.net.SocketTimeoutException, is java.net.NoRouteToHostException -> "Keine Verbindung"
+        is java.net.UnknownHostException -> "Adresse nicht gefunden"
+        else -> generateSequence(e) { it.cause }.last().message ?: "Nicht erreichbar"
+    }
+
+    private suspend fun pollServer(sv: Server, old: ServerState?, fresh: Boolean, now: LocalDateTime): ServerState {
+        fun due(at: Long?) = fresh || at == null || System.currentTimeMillis() - at > 10 * 60_000
+        val st = if (sv.isPbs) {
+            val x = old?.pbs?.data?.extra
+            runCatching { val api = Pbs(sv); val d = api.status(); d.copy(extra = if (due(x?.at)) api.extra(d) else x) }.fold(
+                { ServerState(sv, pbs = Part(it, null, true, now)) },
+                { ServerState(sv, pbs = Part(old?.pbs?.data, reason(it), true, old?.pbs?.at)) },
+            )
+        } else {
+            val x = old?.pve?.data?.extra
+            runCatching { val api = Pve(sv); val d = api.status(); d.copy(extra = if (due(x?.at)) runCatching { api.extra(d) }.getOrNull() ?: x else x) }.fold(
+                { ServerState(sv, pve = Part(it, null, true, now)) },
+                { ServerState(sv, pve = Part(old?.pve?.data, reason(it), true, old?.pve?.at)) },
+            )
+        }
+        synchronized(serverFailures) { serverFailures[sv.id] = if (st.error == null) 0 else (serverFailures[sv.id] ?: 0) + 1 }
+        return st
     }
 
     private suspend fun <T> kotlinx.coroutines.sync.Mutex.withLockSafe(block: suspend () -> T): T? =
@@ -243,32 +286,44 @@ object HouseMonitor {
         }
         val warnAt = Settings.storageWarnPercent
 
-        s.proxmox.takeIf { it.configured }?.let { p ->
-            if (p.error != null && proxmoxFailures >= 2) add("pve-down", Source.PROXMOX, "Proxmox nicht erreichbar", p.error)
-            p.data?.let { px ->
-                px.nodes.filter { !it.online }.forEach { add("pve-node-${it.name}", Source.PROXMOX, "Knoten ${it.name} offline", "Proxmox") }
+        s.servers.forEach { st ->
+            val sv = st.server
+            val err = st.error
+            if (err != null && sv.warnDown && (serverFailures[sv.id] ?: 0) >= 2) add(if (sv.isMain) "pve-down" else "pve-down-${sv.id}", Source.PROXMOX, "${sv.name} nicht erreichbar", err)
+            // a server that is off now and then: its old data must not keep warning either
+            if (err != null && !sv.warnDown) return@forEach
+            val k = if (sv.isMain) "" else sv.id + "-"
+            st.pve.data?.let { px ->
+                px.nodes.filter { !it.online }.forEach { add("pve-node-$k${it.name}", Source.PROXMOX, "Knoten ${it.name} offline", sv.name) }
                 // remember guests that run; a remembered one that stops is a warning until it runs again or is acknowledged
                 val running = px.guests.filter { it.running }.map { it.key }.toSet()
                 if (running.isNotEmpty() && !running.all { it in Settings.expectedRunning }) Settings.expectedRunning = Settings.expectedRunning + running
-                px.guests.filter { !it.running && it.key in Settings.expectedRunning && busyFrom[it.id] == null }.forEach {
-                    add("pve-guest-${it.key}", Source.PROXMOX, "${it.kind} ${it.name} gestoppt", "Proxmox · ${it.node}", it.key)
+                px.guests.filter { !it.running && it.key in Settings.expectedRunning && busyFrom[it.uid] == null }.forEach {
+                    add("pve-guest-${it.key}", Source.PROXMOX, "${it.kind} ${it.name} gestoppt", "${sv.name} · ${it.node}", it.key)
                 }
                 px.storages.filter { it.percent >= warnAt }.forEach {
-                    add("pve-store-${it.node}-${it.name}", Source.PROXMOX, "Speicher ${it.name} ${it.percent.toInt()} % voll", "Proxmox · ${it.node}")
+                    add("pve-store-$k${it.node}-${it.name}", Source.PROXMOX, "Speicher ${it.name} ${it.percent.toInt()} % voll", "${sv.name} · ${it.node}")
                 }
                 px.extra?.let { x ->
                     x.lastBackupTask?.takeIf { it.failed }?.let {
-                        add("pve-bkp-${it.node}-${it.start}", Source.PROXMOX, "Backup fehlgeschlagen", "Proxmox · ${it.node} · ${it.status}")
+                        add("pve-bkp-$k${it.node}-${it.start}", Source.PROXMOX, "Backup fehlgeschlagen", "${sv.name} · ${it.node} · ${it.status}")
                     }
                     // a guest in a backup job whose newest backup is older than 3 days
                     val old = System.currentTimeMillis() / 1000 - 3 * 86_400
                     px.guests.filter { x.inJob(it.vmid) && (x.lastBackup[it.vmid] ?: 0) in 1 until old }.forEach {
                         val days = (System.currentTimeMillis() / 1000 - x.lastBackup.getValue(it.vmid)) / 86_400
-                        add("pve-bkp-old-${it.vmid}", Source.PROXMOX, "Backup von ${it.name} ist $days Tage alt", "Proxmox · Backup")
+                        add("pve-bkp-old-$k${it.vmid}", Source.PROXMOX, "Backup von ${it.name} ist $days Tage alt", "${sv.name} · Backup")
                     }
-                    x.disks.filter { !it.healthy }.forEach { add("pve-disk-${it.node}-${it.dev}", Source.PROXMOX, "Disk ${it.dev}: SMART ${it.health}", "Proxmox · ${it.node}") }
-                    x.pools.filter { !it.healthy }.forEach { add("pve-zfs-${it.node}-${it.name}", Source.PROXMOX, "ZFS ${it.name}: ${it.health}", "Proxmox · ${it.node}") }
+                    x.disks.filter { !it.healthy }.forEach { add("pve-disk-$k${it.node}-${it.dev}", Source.PROXMOX, "Disk ${it.dev}: SMART ${it.health}", "${sv.name} · ${it.node}") }
+                    x.pools.filter { !it.healthy }.forEach { add("pve-zfs-$k${it.node}-${it.name}", Source.PROXMOX, "ZFS ${it.name}: ${it.health}", "${sv.name} · ${it.node}") }
                 }
+            }
+            st.pbs.data?.let { b ->
+                b.stores.forEach { d ->
+                    if (d.error != null) add("pbs-err-$k${d.name}", Source.PROXMOX, "Datenspeicher ${d.name} gestört", "${sv.name} · ${d.error}")
+                    else if (d.percent >= warnAt) add("pbs-store-$k${d.name}", Source.PROXMOX, "Datenspeicher ${d.name} ${d.percent.toInt()} % voll", sv.name)
+                }
+                b.extra?.broken?.forEach { add("pbs-task-$k${it.type}-${it.id}-${it.start}", Source.PROXMOX, "${Pbs.taskName(it.type)} fehlgeschlagen", "${sv.name} · ${it.id} · ${it.status}") }
             }
         }
         s.synology.takeIf { it.configured }?.let { p ->
@@ -334,12 +389,12 @@ object HouseMonitor {
     private val busyFrom = mutableMapOf<String, String>()
 
     fun power(guest: PveGuest, action: PowerAction, onError: (String) -> Unit) {
-        busyFrom[guest.id] = guest.status
-        _state.value = _state.value.copy(busy = _state.value.busy + (guest.id to action.progress))
+        busyFrom[guest.uid] = guest.status
+        _state.value = _state.value.copy(busy = _state.value.busy + (guest.uid to action.progress))
         scope.launch {
-            runCatching { Proxmox.power(guest, action) }.onFailure {
-                busyFrom.remove(guest.id)
-                _state.value = _state.value.copy(busy = _state.value.busy - guest.id)
+            runCatching { Pve(Servers.configured().first { it.id == guest.server && !it.isPbs }).power(guest, action) }.onFailure {
+                busyFrom.remove(guest.uid)
+                _state.value = _state.value.copy(busy = _state.value.busy - guest.uid)
                 onError(it.message ?: "Aktion fehlgeschlagen")
                 return@launch
             }
@@ -349,10 +404,10 @@ object HouseMonitor {
             repeat(12) {
                 delay(5_000)
                 poll()
-                if (guest.id !in _state.value.busy) { busyFrom.remove(guest.id); return@launch }
+                if (guest.uid !in _state.value.busy) { busyFrom.remove(guest.uid); return@launch }
             }
-            busyFrom.remove(guest.id)
-            _state.value = _state.value.copy(busy = _state.value.busy - guest.id)
+            busyFrom.remove(guest.uid)
+            _state.value = _state.value.copy(busy = _state.value.busy - guest.uid)
         }
     }
 }
