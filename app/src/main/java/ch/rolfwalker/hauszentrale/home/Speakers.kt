@@ -37,8 +37,10 @@ object Speakers {
         val title: String?, val artist: String?, val app: String?, val model: String?, val content: String?,
     ) {
         val available get() = state != "unavailable" && state != "unknown"
-        val playing get() = state == "playing" || state == "buffering"
-        val active get() = playing || state == "paused"
+        /** Shows a page from [HubScreen] (of whichever device): a picture, nothing that plays. */
+        val page get() = content != null && PAGE.matches(content)
+        val playing get() = !page && (state == "playing" || state == "buffering")
+        val active get() = playing || !page && state == "paused"
         /** Has a screen of its own that can show a picture (Nest Hub, Hub Max). */
         val hub get() = model?.contains("hub", true) == true
         /** A TV or TV box: an announcement would interrupt the programme. */
@@ -46,12 +48,15 @@ object Speakers {
 
         fun what(): String = when {
             !available -> "nicht erreichbar"
+            page && state != "off" -> "zeigt Infos"
             active -> (listOfNotNull(title, artist).distinct().joinToString(" · ").ifBlank { app ?: "Wiedergabe" }) + if (state == "paused") " (Pause)" else ""
             else -> "aus"
         }
     }
 
     data class State(val speakers: List<Speaker> = emptyList(), val tts: List<String> = emptyList(), val error: String? = null, val updatedAt: Long = 0)
+
+    private val PAGE = Regex("http://[0-9.]+:\\d+/[0-9a-f]{32}\\.png")
 
     data class Station(val name: String, val url: String)
 
@@ -198,9 +203,13 @@ object Speakers {
     }
 
     private val speaking = Mutex()
+    /** An announcement is on its way; the Hubs belong to it. */
+    val busy get() = speaking.isLocked
 
     /** Speaks now on the chosen speakers; returns an error text or null. Volume and radio come back afterwards. */
-    suspend fun speak(text: String): String? = withContext(Dispatchers.IO) { speaking.withLock {
+    suspend fun speak(text: String): String? = speakNow(text).also { HubScreen.nudge() }
+
+    private suspend fun speakNow(text: String): String? = withContext(Dispatchers.IO) { speaking.withLock {
         refresh()
         _state.value.error?.let { return@withLock it }
         val tts = _state.value.tts.firstOrNull() ?: return@withLock "Home Assistant hat keine Sprachausgabe (Integration «Google Translate text-to-speech» hinzufügen)"

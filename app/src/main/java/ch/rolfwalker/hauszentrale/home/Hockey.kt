@@ -121,6 +121,7 @@ object Hockey {
         // events of a running game (and of one that has just ended) for the notifications and the open page
         val g = st.game
         val full = if (g != null && (g.live || (g.finished && before?.id == g.id && before.live))) runCatching { HockeyDetail.game(g.id) }.getOrNull() else null
+        if (g != null && full != null) HockeyDetail.running = g.id to full.events
         HockeyDetail.notify(app, st, full?.events)
         if (users > 0) runCatching { HockeyDetail.loadPage(st) }
     }

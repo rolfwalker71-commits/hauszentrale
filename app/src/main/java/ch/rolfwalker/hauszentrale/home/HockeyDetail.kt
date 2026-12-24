@@ -62,6 +62,8 @@ object HockeyDetail {
 
     private val _detail = MutableStateFlow(Detail())
     val detail: StateFlow<Detail> = _detail
+    /** Events of the running (or just ended) game, also in the background: game id to events. */
+    @Volatile var running: Pair<String, List<HDEvent>>? = null
     private var leadersAt = 0L
     private var leadersTeam = ""
     private var extrasAt = 0L
@@ -125,6 +127,7 @@ object HockeyDetail {
     /** Debug preview, see Hockey.demo. */
     internal fun demo(o: JsonObject) {
         val g = o.o("game")?.let(::parseGame) ?: Detail()
+        Hockey.state.value.game?.let { running = it.id to g.events }
         _detail.value = g.copy(
             last = o.a("last")?.mapNotNull { it.obj()?.let(::sched) }.orEmpty(), next = o.a("next")?.mapNotNull { it.obj()?.let(::sched) }.orEmpty(),
             leaders = o.a("leaders")?.mapNotNull { it.obj()?.let(::leader) }.orEmpty(), table = o.a("table")?.mapNotNull { it.obj()?.let(::tableRow) }.orEmpty(),

@@ -72,6 +72,10 @@ object Settings {
         speakPhone = p.getBoolean("speakPhone", true)
         radioOwn = p.getString("radioOwn", "")!!
         haCommands = p.getBoolean("haCommands", false)
+        hubPinned = p.getString("hubPinned", "")!!.split(',').filter { it.isNotBlank() }
+        hubNightOff = p.getBoolean("hubNightOff", true)
+        hubHockey = p.getBoolean("hubHockey", true)
+        hubHockeyNight = p.getBoolean("hubHockeyNight", true)
         paperlessUrl = p.getString("paperlessUrl", "")!!
         cardBottom = p.getBoolean("cardBottom", true)
         flightServer = p.getString("flightServer", "")!!
@@ -216,6 +220,12 @@ object Settings {
     var radioOwn by pref("radioOwn", "")
     /** TV: take commands from Home Assistant (event «hauszentrale», e.g. started by voice). */
     var haCommands by prefB("haCommands", false)
+    /** TV: Hubs that show the information page all the time (by this box only, so not transferred); not in the quiet hours. */
+    var hubPinned by prefList("hubPinned")
+    var hubNightOff by prefB("hubNightOff", true)
+    /** A running game of the favourite team fills the whole page; to its end also in the quiet hours. */
+    var hubHockey by prefB("hubHockey", true)
+    var hubHockeyNight by prefB("hubHockeyNight", true)
     /** Paperless-ngx address; API token and code are in [Secrets]. */
     var paperlessUrl by pref("paperlessUrl", "")
     /** TV: cards over running apps at the bottom right (else top right). */

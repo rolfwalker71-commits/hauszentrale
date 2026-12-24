@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ch.rolfwalker.hauszentrale.data.Settings
 import ch.rolfwalker.hauszentrale.home.HomeAssistant
 import ch.rolfwalker.hauszentrale.home.HubScreen
 import ch.rolfwalker.hauszentrale.home.Speakers
@@ -112,7 +113,20 @@ fun SpeakerScreen(tv: Boolean, onBack: () -> Unit) {
                         if (s.active) ActionButton(if (s.playing) "Pause" else "Weiter", { run { Speakers.playPause(s) } }, primary = true)
                         if (s.active) ActionButton("Aus", { run { Speakers.stop(s.id) } })
                         // unknown model: offer it, the Hub simply refuses if it has no screen
-                        if (s.hub || (s.model == null && !s.tv)) ActionButton("Infos zeigen", { msg = "Anzeige wird erstellt …"; run("Für 5 Minuten auf «${s.name}»") { HubScreen.show(ctx, s.id) } })
+                        if (s.hub || (s.model == null && !s.tv)) {
+                            val pinned = tv && s.id in Settings.hubPinned
+                            if (tv) ActionButton(if (pinned) "Infos dauernd: ein" else "Infos dauernd", {
+                                msg = if (pinned) "Anzeige wird beendet …" else "Anzeige wird erstellt …"
+                                run(when {
+                                    pinned -> "«${s.name}» zeigt die Infos nicht mehr dauernd"
+                                    HubScreen.night() -> "Eingeschaltet, erscheint nach der Ruhezeit um %02d:00".format(Settings.speakQuietTo)
+                                    s.active -> "Eingeschaltet, erscheint auf «${s.name}», sobald nichts mehr läuft"
+                                    else -> "«${s.name}» zeigt die Infos jetzt dauernd"
+                                }) { HubScreen.pin(ctx, s.id, !pinned) }
+                            }, primary = pinned)
+                            if (!pinned && s.page) ActionButton("Infos ausblenden", { run { Speakers.stop(s.id) } })
+                            else if (!pinned) ActionButton("Infos 5 Min.", { msg = "Anzeige wird erstellt …"; run("Für 5 Minuten auf «${s.name}»") { HubScreen.show(ctx, s.id) } })
+                        }
                     }
                 }
                 val box = Modifier.fillMaxWidth().background(Hz.glass, shape).border(1.dp, Hz.glassBorder, shape).padding(12.dp)

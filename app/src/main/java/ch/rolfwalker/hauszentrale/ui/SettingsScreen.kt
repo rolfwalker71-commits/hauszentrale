@@ -864,6 +864,18 @@ private fun SpeakerSettings(tv: Boolean) {
             listOf(6, 7, 8, 9).forEach { h -> ActionButton("0$h:00", { Settings.speakQuietTo = h }, primary = Settings.speakQuietTo == h) }
         }
     }
+    if (tv) Group("Infos auf dem Hub") {
+        Text("Wetter, Termine, Schichtplan und Abfuhr dauernd auf einem Hub. Sobald dort Musik oder eine Durchsage läuft, macht die Seite Platz und kommt danach von selbst zurück. Nur auf einer Box einschalten.", fontSize = 10.5.sp, color = Hz.muted)
+        val ctx = LocalContext.current
+        val hubs = st.speakers.filter { it.hub || it.id in Settings.hubPinned || (it.model == null && !it.tv) }
+        if (hubs.isEmpty()) Text("Kein Hub mit Bildschirm gefunden", fontSize = 12.sp, color = Hz.muted)
+        hubs.forEach { s -> Toggle(s.name, s.model, s.id in Settings.hubPinned) { on -> scope.launch { ch.rolfwalker.hauszentrale.home.HubScreen.pin(ctx, s.id, on) } } }
+        Toggle("In der Ruhezeit aus", "Der Hub zeigt dann wieder Uhr oder Fotos (%02d:00 bis %02d:00, wie bei den Durchsagen)".format(Settings.speakQuietFrom, Settings.speakQuietTo), Settings.hubNightOff) { Settings.hubNightOff = it }
+        if (ch.rolfwalker.hauszentrale.home.Hockey.configured()) {
+            Toggle("Livespiel im Vollbild", "Läuft ein Spiel deines Teams, zeigt der Hub Spielstand, Drittel und Tore, danach noch 15 Minuten das Schlussresultat", Settings.hubHockey) { Settings.hubHockey = it }
+            if (Settings.hubHockey && Settings.hubNightOff) Toggle("Livespiel auch in der Ruhezeit", "Der Hub bleibt bis zum Spielende an und geht erst dann in die Ruhezeit", Settings.hubHockeyNight) { Settings.hubHockeyNight = it }
+        }
+    }
     Group("Eigene Radiosender") {
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("") }

@@ -26,4 +26,15 @@ class SpeakersTest {
     }
 
     @Test fun stations() = assertEquals(listOf("A"), Speakers.parseStations("A|https://x/y\nkaputt\nB|ftp://z").map { it.name })
+
+    @Test fun permanentPage() {
+        val u = "http://192.168.1.5:4000/" + "0a".repeat(16) + ".png"; val old = u.replace("4000", "4001"); val other = u.replace("1.5", "1.6")
+        fun s(state: String, content: String? = null) = Speakers.Speaker("media_player.k", "K", state, null, false, null, null, null, "Google Nest Hub", content)
+        fun st(x: Speakers.Speaker, due: Boolean = false, night: Boolean = false) = HubScreen.step(x, u, due, night, "192.168.1.5").name
+        assertEquals("KEEP", st(s("playing", u))); assertEquals("KEEP", st(s("idle", u))); assertEquals("RENEW", st(s("playing", u), true))
+        assertEquals("RENEW", st(s("playing", old))); assertEquals("LEAVE", st(s("playing", other)))
+        assertEquals("LEAVE", st(s("playing", "https://radio/x"))); assertEquals("LEAVE", st(s("paused", "x"))); assertEquals("LEAVE", st(s("unavailable")))
+        assertEquals("WAIT", st(s("off"))); assertEquals("HIDE", st(s("playing", u), false, true)); assertEquals("LEAVE", st(s("off"), false, true))
+        assertEquals(false, s("playing", u).playing); assertEquals("zeigt Infos", s("playing", u).what())
+    }
 }

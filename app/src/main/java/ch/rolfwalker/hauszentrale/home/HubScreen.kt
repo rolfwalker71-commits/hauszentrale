@@ -12,6 +12,8 @@ import android.text.TextUtils
 import android.util.Log
 import androidx.core.content.res.ResourcesCompat
 import ch.rolfwalker.hauszentrale.R
+import ch.rolfwalker.hauszentrale.data.Settings
+import ch.rolfwalker.hauszentrale.net.Logos
 import ch.rolfwalker.hauszentrale.sync.Transfer
 import ch.rolfwalker.hauszentrale.system.WeatherGlyph
 import ch.rolfwalker.hauszentrale.ui.Fmt
@@ -19,61 +21,223 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.security.SecureRandom
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A page for a Google Hub: weather, appointments, shifts and collections, drawn here as a picture. The Hub fetches it
- * once from this device in the home network under a random address that is valid only while it is shown.
+ * from this device in the home network under a random address that is valid only while it is shown.
+ * Either for five minutes ([show]) or for good ([Settings.hubPinned], TV only): then the page is renewed regularly,
+ * gives way to music and announcements, and comes back once the Hub is free again.
  */
 object HubScreen {
     private const val TAG = "HzHub"
     private const val MINUTES = 5
+    private const val RENEW = 10 * 60_000L
+    private const val TICK = 20_000L
     private const val W = 1280
     private const val H = 750
+    private const val LOGO = 210
+    private const val SMALL = 40
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var server: ServerSocket? = null
-    private var job: Job? = null
+    /** Path to picture; only what is shown right now can be fetched. */
+    private val pages = ConcurrentHashMap<String, ByteArray>()
+    private val hubs = ConcurrentHashMap<String, Hub>()
+    private val timed = ConcurrentHashMap<String, Job>()
+    private val wake = Channel<Unit>(Channel.CONFLATED)
+    private var loop: Job? = null
 
-    /** Shows the page on [id] for five minutes; returns an error text or null. */
+    /** What this device put on a Hub, and how the permanent page is doing there. */
+    private class Hub {
+        var url: String? = null; var at = 0L; var sig = ""
+        var free = 0; var drops = 0; var notBefore = 0L; var last = ""
+        fun drop() { url?.let { pages.remove(path(it)) }; url = null }
+    }
+
+    /** Shows the page on [id] for five minutes (on a Hub with the permanent page: right away); an error text or null. */
     suspend fun show(ctx: Context, id: String): String? {
-        val host = Transfer.localAddress()
-        if (host == "?") return "Kein Heimnetz"
-        val png = runCatching { ByteArrayOutputStream().also { render(ctx).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
-            .getOrElse { Log.w(TAG, "Bild: ${it.message}"); return "Bild konnte nicht erstellt werden" }
-        val path = "/" + ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) } + ".png"
-        close()
-        val srv = runCatching { ServerSocket(0) }.getOrElse { return "Anzeige nicht möglich: ${it.message}" }
-        server = srv
-        scope.launch { while (!srv.isClosed) { val s = runCatching { srv.accept() }.getOrNull() ?: break; launch { runCatching { serve(s, path, png) } } } }
-        val url = "http://$host:${srv.localPort}$path"
-        val err = Speakers.image(id, url)
-        if (err != null) { close(); return err }
-        job = scope.launch {
+        timed.remove(id)?.cancel()
+        push(ctx, id)?.let { return it }
+        val url = hubs[id]?.url
+        timed[id] = scope.launch {
             delay(MINUTES * 60_000L)
+            timed.remove(id)
+            if (id in Settings.hubPinned && !night()) return@launch
             // back to the photo frame, but only if the page is still what the Hub shows
             if (Speakers.now(id)?.content == url) Speakers.stop(id)
-            runCatching { srv.close() }
+            forget(id)
         }
         return null
     }
 
-    private fun close() { job?.cancel(); job = null; runCatching { server?.close() }; server = null }
+    /** Switches the permanent page of a Hub on or off. */
+    suspend fun pin(ctx: Context, id: String, on: Boolean): String? {
+        timed.remove(id)?.cancel()
+        if (on) {
+            Settings.hubPinned = (Settings.hubPinned - id) + id
+            hubs.remove(id)?.drop()
+            wake.trySend(Unit)
+            val s = Speakers.now(id)
+            return if (night() || s == null || !s.available || s.active) null else push(ctx, id)
+        }
+        Settings.hubPinned = Settings.hubPinned - id
+        val err = if (Speakers.now(id)?.page == true) Speakers.stop(id) else null
+        forget(id)
+        return err
+    }
 
-    private fun serve(s: Socket, path: String, png: ByteArray) = s.use {
+    /** No permanent page in the quiet hours, if so chosen: the Hub shows its clock or photos. */
+    fun night() = Settings.hubNightOff && Speakers.quiet() && !(Settings.hubHockeyNight && match() != null)
+
+    private var liveId: String? = null
+    private var endedAt = 0L
+
+    /** The game that fills the page: while it runs, and its result for a quarter of an hour. */
+    @Synchronized private fun match(): HGame? {
+        val st = Hockey.state.value; val g = st.game ?: return null
+        val now = System.currentTimeMillis()
+        if (!Settings.hubHockey || now - st.updatedAt > 10 * 60_000) return null
+        if (g.live) { liveId = g.id; endedAt = 0L; return g }
+        if (!g.finished || g.id != liveId) return null
+        if (endedAt == 0L) endedAt = now
+        return g.takeIf { now - endedAt < 15 * 60_000 }
+    }
+
+    /** Changes as soon as there is something new to show: other page, score, period, event. */
+    private fun signature(): String {
+        val g = Hockey.state.value.game ?: return ""
+        val m = match()
+        return listOf(m != null, g.id, g.status, g.score, g.periodShort, if (m != null) g.powerplay else null, if (m != null) goals(g).size else 0).joinToString("|")
+    }
+
+    private fun goals(g: HGame) = HockeyDetail.running?.takeIf { it.first == g.id }?.second.orEmpty()
+        .filter { it.type == "goal" && it.home != null && it.away != null }.sortedByDescending { it.home!! + it.away!! }
+
+    /** After an announcement: the Hub was taken over on purpose, so the page may return without a waiting time. */
+    fun nudge() { hubs.values.forEach { it.drops = 0; it.notBefore = 0 }; wake.trySend(Unit) }
+
+    @Synchronized fun start(ctx: Context) {
+        val app = ctx.applicationContext
+        if (loop?.isActive == true) return
+        scope.launch { Hockey.state.collect { if (it.hot || liveId != null) wake.trySend(Unit) } }
+        loop = scope.launch {
+            while (isActive) {
+                withTimeoutOrNull(TICK) { wake.receive() }
+                val ids = Settings.hubPinned
+                if (ids.isEmpty() || Speakers.busy || !HomeAssistant.configured()) continue
+                Speakers.refresh()
+                val st = Speakers.state.value
+                if (st.error == null) ids.forEach { id ->
+                    if (!timed.containsKey(id)) st.speakers.firstOrNull { it.id == id }?.let { s -> runCatching { tick(app, s) }.onFailure { Log.w(TAG, "${s.id}: ${it.message}") } }
+                }
+            }
+        }
+    }
+
+    enum class Step { KEEP, RENEW, WAIT, LEAVE, HIDE }
+
+    /** What to do with a Hub that should show the page: [url] is ours, [due] when it needs a new picture, [host] is this device. */
+    internal fun step(s: Speakers.Speaker, url: String?, due: Boolean, night: Boolean, host: String): Step {
+        // a page of this device from before a restart counts as ours too, but cannot be fetched any more
+        val stale = s.page && s.content != url && s.content!!.startsWith("http://$host:")
+        val ours = s.content != null && s.content == url
+        return when {
+            !s.available -> Step.LEAVE
+            night -> if (ours || stale) Step.HIDE else Step.LEAVE
+            ours -> if (due) Step.RENEW else Step.KEEP
+            stale -> Step.RENEW
+            s.page || s.active || s.state !in setOf("off", "idle", "standby") -> Step.LEAVE
+            else -> Step.WAIT
+        }
+    }
+
+    private suspend fun tick(ctx: Context, s: Speakers.Speaker) {
+        val h = hubs.getOrPut(s.id) { Hub() }
+        val now = System.currentTimeMillis()
+        // Home Assistant needs a moment until it reports what was just sent
+        if (now - h.at < 15_000) return
+        val step = step(s, h.url, now - h.at >= RENEW || signature() != h.sig, night(), Transfer.localAddress())
+        if (step != Step.WAIT && step.name != h.last) Log.i(TAG, "${s.id}: $step (${s.state})")
+        h.last = step.name
+        when (step) {
+            Step.KEEP -> { h.free = 0; if (now - h.at > RENEW / 2) h.drops = 0 }
+            Step.RENEW -> renew(ctx, s.id, h)
+            Step.LEAVE -> { h.free = 0; h.drops = 0; h.notBefore = 0; if (s.available) h.drop() }
+            Step.HIDE -> { Speakers.stop(s.id); forget(s.id) }
+            Step.WAIT -> {
+                // the page vanished by itself (Hub, voice command): try again, but ever more rarely
+                if (h.url != null) {
+                    h.drop(); h.drops++
+                    if (h.drops > 1) h.notBefore = now + minOf(h.drops * 5, 30) * 60_000L
+                    Log.i(TAG, "${s.id}: Seite nach ${(now - h.at) / 1000} s nicht mehr da")
+                }
+                // free twice in a row: between two songs or before an announcement the Hub is idle for a moment
+                if (++h.free >= 2 && now >= h.notBefore) renew(ctx, s.id, h)
+            }
+        }
+    }
+
+    private suspend fun renew(ctx: Context, id: String, h: Hub) {
+        h.free = 0
+        push(ctx, id)?.let { h.notBefore = System.currentTimeMillis() + 120_000; h.at = System.currentTimeMillis(); Log.w(TAG, "$id: $it") }
+    }
+
+    /** Draws the page and sends it to the Hub. */
+    private suspend fun push(ctx: Context, id: String): String? {
+        val host = Transfer.localAddress()
+        if (host == "?") return "Kein Heimnetz"
+        val sig = signature(); val match = match()
+        // logos load in the background; give them a moment
+        val g = Hockey.state.value.game
+        val logos = listOfNotNull(g?.home?.team?.logo, g?.away?.team?.logo)
+        val size = if (match != null) LOGO else SMALL
+        withTimeoutOrNull(5_000) { while (logos.any { Logos.sharp(it, size) == null }) delay(250) }
+        val png = runCatching { ByteArrayOutputStream().also { (if (match != null) renderMatch(ctx, match) else render(ctx)).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
+            .getOrElse { Log.w(TAG, "Bild: ${it.message}"); return "Bild konnte nicht erstellt werden" }
+        val port = runCatching { port() }.getOrElse { return "Anzeige nicht möglich: ${it.message}" }
+        val path = "/" + ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) } + ".png"
+        val url = "http://$host:$port$path"
+        pages[path] = png
+        val h = hubs.getOrPut(id) { Hub() }
+        Speakers.image(id, url)?.let { pages.remove(path); return it }
+        h.drop()
+        h.url = url; h.at = System.currentTimeMillis(); h.sig = sig
+        return null
+    }
+
+    private fun path(url: String) = "/" + url.substringAfterLast('/')
+
+    @Synchronized private fun forget(id: String) {
+        hubs.remove(id)?.drop()
+        if (hubs.isEmpty() && Settings.hubPinned.isEmpty()) { runCatching { server?.close() }; server = null; pages.clear() }
+    }
+
+    @Synchronized private fun port(): Int {
+        server?.takeIf { !it.isClosed }?.let { return it.localPort }
+        val srv = ServerSocket(0); server = srv
+        scope.launch { while (!srv.isClosed) { val s = runCatching { srv.accept() }.getOrNull() ?: break; launch { runCatching { serve(s) } } } }
+        return srv.localPort
+    }
+
+    private fun serve(s: Socket) = s.use {
         s.soTimeout = 5_000
         val r = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
         val req = r.readLine()?.split(' ') ?: return@use
         while (!r.readLine().isNullOrEmpty()) Unit
-        val ok = req.size >= 2 && req[1] == path && (req[0] == "GET" || req[0] == "HEAD")
+        val png = if (req.size >= 2 && (req[0] == "GET" || req[0] == "HEAD")) pages[req[1]] else null
         val out = s.getOutputStream()
-        if (!ok) out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+        if (png == null) out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
         else {
             out.write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: ${png.size}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
             if (req[0] == "GET") { out.write(png); Log.i(TAG, "Seite abgeholt") }
@@ -118,7 +282,7 @@ object HubScreen {
         val ag = Agenda.state.value
         if (ag.configured) {
             head("Termine")
-            val ev = Agenda.upcoming(7, ag).take(4)
+            val ev = Agenda.upcoming(7, ag).take(if (Hockey.state.value.game != null) 3 else 4)
             if (ev.isEmpty()) row("7 Tage", "keine Termine")
             ev.forEach { e -> val d = maxOf(e.start.toLocalDate(), today); row(day(d) + if (e.allDay) "" else " " + Fmt.time(e.start), e.title) }
             y += 24f
@@ -131,8 +295,70 @@ object HubScreen {
                 y += 24f
             }
         }
+        Hockey.state.value.let { st -> st.game?.let { g ->
+            head(listOfNotNull(st.team?.name ?: "Hockey", st.rank?.let { "$it. Rang" }).joinToString(" · "))
+            val d = runCatching { LocalDate.parse(g.date) }.getOrNull()
+            text(if (g.live) "läuft" else listOfNotNull(d?.let { day(it) }, g.time?.takeIf { !g.finished }).joinToString(" "), x, y, 27f, muted, med, 185f)
+            var lx = x + 200f
+            fun logo(t: HTeam) { Logos.sharp(t.logo, SMALL)?.let { c.drawBitmap(it, lx, y - 30f, null); lx += SMALL + 12f } }
+            val p = TextPaint().apply { textSize = 29f; typeface = med }
+            fun word(s: String) { text(s, lx, y, 29f); lx += p.measureText(s) + 12f }
+            logo(g.home.team); word(g.home.team.abbr); word(g.score?.takeIf { g.live || g.finished } ?: "–"); word(g.away.team.abbr); logo(g.away.team)
+            if (g.live) text(if (g.status == "intermission") "Pause" else g.period.orEmpty(), lx + 6f, y, 25f, accent)
+            y += 67f
+        } }
         Waste.upcoming(1).firstOrNull()?.takeIf { y < H - 90f }?.let { p -> head("Abfuhr"); row(day(p.date), p.kinds.joinToString(", ") { it.name }) }
         text("Hauszentrale · Stand " + Fmt.dateTime(LocalDateTime.now()), 50f, H - 22f, 20f, 0xFF7D8796.toInt())
+        return b
+    }
+
+    /** A running game on the whole screen: logos, score, period, shots and the goals (newest first). */
+    internal fun renderMatch(ctx: Context, g: HGame): Bitmap {
+        val b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        val bold = ResourcesCompat.getFont(ctx, R.font.barlow_bold) ?: Typeface.DEFAULT_BOLD
+        val med = ResourcesCompat.getFont(ctx, R.font.barlow_medium) ?: Typeface.DEFAULT
+        val white = 0xFFEEF1F5.toInt(); val muted = 0xFFA9B2BE.toInt(); val accent = 0xFFF2A541.toInt(); val red = 0xFFE5484D.toInt()
+        c.drawRect(0f, 0f, W.toFloat(), H.toFloat(), Paint().apply { shader = LinearGradient(0f, 0f, 0f, H.toFloat(), 0xFF17304F.toInt(), 0xFF07090D.toInt(), Shader.TileMode.CLAMP) })
+        fun text(s: String, x: Float, y: Float, size: Float, color: Int = white, f: Typeface = med, width: Float = 1200f, align: Paint.Align = Paint.Align.CENTER) {
+            val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; this.color = color; typeface = f; textAlign = align }
+            c.drawText(TextUtils.ellipsize(s, p, width, TextUtils.TruncateAt.END).toString(), x, y, p)
+        }
+        val mid = W / 2f
+        val end = when (g.decision) { "overtime" -> " nach Verlängerung"; "shootout" -> " nach Penaltyschiessen"; else -> "" }
+        val label = when { g.finished -> "Schlussresultat$end"; g.status == "intermission" -> "Pause"; else -> g.period ?: "Läuft" }
+        text(label, mid, 78f, 44f, if (g.finished) white else accent, bold)
+        if (g.live) {
+            val w = TextPaint().apply { textSize = 44f; typeface = bold }.measureText(label)
+            c.drawCircle(mid - w / 2 - 32f, 63f, 11f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = red })
+        }
+        fun side(s: HSide, x: Float) {
+            val l = Logos.sharp(s.team.logo, LOGO)
+            if (l != null) c.drawBitmap(l, x - LOGO / 2f, 115f, null)
+            else {
+                c.drawCircle(x, 115f + LOGO / 2f, LOGO / 2f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = s.team.color?.toInt() ?: 0x22FFFFFF })
+                text(s.team.abbr, x, 115f + LOGO / 2f + 20f, 56f, white, bold)
+            }
+            val w = TextPaint().apply { textSize = 34f; typeface = bold }.measureText(s.team.name)
+            text(s.team.name, x, 375f, if (w > 370f) maxOf(24f, 34f * 370f / w) else 34f, white, bold, 375f)
+        }
+        side(g.home, 215f); side(g.away, W - 215f)
+        text(g.score ?: "0:0", mid, 285f, 190f, white, bold, 460f)
+        if (g.periods.isNotEmpty()) text(g.periods.joinToString("   ") { "${it.first}:${it.second}" }, mid, 345f, 36f, muted)
+        val shots = if (g.home.shots != null && g.away.shots != null) "Schüsse ${g.home.shots}:${g.away.shots}" else null
+        text(g.powerplay ?: shots.orEmpty(), mid, 398f, 30f, if (g.powerplay != null) accent else muted, med, 440f)
+        c.drawRect(50f, 425f, W - 50f, 427f, Paint().apply { color = 0x22FFFFFF })
+        val goals = goals(g)
+        if (goals.isEmpty()) text(if (g.score == "0:0" || g.score == null) "Noch keine Tore" else g.lastEvent?.player?.let { "Letztes Tor: $it" }.orEmpty(), mid, 540f, 32f, muted)
+        goals.take(5).forEachIndexed { i, e ->
+            val y = 477f + i * 47f
+            val ours = e.teamId == (if (g.isHome) g.home.team.id else g.away.team.id)
+            text("${e.home}:${e.away}", 60f, y, 34f, if (ours) accent else white, bold, 100f, Paint.Align.LEFT)
+            val t = if (e.teamId == g.home.team.id) g.home.team.abbr else if (e.teamId == g.away.team.id) g.away.team.abbr else ""
+            text(t, 160f, y, 30f, muted, bold, 110f, Paint.Align.LEFT)
+            text(e.player.orEmpty() + if (e.assists.isEmpty()) "" else e.assists.joinToString(", ", " (", ")"), 280f, y, 32f, white, med, 640f, Paint.Align.LEFT)
+            text(listOfNotNull(HockeyDetail.periodName(e.period), e.time).joinToString(" · "), W - 50f, y, 28f, muted, med, 290f, Paint.Align.RIGHT)
+        }
+        text("Stand " + Fmt.dateTime(LocalDateTime.now()), 50f, H - 18f, 20f, 0xFF7D8796.toInt(), med, 500f, Paint.Align.LEFT)
         return b
     }
 }
