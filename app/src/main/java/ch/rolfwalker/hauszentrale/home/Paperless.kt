@@ -39,6 +39,14 @@ import javax.crypto.spec.PBEKeySpec
 object Paperless {
     data class Doc(val id: Int, val title: String, val created: LocalDate?, val added: String?, val correspondent: String?, val type: String?, val tags: List<String>)
 
+    data class Tag(val name: String, val color: Long?)
+
+    /** Everything Paperless knows about one document, for the panel beside it. */
+    data class Details(
+        val tags: List<Tag>, val storagePath: String?, val archiveNumber: Int?, val pageCount: Int?, val fileName: String?,
+        val fields: List<Pair<String, String>>, val notes: List<String>, val facts: List<DocFacts.Fact>,
+    )
+
     data class Stats(
         val total: Int, val inbox: Int?, val thisMonth: Int?, val today: Int?, val correspondents: Int?, val tags: Int?, val types: Int?,
         val characters: Long?, val fileTypes: List<Pair<String, Int>>, val lastAdded: String?,
@@ -196,6 +204,56 @@ object Paperless {
                 type = (x["document_type"] as? JsonPrimitive)?.intOrNull?.let { types[it] },
                 tags = (x["tags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull?.let { t -> tags[t] } },
             )
+        }
+    }
+
+    private fun list(path: String): List<JsonObject> = runCatching {
+        (json.parseToJsonElement(get(path)).jsonObject["results"] as? JsonArray)?.mapNotNull { it as? JsonObject }
+    }.getOrNull().orEmpty()
+
+    private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+    private fun JsonObject.int(k: String) = (this[k] as? JsonPrimitive)?.intOrNull
+
+    /** Details of one document (only when unlocked). The recognised text is read on the device and not kept. */
+    suspend fun details(id: Int): Details = withContext(Dispatchers.IO) {
+        check(unlocked()) { "Gesperrt" }
+        val o = json.parseToJsonElement(get("/api/documents/$id/")).jsonObject
+        val tagIds = (o["tags"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+        val tags = if (tagIds.isEmpty()) emptyList() else list("/api/tags/?page_size=1000").filter { it.int("id") in tagIds }.map { t ->
+            Tag(t.str("name").orEmpty(), t.str("color")?.removePrefix("#")?.takeIf { it.length == 6 }?.toLongOrNull(16)?.let { it or 0xFF000000 })
+        }
+        val custom = (o["custom_fields"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val defs = if (custom.isEmpty()) emptyMap() else list("/api/custom_fields/?page_size=1000").associateBy { it.int("id") }
+        Details(
+            tags = tags,
+            storagePath = o.int("storage_path")?.let { sp -> list("/api/storage_paths/?page_size=1000").firstOrNull { it.int("id") == sp }?.str("name") },
+            archiveNumber = o.int("archive_serial_number"), pageCount = o.int("page_count"),
+            fileName = o.str("original_file_name"),
+            fields = custom.mapNotNull { c ->
+                val def = defs[c.int("field")] ?: return@mapNotNull null
+                val v = fieldText(def, c["value"] as? JsonPrimitive) ?: return@mapNotNull null
+                def.str("name").orEmpty() to v
+            },
+            notes = (o["notes"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonObject)?.str("note") },
+            facts = o.str("content")?.let { runCatching { DocFacts.from(it) }.getOrNull() }.orEmpty(),
+        )
+    }
+
+    /** A custom field as readable text; links to other documents and empty fields are left out. */
+    private fun fieldText(def: JsonObject, value: JsonPrimitive?): String? {
+        val v = value?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+        return when (def.str("data_type")) {
+            "boolean" -> if (v == "true") "ja" else "nein"
+            "date" -> runCatching { LocalDate.parse(v.take(10)).let { "%02d.%02d.%d".format(it.dayOfMonth, it.monthValue, it.year) } }.getOrDefault(v)
+            "monetary" -> Regex("""^([A-Z]{3})?(-?)(\d+(?:\.\d+)?)$""").find(v)?.let { m ->
+                (m.groupValues[1] + " " + m.groupValues[2] + DocFacts.money(m.groupValues[3].toBigDecimal())).trim()
+            } ?: v
+            // newer versions: options with id and label; older ones: plain list, the value is the position
+            "select" -> ((def["extra_data"] as? JsonObject)?.get("select_options") as? JsonArray)?.let { opts ->
+                opts.firstNotNullOfOrNull { e -> (e as? JsonObject)?.takeIf { it.str("id") == v }?.str("label") }
+                    ?: (v.toIntOrNull()?.let { opts.getOrNull(it) } as? JsonPrimitive)?.contentOrNull
+            } ?: v
+            else -> v
         }
     }
 

@@ -6,6 +6,21 @@ import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -259,21 +274,136 @@ private fun DocViewer(d: Paperless.Doc, tv: Boolean, onBack: () -> Unit) {
         }
         Paperless.touch()
     }
-    Page(d.title.ifBlank { "Dokument" }, onBack, tv) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
-            ActionButton("‹ Seite", { if (page > 0) page-- }, Modifier.focusRequester(first))
-            ActionButton("Seite ›", { if (page < pages - 1) page++ })
-            Text(if (pages > 0) "Seite ${page + 1} von $pages" else "", fontSize = 13.sp, color = Hz.text)
-            Text(listOfNotNull(d.correspondent, d.type, d.tags.take(3).joinToString(", ").ifBlank { null }).joinToString(" · "), fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    var info by remember { mutableStateOf<Paperless.Details?>(null) }
+    var infoErr by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(d.id) { runCatching { Paperless.details(d.id) }.fold({ info = it }, { infoErr = it.message ?: "nicht lesbar" }) }
+    var big by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(big) { big = false }
+
+    val buttons: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(6.dp)) {
+            if (pages > 1) {
+                ActionButton("‹", { if (page > 0) page-- })
+                Text("${page + 1} / $pages", fontSize = 13.sp, color = Hz.text)
+                ActionButton("›", { if (page < pages - 1) page++ })
+            }
+            ActionButton(if (big) "Ganze Seite" else "Gross", { big = !big; Paperless.touch() }, Modifier.focusRequester(first))
         }
-        Spacer(Modifier.height(6.dp))
-        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+    }
+    val document: @Composable (Modifier) -> Unit = { m ->
+        Box(m, contentAlignment = Alignment.Center) {
             when {
                 err != null -> Text(err!!, fontSize = 13.sp, color = Hz.warnText)
                 bmp == null -> Text("Lade Dokument …", fontSize = 13.sp, color = Hz.muted)
+                big -> BigPage(bmp!!, page)
                 else -> Image(bmp!!.asImageBitmap(), d.title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
         }
     }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    Page(d.title.ifBlank { "Dokument" }, onBack, tv) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+            when {
+                big -> Column(Modifier.fillMaxSize()) { buttons(); document(Modifier.fillMaxWidth().weight(1f)) }
+                maxWidth >= 600.dp -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                    Column(Modifier.width(if (tv) 340.dp else 300.dp)) { buttons(); DocInfo(d, info, infoErr, pages, Modifier.weight(1f)) }
+                    document(Modifier.weight(1f).fillMaxSize())
+                }
+                // a phone held upright has no room beside the page
+                else -> Column(Modifier.fillMaxSize()) {
+                    buttons(); document(Modifier.fillMaxWidth().weight(1.3f)); Spacer(Modifier.height(8.dp))
+                    DocInfo(d, info, infoErr, pages, Modifier.fillMaxWidth().weight(1f))
+                }
+            }
+        }
+    }
+    LaunchedEffect(big) { runCatching { first.requestFocus() } }
+}
+
+/** The page at full width; up and down on the remote move it, at the end the focus moves on. */
+@Composable
+private fun BigPage(b: Bitmap, page: Int) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(page) { scroll.scrollTo(0) }
+    Box(
+        Modifier.fillMaxSize().padding(4.dp)
+            .border(2.dp, if (focused) Hz.accent.copy(alpha = 0.75f) else Color.Transparent, RoundedCornerShape(6.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { e ->
+                val dir = when (e.key) { Key.DirectionDown -> 1; Key.DirectionUp -> -1; else -> 0 }
+                if (dir == 0 || (dir > 0 && !scroll.canScrollForward) || (dir < 0 && !scroll.canScrollBackward)) false
+                else { if (e.type == KeyEventType.KeyDown) { Paperless.touch(); scope.launch { scroll.animateScrollBy(dir * scroll.viewportSize * 0.4f) } }; true }
+            }
+            .focusable().padding(4.dp).verticalScroll(scroll),
+    ) { Image(b.asImageBitmap(), null, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth) }
+}
+
+private fun dateText(d: java.time.LocalDate) = "%02d.%02d.%d".format(d.dayOfMonth, d.monthValue, d.year)
+
+/** What matters about the document, beside it. Each block takes the focus so the remote can scroll. */
+@Composable
+private fun DocInfo(d: Paperless.Doc, info: Paperless.Details?, err: String?, pages: Int, modifier: Modifier) {
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(6.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        InfoBlock(null) {
+            InfoRow("Korrespondent", d.correspondent ?: "–", strong = true)
+            InfoRow("Kategorie", d.type ?: "–")
+            InfoRow("Datum", d.created?.let(::dateText) ?: "–")
+            val tags = info?.tags ?: d.tags.map { Paperless.Tag(it, null) }
+            Text("Tags", fontSize = 10.5.sp, color = Hz.muted)
+            if (tags.isEmpty()) Text("–", fontSize = 13.sp, color = Hz.text)
+            else FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                tags.forEach { t ->
+                    val c = t.color?.let { Color(it) } ?: Color(0x26FFFFFF)
+                    Text(t.name, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        color = if (t.color != null && c.luminance() > 0.4f) Color(0xFF0B0E13) else Color.White,
+                        modifier = Modifier.background(c, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+                }
+            }
+        }
+        if (info == null) Text(if (err != null) "Weitere Angaben: $err" else "Lade Angaben …", fontSize = 11.sp, color = if (err != null) Hz.warnText else Hz.muted)
+        else {
+            if (info.facts.isNotEmpty()) InfoBlock("Aus dem Text erkannt") {
+                info.facts.forEach { InfoRow(it.label, it.value, strong = it.label == "Betrag" || it.label == "Zahlbar bis") }
+            }
+            if (info.fields.isNotEmpty()) InfoBlock("Eigene Felder") { info.fields.forEach { (k, v) -> InfoRow(k, v) } }
+            if (info.notes.isNotEmpty()) InfoBlock("Notizen") { info.notes.forEach { Text(it, fontSize = 12.sp, lineHeight = 16.sp, color = Hz.text) } }
+            InfoBlock("Ablage") {
+                addedText(d.added)?.let { InfoRow("Hinzugefügt", it) }
+                (info.pageCount ?: pages.takeIf { it > 0 })?.let { InfoRow("Seiten", "$it") }
+                info.archiveNumber?.let { InfoRow("Archiv-Nr.", "$it") }
+                info.storagePath?.let { InfoRow("Speicherpfad", it) }
+                info.fileName?.let { InfoRow("Datei", it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoBlock(title: String?, content: @Composable ColumnScope.() -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused; if (it.isFocused) Paperless.touch() }
+            .background(Hz.glass, shape).border(2.dp, if (focused) Hz.accent.copy(alpha = 0.75f) else Color.Transparent, shape)
+            .focusable().padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        title?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.accent) }
+        content()
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, strong: Boolean = false) {
+    if (strong) Column {
+        Text(label, fontSize = 10.5.sp, color = Hz.muted)
+        Text(value, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Hz.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, fontSize = 11.sp, lineHeight = 17.sp, color = Hz.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(88.dp))
+        Text(value, fontSize = 12.5.sp, lineHeight = 17.sp, color = Hz.text, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
 }
