@@ -78,7 +78,7 @@ object Logos {
         if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
         val bytes = when {
             url.startsWith("data:") -> Base64.decode(url.substringAfter("base64,"), Base64.DEFAULT)
-            url.startsWith("https://") -> Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build()).execute().use { r ->
+            Http.safe(url) -> Http.client.newCall(Request.Builder().url(url).header("User-Agent", Http.USER_AGENT).build()).execute().use { r ->
                 if (!r.isSuccessful) return null
                 r.body.bytes().takeIf { it.size < 2_000_000 }
             }

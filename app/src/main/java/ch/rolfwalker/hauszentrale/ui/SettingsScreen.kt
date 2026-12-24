@@ -1096,7 +1096,7 @@ private fun PoschteSettings() {
     val st by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
     Group("Einkaufsliste (Poschte!)") {
         if (st.configured) {
-            Text("Angemeldet bei ${Settings.poschteUrl.removePrefix("https://")}" + (st.me?.let { " als $it" } ?: "") + ". Die Liste wird nur angezeigt, abhaken geht weiter in Poschte!", fontSize = 12.sp, color = Hz.text)
+            Text("Angemeldet bei ${Settings.poschteUrl.removePrefix("https://")}" + (st.me?.let { " als $it" } ?: "") + ". Artikel hinzufügen geht auch hier, abhaken nur in Poschte!", fontSize = 12.sp, color = Hz.text)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ActionButton("Neu laden", { scope.launch { test = Test.Running; test = ch.rolfwalker.hauszentrale.home.Poschte.refresh()?.let { Test.Fail(it) } ?: Test.Ok("${ch.rolfwalker.hauszentrale.home.Poschte.state.value.open} Artikel offen") } })
                 ActionButton("Abmelden", { ch.rolfwalker.hauszentrale.home.Poschte.disconnect(); test = Test.Ok("Abgemeldet. In Poschte! unter Einstellungen → Geräte kannst du die Box auch dort entfernen.") })

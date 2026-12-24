@@ -15,6 +15,9 @@ object Http {
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     }
+    /** Internet addresses must be https; a debug build may also talk to a test server on the emulator's host. */
+    fun safe(url: String) = url.startsWith("https://") || (ch.rolfwalker.hauszentrale.BuildConfig.DEBUG && url.startsWith("http://10.0.2.2"))
+
     const val USER_AGENT = "Hauszentrale-Android"
 
     /**

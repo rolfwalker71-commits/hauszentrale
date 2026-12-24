@@ -1,6 +1,7 @@
 package ch.rolfwalker.hauszentrale.home
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,7 +40,7 @@ class ParseTest {
           "items":[
             {"id":"i1","listId":"l1","name":"Milch","category":"Milch","catalogKey":"milch","quantity":"2 l","note":"","urgent":false,"offer":false,"optional":false,"price":null,"addedAt":"x","boughtAt":null},
             {"id":"i2","listId":"l1","name":"Brot","category":"Brot","catalogKey":"brot","quantity":"","note":"","urgent":true,"offer":false,"optional":false,"addedAt":"x","boughtAt":null},
-            {"id":"i3","listId":"l1","name":"Eier","category":"Milch","catalogKey":"eier","quantity":"","note":"","urgent":false,"offer":false,"optional":false,"addedAt":"x","boughtAt":"2026-12-17T10:00:00Z"}
+            {"id":"i3","listId":"l1","name":"Eier","category":"Milch","catalogKey":"eier","quantity":"","note":"","urgent":false,"offer":false,"optional":false,"addedAt":"x","boughtBy":"u","boughtAt":"2026-12-17T10:00:00Z"}
           ],"shopping":[],"plans":[],"serverTime":"x"}"""
         val st = Poschte.parse(body)
         assertEquals("Rolf", st.me)
@@ -48,5 +49,23 @@ class ParseTest {
         assertEquals("2 l", st.lists[0].items[1].quantity)
         assertNull(st.lists[0].items.first().quantity)
         assertEquals(0, st.lists[1].items.size)
+        assertEquals(listOf("Eier"), st.bought.map { it.name })
+        assertEquals("Rolf", st.bought[0].by)
+        assertNotNull(st.openItem("l1", "milch")); assertNull(st.openItem("l2", "Milch")); assertNull(st.openItem("l1", "Eier"))
+    }
+
+    @Test fun poschteCatalog() {
+        val d = ShopCatalog.parse("""// Kopf
+export const pictures = {"Rüebli":"ruebli"};
+export const groups = [["Gemüse",["Rüebli","Pak Choi"]],["Brot",["Ruchbrot","Brot"]]];
+export const aisles = [{"category":"Gemüse","label":"Grünes","image":"x"}];
+export const basics = ["Brot","Gibt es nicht"];
+""")
+        assertEquals(listOf("ruebli", "pak_choi", "ruchbrot", "brot"), d.entries.map { it.key })
+        assertEquals("Grünes", d.aisles[0].label)
+        assertEquals("Rüebli", d.search("ruebli").first().name)
+        assertEquals(listOf("Brot", "Ruchbrot"), d.search("brot").map { it.name })   // beginnings first
+        fun b(n: String) = ShopBought(n, "l", n, "x", "", null, null, 0)
+        assertEquals(listOf("Eier", "Milch", "Brot"), ShopCatalog.often(listOf(b("Milch"), b("Eier"), b("eier")), "l", d).map { it.name })
     }
 }

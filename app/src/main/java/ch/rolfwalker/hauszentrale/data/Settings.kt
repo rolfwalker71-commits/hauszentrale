@@ -110,6 +110,7 @@ object Settings {
         atcAuto = p.getBoolean("atcAuto", true)
         hockeyUrl = p.getString("hockeyUrl", "https://hockeyapp.rolfwalker.ch")!!
         hockeyTeam = p.getString("hockeyTeam", "101152")!!
+        shopList = p.getString("shopList", "")!!
         hockeyGoals = p.getBoolean("hockeyGoals", true)
         hockeyPenalties = p.getBoolean("hockeyPenalties", true)
         hockeyStatus = p.getBoolean("hockeyStatus", true)
@@ -257,6 +258,8 @@ object Settings {
     var atcAuto by prefB("atcAuto", true)
     var hockeyUrl by pref("hockeyUrl", "https://hockeyapp.rolfwalker.ch")
     var hockeyTeam by pref("hockeyTeam", "101152")
+    /** The Poschte list this device adds to, as chosen last. */
+    var shopList by pref("shopList", "")
     var hockeyGoals by prefB("hockeyGoals", true)
     var hockeyPenalties by prefB("hockeyPenalties", true)
     var hockeyStatus by prefB("hockeyStatus", true)
