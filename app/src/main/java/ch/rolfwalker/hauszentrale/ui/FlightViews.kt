@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -334,8 +336,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             st.at == 0L -> "Verbinde …"
             else -> (if (st.planes.size == 1) "1 Flugzeug" else "${st.planes.size} Flugzeuge") + " im Umkreis von ${st.radiusKm.toInt()} km" + (st.area?.let { " um ${it.name}" } ?: "") + " · " + if (st.live) "live" else "Stand ${java.time.Instant.ofEpochMilli(st.at).atZone(java.time.ZoneId.systemDefault()).toLocalTime().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))}"
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted, modifier = Modifier.weight(1f))
+        val buttons: @Composable () -> Unit = {
             if (atcUrl.isNotBlank()) {
                 val ph = radio.phase
                 if (ph == ch.rolfwalker.hauszentrale.home.AtcRadio.Phase.ERROR) Text(radio.error ?: "", fontSize = 11.sp, color = Hz.warnText)
@@ -362,7 +363,15 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
                 if (zoom != 1f) ActionButton("Ganzes Gebiet", { zoom = 1f })
             }
         }
-        if (panel == "place") Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (tv) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted, modifier = Modifier.weight(1f))
+            buttons()
+        } else {
+            // the phone is too narrow for text and buttons in one line
+            Text(head, fontSize = 12.sp, color = if (st.error != null && st.planes.isEmpty()) Hz.warnText else Hz.muted)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
+        }
+        if (panel == "place") Row(if (tv) Modifier.padding(top = 6.dp) else Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ActionButton("Zuhause", { Flights.setArea(null); selected = null; zoom = 1f; panel = null }, primary = st.area == null)
             Flights.AREAS.forEach { a -> ActionButton(a.name, { Flights.setArea(a); selected = null; zoom = 1f; panel = null }, primary = st.area == a) }
         }
@@ -391,7 +400,7 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
             findMsg?.takeIf { panel == null }?.let { Text(it, fontSize = 12.sp, color = Hz.warnText, modifier = Modifier.padding(bottom = 6.dp)) }
             FlightBoard(boardIcao, tv, { r ->
                 scope.launch {
-                    runCatching { Flights.track(r.hex).first }.getOrNull()?.let { follow = it }
+                    runCatching { Flights.track(r.hex).plane }.getOrNull()?.let { follow = it }
                         ?: run { findMsg = "${r.flight} wird gerade nicht empfangen"; panel = null }
                 }
             }, Modifier.fillMaxSize())
@@ -477,11 +486,11 @@ private fun PlaneRow(p: Plane, focused: Boolean, favorite: Boolean = false) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (favorite) { Icon(androidx.compose.material.icons.Icons.Filled.Star, "Favorit", tint = Hz.accent, modifier = Modifier.size(13.dp)); Spacer(Modifier.width(4.dp)) }
-                Text(p.label, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Hz.text)
-                p.airline?.takeIf { it != p.label }?.let { Text("  $it", fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Text(p.label, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Hz.text, maxLines = 1)
+                p.airline?.takeIf { it != p.label }?.let { Text("  $it", fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
                 p.special?.let {
                     Spacer(Modifier.width(6.dp))
-                    Text(it, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = planeColor(p), modifier = Modifier.border(1.dp, planeColor(p).copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+                    Text(it, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = planeColor(p), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.border(1.dp, planeColor(p).copy(alpha = 0.6f), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
                 }
             }
             val route = listOfNotNull(p.fromName, p.toName).takeIf { it.size == 2 }?.joinToString(" → ") ?: p.route

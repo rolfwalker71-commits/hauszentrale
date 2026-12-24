@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.double
+import kotlinx.serialization.json.doubleOrNull
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
@@ -119,6 +120,9 @@ data class FlightExtra(
     val cloudsHigh: Int = 0,
 )
 
+/** An aircraft with where it flew and its height over time (ms to metres), as far back as the server saw it (two hours at most). */
+data class FlightTrack(val plane: Plane?, val trail: List<Pair<Double, Double>>, val heights: List<Pair<Long, Double>>)
+
 /** One row of an airport board: the other end is [place]; [time] is the landing or take-off (ms). */
 data class BoardRow(
     val hex: String,
@@ -216,22 +220,23 @@ object Flights {
     /**
      * Preview without a server: a snapshot in `flightdemo.json` (app folder on the external storage, only reachable
      * by adb) is shown as if it came live; "favorites" maps callsigns to aircraft,
-     * "extra" is an answer of /api/extra. Nothing is fetched or sent.
+     * "extra" and "track" are answers of /api/extra and /api/track. Nothing is fetched or sent.
      */
     @Volatile private var demoExtra: JsonObject? = null
+    @Volatile private var demoTrack: JsonObject? = null
     private fun demo() {
         val f = java.io.File(app.getExternalFilesDir(null), "flightdemo.json")
         if (!f.exists()) return
         scope.launch {
             val o = runCatching { json.parseToJsonElement(f.readText()).jsonObject }.getOrNull() ?: return@launch
-            demoExtra = o.o("extra")
+            demoExtra = o.o("extra"); demoTrack = o.o("track")
             val favs = o.o("favorites")?.mapValues { (_, v) -> runCatching { plane(v.jsonObject) }.getOrNull() }.orEmpty()
             while (isActive && f.exists()) {
                 o.o("snapshot")?.let { take(it, live = true) }
                 _state.value = _state.value.copy(favorites = favs)
                 delay(5_000)
             }
-            demoExtra = null
+            demoExtra = null; demoTrack = null
             // file removed: back to the real state
             _state.value = FlightState(configured = configured)
         }
@@ -327,11 +332,19 @@ object Flights {
     }
 
     /** One aircraft anywhere (the server follows it worldwide), with its trail of the last two hours, oldest first. */
-    suspend fun track(hex: String): Pair<Plane?, List<Pair<Double, Double>>> {
-        val o = get("/api/track/" + hex.lowercase()) ?: return null to emptyList()
-        val plane = o.o("aircraft")?.let { runCatching { plane(it) }.getOrNull() }
-        val trail = o.a("trail")?.mapNotNull { e -> runCatching { val a = e.jsonArray; a[0].jsonPrimitive.double to a[1].jsonPrimitive.double }.getOrNull() }.orEmpty()
-        return plane to trail
+    suspend fun track(hex: String): FlightTrack {
+        val o = demoTrack?.takeIf { it.o("aircraft").s("hex").let { h -> h == null || h == hex } } ?: get("/api/track/" + hex.lowercase()) ?: return FlightTrack(null, emptyList(), emptyList())
+        return trackOf(o)
+    }
+
+    /** Trail points are [lat, lon, altitude in m or null, time in ms]. */
+    internal fun trackOf(o: JsonObject): FlightTrack {
+        val points = o.a("trail")?.mapNotNull { e -> runCatching { e.jsonArray.map { v -> v.jsonPrimitive.doubleOrNull } }.getOrNull()?.takeIf { it.size >= 2 && it[0] != null && it[1] != null } }.orEmpty()
+        return FlightTrack(
+            o.o("aircraft")?.let { runCatching { plane(it) }.getOrNull() },
+            points.map { it[0]!! to it[1]!! },
+            points.mapNotNull { p -> val alt = p.getOrNull(2); val at = p.getOrNull(3); if (alt != null && at != null) at.toLong() to alt else null },
+        )
     }
 
     /** FR24 times, OpenSky history and the sky at its level; null when the server has none of it (older server, no keys). */

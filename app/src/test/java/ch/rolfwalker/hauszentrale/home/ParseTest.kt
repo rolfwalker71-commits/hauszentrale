@@ -68,4 +68,11 @@ export const basics = ["Brot","Gibt es nicht"];
         fun b(n: String) = ShopBought(n, "l", n, "x", "", null, null, 0)
         assertEquals(listOf("Eier", "Milch", "Brot"), ShopCatalog.often(listOf(b("Milch"), b("Eier"), b("eier")), "l", d).map { it.name })
     }
+
+    @Test fun flightTrack() {
+        val o = json.parseToJsonElement("""{"aircraft":null,"trail":[[47.1,8.5,1200,1000],[47.0,8.6,null,2000],[46.9,8.7,2400.5,3000],[46.8,8.8]]}""").obj()!!
+        val t = Flights.trackOf(o)
+        assertEquals(4, t.trail.size)   // a point without height still belongs to the trail
+        assertEquals(listOf(1000L to 1200.0, 3000L to 2400.5), t.heights)
+    }
 }

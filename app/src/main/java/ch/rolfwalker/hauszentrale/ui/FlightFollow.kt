@@ -209,6 +209,8 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
     var plane by remember { mutableStateOf(start) }
     var seenAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var trail by remember { mutableStateOf(listOf(start.lat to start.lon)) }
+    /** Height over time (ms to metres), for the profile. */
+    var heights by remember { mutableStateOf(listOfNotNull(start.altM?.let { System.currentTimeMillis() to it })) }
     var error by remember { mutableStateOf<String?>(null) }
     /** 0: whole route; above: closer around the aircraft, below: further out (zoom levels). */
     var delta by remember { mutableStateOf(0) }
@@ -226,6 +228,7 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
         )
         seenAt = at
         if (trail.lastOrNull() != (p.lat to p.lon)) trail = (trail + (p.lat to p.lon)).takeLast(3000)
+        p.altM?.let { alt -> if (at > (heights.lastOrNull()?.first ?: 0L)) heights = (heights + (at to alt)).takeLast(4000) }
         error = null
     }
 
@@ -240,8 +243,9 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
     }
 
     LaunchedEffect(hex) {
-        runCatching { Flights.track(hex) }.onSuccess { (p, tr) ->
+        runCatching { Flights.track(hex) }.onSuccess { (p, tr, h) ->
             if (tr.size > 1) trail = tr
+            if (h.isNotEmpty()) heights = h.sortedBy { it.first }
             p?.let { take(it, System.currentTimeMillis()) }
         }.onFailure { error = it.message }
         while (true) {
@@ -249,7 +253,7 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
             val live = st.planes.firstOrNull { it.hex == hex }
             if (live != null && st.live) { take(live, st.at.takeIf { it > 0 } ?: System.currentTimeMillis()); delay(5_000); continue }
             runCatching { Flights.track(hex) }
-                .onSuccess { (p, _) -> if (p != null) take(p, System.currentTimeMillis()) }
+                .onSuccess { (p) -> if (p != null) take(p, System.currentTimeMillis()) }
                 .onFailure { error = it.message }
             val quiet = System.currentTimeMillis() - seenAt
             delay(if (plane.onGround || quiet > 10 * 60_000) 60_000 else 10_000)
@@ -263,13 +267,19 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
     val quietMin = ((System.currentTimeMillis() - seenAt) / 60_000).toInt()
     val landed = (p.onGround && (leftKm ?: 0.0) < 25) || (quietMin >= 5 && leftKm != null && leftKm < 40 && (p.altM ?: 0.0) < 2_000)
 
+    val fr24 = extra?.eta?.takeIf { extra?.landed == null && !landed }
+    val eta = p.speedKmh?.let { v -> if (!landed && !p.onGround && leftKm != null && v > 150) seenAt + (leftKm / v * 3_600_000).toLong() else null }
+    // the axis starts at the take-off when the server saw (nearly) the whole flight, otherwise where its data begin
+    val takeoff = extra?.takeoff?.takeIf { t -> heights.firstOrNull()?.let { it.first - t in -10 * 60_000L..20 * 60_000L } == true }
+    val details: @Composable () -> Unit = { FollowDetails(p, extra, orig, dest, leftKm, landed, quietMin, seenAt, error, fr24, eta, takeoff != null) }
+    val profile: @Composable (Modifier) -> Unit = { m -> FlightProfile(heights, takeoff, extra?.runwayTakeoff, extra?.landed, landed, fr24 ?: eta, m) }
     val map: @Composable (Modifier) -> Unit = { m ->
         Box(m.clip(RoundedCornerShape(16.dp)).background(Color(0xFFDDE3E6)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp))) {
             FollowMap(p, seenAt, trail, orig, dest, home.homeLat, home.homeLon, delta, { clock.value }, tiles, Modifier.fillMaxSize())
         }
     }
     val zoomOut = remember { FocusRequester() }
-    val panel: @Composable (Modifier) -> Unit = { m ->
+    val panel: @Composable (Modifier, Boolean) -> Unit = { m, side ->
         Column(m.background(Color(0xFF131820), RoundedCornerShape(16.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
             // always the same buttons: none disappears under the focus
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -279,15 +289,24 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
                 if (tv) ActionButton("Zurück", onBack)
             }
             Spacer(Modifier.height(if (tv) 8.dp else 6.dp))
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                FollowDetails(p, extra, orig, dest, leftKm, landed, quietMin, seenAt, error)
+            if (side) BoxWithConstraints(Modifier.weight(1f)) {
+                // the details keep their height, the profile gets what is left below them
+                val most = maxHeight - 70.dp
+                Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxWidth().heightIn(max = most).verticalScroll(rememberScrollState())) { details() }
+                    Box(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp), contentAlignment = Alignment.BottomCenter) { profile(Modifier.fillMaxWidth().heightIn(max = 130.dp).fillMaxHeight()) }
+                }
+            } else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                details()
+                Spacer(Modifier.height(10.dp))
+                profile(Modifier.fillMaxWidth().height(100.dp))
             }
         }
     }
     if (tv) {
         // no page title: flight and airline head the column, the map gets the whole height
-        Row(Modifier.fillMaxSize().background(Hz.ground).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            panel(Modifier.width(276.dp).fillMaxHeight())
+        Row(Modifier.fillMaxSize().background(Hz.ground).padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            panel(Modifier.width(276.dp).fillMaxHeight(), true)
             map(Modifier.weight(1f).fillMaxHeight())
         }
         LaunchedEffect(Unit) { delay(250); runCatching { zoomOut.requestFocus() } }
@@ -295,11 +314,11 @@ fun FlightFollow(start: Plane, tv: Boolean, onBack: () -> Unit) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val maxPanel = maxHeight * 0.45f
             if (maxWidth > maxHeight) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                panel(Modifier.width(276.dp).fillMaxHeight())
+                panel(Modifier.width(276.dp).fillMaxHeight(), true)
                 map(Modifier.weight(1f).fillMaxHeight())
             } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 map(Modifier.fillMaxWidth().weight(1f))
-                panel(Modifier.fillMaxWidth().heightIn(max = maxPanel))
+                panel(Modifier.fillMaxWidth().heightIn(max = maxPanel), false)
             }
         }
     }
@@ -358,7 +377,10 @@ private fun FollowMap(
             val path = Path()
             trail.forEachIndexed { i, (a, b) -> val q = screen(a, b); if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }
             path.lineTo(screen(la, lo).x, screen(la, lo).y)
-            drawPath(path, Hz.accent.copy(alpha = 0.9f), style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
+            // dark with a light edge: orange drowns among the orange roads of the map
+            val round = androidx.compose.ui.graphics.StrokeJoin.Round
+            drawPath(path, Color.White.copy(alpha = 0.85f), style = Stroke(5.dp.toPx(), cap = StrokeCap.Round, join = round))
+            drawPath(path, Color(0xFF101822), style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = round))
         }
         // airports
         fun airport(at: Pair<Double, Double>, code: String?, filled: Boolean) {
@@ -380,7 +402,7 @@ private fun FollowMap(
 @Composable
 private fun FollowDetails(
     p: Plane, x: ch.rolfwalker.hauszentrale.home.FlightExtra?, orig: Pair<Double, Double>?, dest: Pair<Double, Double>?, leftKm: Double?, landed: Boolean, quietMin: Int, seenAt: Long,
-    error: String?,
+    error: String?, fr24: Long?, eta: Long?, startInProfile: Boolean,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         AirlineBadge(p, 40.dp)
@@ -391,7 +413,6 @@ private fun FollowDetails(
         }
     }
     Spacer(Modifier.height(6.dp))
-    p.special?.let { Text(it, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = planeColor(p)) }
     val status = when {
         x?.landed != null -> "Gelandet ${Fmt.clock(x.landed)}" + (x.runwayLanded?.let { " · Piste $it" } ?: "")
         landed -> "Gelandet" + (p.toName?.let { " in $it" } ?: "")
@@ -400,7 +421,10 @@ private fun FollowDetails(
         error != null && quietMin >= 1 -> error
         else -> "Live · ${Fmt.clock(seenAt)}"
     }
-    Text(status, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = if (landed) Hz.teal else if (quietMin >= 2) Hz.warnText else Hz.muted)
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        p.special?.let { Text(it, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = planeColor(p)) }
+        Text(status, fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = if (landed) Hz.teal else if (quietMin >= 2) Hz.warnText else Hz.muted)
+    }
     Text(listOfNotNull(p.typeName ?: p.type, p.reg, p.callsign?.takeIf { it != p.label }).joinToString(" · "), fontSize = 11.sp, lineHeight = 13.sp, color = Hz.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
 
     Spacer(Modifier.height(8.dp))
@@ -421,8 +445,6 @@ private fun FollowDetails(
 
     Spacer(Modifier.height(8.dp))
     val speed = p.speedKmh
-    val eta = if (!landed && !p.onGround && leftKm != null && speed != null && speed > 150) seenAt + (leftKm / speed * 3_600_000).toLong() else null
-    val fr24 = x?.eta?.takeIf { x.landed == null && !landed }
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Stat("Höhe", if (p.onGround) "am Boden" else p.altM?.let { Fmt.altitude(it) } ?: "–", Modifier.weight(1f))
@@ -437,7 +459,7 @@ private fun FollowDetails(
             Stat(if (fr24 != null) "Ankunft FR24" else "Ankunft ca.", fr24?.let { Fmt.clock(it) } ?: eta?.let { Fmt.clock(it) } ?: if (landed || x?.landed != null) "gelandet" else "–", Modifier.weight(1f), highlight = fr24 != null)
         }
     }
-    if (x != null) ExtraLines(x)
+    if (x != null) ExtraLines(x, startInProfile)
 }
 
 @Composable
@@ -448,9 +470,9 @@ private fun RouteEnd(code: String?, name: String?) = Row(verticalAlignment = Ali
 
 /** Take-off and diversion (Flightradar24), contrails and clouds (Open-Meteo), earlier flights (OpenSky). */
 @Composable
-private fun ExtraLines(x: ch.rolfwalker.hauszentrale.home.FlightExtra) {
+private fun ExtraLines(x: ch.rolfwalker.hauszentrale.home.FlightExtra, startInProfile: Boolean) {
     val facts = buildList {
-        x.takeoff?.let { add("Gestartet ${Fmt.clock(it)}" + (x.runwayTakeoff?.let { r -> ", Piste $r" } ?: "")) }
+        if (!startInProfile) x.takeoff?.let { add("Gestartet ${Fmt.clock(it)}" + (x.runwayTakeoff?.let { r -> ", Piste $r" } ?: "")) }
         x.toActual?.let { add("Umgeleitet nach $it" + (x.to?.let { t -> " statt $t" } ?: "")) }
         x.contrail?.let { c ->
             val t = x.tempC?.let { t -> " (${if (t < 0) "−" else ""}${kotlin.math.abs(t)} °C, ${Math.round(t * 9 / 5.0 + 32).toString().replace("-", "−")} °F)" } ?: ""
@@ -476,13 +498,59 @@ private fun ExtraLines(x: ch.rolfwalker.hauszentrale.home.FlightExtra) {
     }
 }
 
-/** One value; the US unit in brackets goes small on its own line. */
+/** One value; the US unit in brackets goes small behind it. */
 @Composable
 private fun Stat(title: String, value: String, modifier: Modifier, highlight: Boolean = false) {
     Column(modifier) {
         Text(title, fontSize = 10.5.sp, lineHeight = 12.sp, color = Hz.muted)
-        Text(value.substringBefore(" ("), fontFamily = Grotesk, fontSize = 17.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = if (highlight) Hz.accent else Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (" (" in value) Text(value.substringAfter(" (").removeSuffix(")"), fontSize = 10.5.sp, lineHeight = 12.sp, color = Hz.muted, maxLines = 1)
+        Row {
+            Text(value.substringBefore(" ("), fontFamily = Grotesk, fontSize = 17.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, color = if (highlight) Hz.accent else Hz.text, maxLines = 1, modifier = Modifier.alignByBaseline())
+            if (" (" in value) Text(value.substringAfter(" (").removeSuffix(")"), fontSize = 10.sp, color = Hz.muted, maxLines = 1, softWrap = false, modifier = Modifier.padding(start = 4.dp).alignByBaseline())
+        }
+    }
+}
+
+/**
+ * The height over the time of the flight. The axis runs from the take-off (or the first known point) to the expected
+ * arrival, so the profile grows to the right while the aircraft flies; without an arrival time it ends at the aircraft.
+ */
+@Composable
+private fun FlightProfile(heights: List<Pair<Long, Double>>, takeoff: Long?, runway: String?, landedAt: Long?, landed: Boolean, eta: Long?, modifier: Modifier) {
+    val tm = rememberCachedMeasurer()
+    val small = TextStyle(fontSize = 10.sp, color = Hz.muted)
+    val head = TextStyle(fontSize = 10.5.sp, color = Hz.muted)
+    Canvas(modifier) {
+        val title = tm.measure("Flugprofil", head)
+        drawText(title, topLeft = Offset.Zero)
+        val first = heights.firstOrNull()
+        val last = heights.lastOrNull()
+        if (first == null || last == null) {
+            val t = tm.measure("noch keine Höhe bekannt", small)
+            drawText(t, topLeft = Offset(size.width - t.size.width, 0f)); return@Canvas
+        }
+        val top = heights.maxOf { it.second }
+        tm.measure("höchstens " + Fmt.altitude(top), small).let { drawText(it, topLeft = Offset(size.width - it.size.width, 0f)) }
+        val start = minOf(takeoff ?: first.first, first.first)
+        val end = maxOf((if (landed || landedAt != null) landedAt else eta) ?: last.first, last.first, start + 60_000)
+        val from = tm.measure(if (takeoff != null) "Start ${Fmt.clock(takeoff)}" + (runway?.let { ", Piste $it" } ?: "") else "ab ${Fmt.clock(start)}", small)
+        val until = tm.measure(when { landed || landedAt != null -> "Gelandet ${Fmt.clock(end)}"; eta != null -> "Ankunft ${Fmt.clock(end)}"; else -> Fmt.clock(end) }, small)
+        val y0 = size.height - from.size.height - 2.dp.toPx()
+        val y1 = title.size.height + 5.dp.toPx()
+        drawText(from, topLeft = Offset(0f, size.height - from.size.height))
+        drawText(until, topLeft = Offset(size.width - until.size.width, size.height - until.size.height))
+        val scale = maxOf(top, 1000.0)
+        fun at(t: Long, h: Double) = Offset(((t - start).toDouble() / (end - start) * size.width).toFloat(), (y0 - (h.coerceAtLeast(0.0) / scale) * (y0 - y1)).toFloat())
+        drawLine(Color.White.copy(alpha = 0.10f), Offset(0f, y1), Offset(size.width, y1), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)))
+        drawLine(Color.White.copy(alpha = 0.25f), Offset(0f, y0), Offset(size.width, y0), 1.dp.toPx())
+        // at most one point per two pixels
+        val step = (heights.size / (size.width / 2)).toInt().coerceAtLeast(1)
+        val pts = heights.filterIndexed { i, _ -> i % step == 0 || i == heights.lastIndex }.map { at(it.first, it.second) }
+        val line = Path().apply { pts.forEachIndexed { i, o -> if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
+        val area = Path().apply { addPath(line); lineTo(pts.last().x, y0); lineTo(pts.first().x, y0); close() }
+        drawPath(area, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Hz.accent.copy(alpha = 0.45f), Hz.accent.copy(alpha = 0.08f)), y1, y0))
+        drawPath(line, Hz.accent, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        val o = pts.last().let { Offset(it.x.coerceIn(3.dp.toPx(), size.width - 3.dp.toPx()), it.y) }
+        drawCircle(Color.White, 3.5.dp.toPx(), o)
     }
 }
 
@@ -535,7 +603,7 @@ fun AreaMap(st: ch.rolfwalker.hauszentrale.home.FlightState, selected: String?, 
                 val path = Path()
                 trail.forEachIndexed { i, (x, y) -> val q = at(x, y); if (i == 0) path.moveTo(q.x, q.y) else path.lineTo(q.x, q.y) }
                 path.lineTo(o.x, o.y)
-                drawPath(path, col.copy(alpha = 0.4f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
+                drawPath(path, col.copy(alpha = 0.75f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
             }
             if (o.x < -20 || o.y < -20 || o.x > size.width + 20 || o.y > size.height + 20) return@forEach
             val isSel = p.hex == selected
