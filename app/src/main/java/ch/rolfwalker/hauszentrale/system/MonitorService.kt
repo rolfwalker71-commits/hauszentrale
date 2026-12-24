@@ -34,6 +34,7 @@ class MonitorService : Service() {
         if (Device.isTv(this)) ch.rolfwalker.hauszentrale.sync.Notify.listen(this)
         if (Device.isTv(this)) StatusOverlay.start(this)
         if (Device.isTv(this)) LampAuto.start(this)
+        if (Device.isTv(this)) ch.rolfwalker.hauszentrale.home.HaCommands.start(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY

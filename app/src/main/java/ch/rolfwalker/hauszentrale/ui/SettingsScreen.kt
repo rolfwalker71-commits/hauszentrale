@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 /** The areas of the settings: an overview with one tile each, a tile opens its own short page. */
 private enum class Sec(val title: String, val tvOnly: Boolean = false, val phoneOnly: Boolean = false) {
     Transfer("Übertragen"), Warn("Warnungen und Ton"), Notify("Handy-Mitteilungen"),
-    Proxmox("Proxmox"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"), HomeAssistant("Home Assistant"), Paperless("Paperless"),
+    Proxmox("Proxmox"), Synology("Synology"), Fritz("Fritzbox und Netzwerk"), Guest("Gäste-WLAN"), Eufy("Wischroboter"), Lights("Licht"), HomeAssistant("Home Assistant"), Speakers("Lautsprecher und Durchsagen"), Paperless("Paperless"),
     Weather("Wetter"), Travel("Unterwegs"), Civil("Alertswiss"), Flights("Flüge"),
     Hockey("Hockey"), Shopping("Einkaufsliste"), Birthdays("Geburtstage"), Agenda("Kalender und Schichten"), Waste("Abfuhr"),
     Look("Anzeige und Uhr"), StatusBar("Statusleiste", tvOnly = true), Saver("Bildschirmschoner", tvOnly = true), Update("Update und Info"),
@@ -86,6 +86,7 @@ private fun secStatus(s: Sec): String? = when (s) {
     Sec.Guest -> Settings.guestSsid.ifBlank { "von der Fritzbox" }
     Sec.Eufy -> if (Settings.eufyEmail.isNotBlank() && Secrets.has(Secrets.EUFY_PASSWORD)) "eingerichtet" else "nicht eingerichtet"
     Sec.HomeAssistant -> if (ch.rolfwalker.hauszentrale.home.HomeAssistant.configured()) "eingerichtet" else "nicht eingerichtet"
+    Sec.Speakers -> if (!ch.rolfwalker.hauszentrale.home.HomeAssistant.configured()) "braucht Home Assistant" else if (Settings.speakOn) "Durchsagen ein" else "Durchsagen aus"
     Sec.Paperless -> if (ch.rolfwalker.hauszentrale.home.Paperless.configured()) "eingerichtet" + (if (ch.rolfwalker.hauszentrale.home.Paperless.hasCode()) " · Code gesetzt" else " · ohne Code") else "nicht eingerichtet"
     Sec.Lights -> ch.rolfwalker.hauszentrale.home.Lamps.state.value.lamps.size.let { if (it == 0) "keine Lampe" else if (it == 1) "1 Lampe" else "$it Lampen" }
     Sec.Travel -> Settings.travelStations.size.let { "$it Haltestelle" + (if (it == 1) "" else "n") } + if (Secrets.has(Secrets.TRAFFIC_TOKEN)) " · Verkehr" else ""
@@ -157,7 +158,8 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                     if (testInfo) Text("Jetzt mit der Home-Taste zu einem Film oder einer App wechseln: Die Karte erscheint oben rechts.", fontSize = 10.5.sp, color = Hz.muted)
                 }
                 else Toggle("Mitteilungen", null, Settings.notifications) { Settings.notifications = it }
-                Toggle("Ton", "Gilt für die ganze App", Settings.sound) { Settings.sound = it }
+                Toggle("Ton", "Gilt für die ganze App, auch für Durchsagen", Settings.sound) { Settings.sound = it }
+                Toggle("Automatische Durchsagen", "Dieses Gerät spricht über die Lautsprecher; Näheres unter «Lautsprecher und Durchsagen»", Settings.speakOn) { Settings.speakOn = it }
                 if (!tv) Toggle("Vibration", "Gilt für die ganze App", Settings.vibration) { Settings.vibration = it }
                 Text("Speicher-Warnung ab", fontSize = 12.sp, color = Hz.muted)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -206,6 +208,7 @@ fun SettingsScreen(tv: Boolean, onBack: () -> Unit) {
                 Sec.Eufy -> EufySettings()
                 Sec.Lights -> LampSettings()
                 Sec.HomeAssistant -> HomeAssistantSettings()
+                Sec.Speakers -> SpeakerSettings(tv)
                 Sec.Paperless -> PaperlessSettings()
                 Sec.Weather -> WeatherSettings()
                 Sec.Travel -> TravelSettings(tv)
@@ -813,6 +816,78 @@ private fun HomeAssistantSettings() {
                 listOf(10, 15, 20, 30).forEach { v -> ActionButton("$v %", { at = v; Settings.haBatteryAt = v; ch.rolfwalker.hauszentrale.system.StatusOverlay.refresh() }, primary = v == at) }
             }
         }
+    }
+}
+
+@Composable
+private fun SpeakerSettings(tv: Boolean) {
+    val sp = ch.rolfwalker.hauszentrale.home.Speakers
+    val scope = rememberCoroutineScope()
+    val st by sp.state.collectAsStateWithLifecycle()
+    var test by remember { mutableStateOf<Test?>(null) }
+    LaunchedEffect(Unit) { sp.refresh() }
+    if (!ch.rolfwalker.hauszentrale.home.HomeAssistant.configured()) { Group("Lautsprecher") { Text("Zuerst Home Assistant einrichten: Einstellungen → Home Assistant.", fontSize = 12.sp, color = Hz.muted) }; return }
+    Group("Durchsagen") {
+        Text("Die Lautsprecher sprechen über Home Assistant. Den Text wandelt dessen Sprachausgabe um; mit Google Translate geht er dafür an Google.", fontSize = 10.5.sp, color = Hz.muted)
+        Toggle("Automatische Durchsagen von diesem Gerät", "Nur auf einer Box einschalten, sonst sprechen beide dasselbe", Settings.speakOn) { Settings.speakOn = it }
+        Text("Lautsprecher", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+        st.error?.let { Text(it, fontSize = 11.sp, color = Hz.warnText) }
+        st.speakers.forEach { s ->
+            Toggle(s.name, listOfNotNull(s.model, if (s.tv) "Durchsage unterbricht das Programm" else null, if (!s.available) "nicht erreichbar" else null).joinToString(" · ").ifBlank { null }, s.id in Settings.speakTo) { on ->
+                Settings.speakTo = if (on) Settings.speakTo + s.id else Settings.speakTo - s.id
+            }
+        }
+        Text("Lautstärke der Durchsage", fontSize = 13.sp, color = Hz.text)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0, 20, 35, 50, 70).forEach { v -> ActionButton(if (v == 0) "wie eingestellt" else "$v %", { Settings.speakVolume = v }, primary = Settings.speakVolume == v) }
+        }
+        ActionButton("Testdurchsage", {
+            scope.launch {
+                test = Test.Running
+                test = (sp.blocked(ch.rolfwalker.hauszentrale.home.Speakers.Kind.MANUAL) ?: sp.speak("Das ist eine Testdurchsage der Hauszentrale")).let { if (it == null) Test.Ok("An die Lautsprecher geschickt") else Test.Fail(it) }
+            }
+        }, primary = true)
+        TestResult(test) {}
+    }
+    Group("Was angesagt wird") {
+        Toggle("Küchentimer", "«Essen ist fertig», oder mit dem Namen des Timers", Settings.speakTimer) { Settings.speakTimer = it }
+        Toggle("Unwetter und Alertswiss", "Neue Warnungen ab der Stufe unter «Unterwegs», Alertswiss für deine Kantone", Settings.speakWarn) { Settings.speakWarn = it }
+        Toggle("Abfuhr am Vorabend", "Einmal zwischen 18:00 und 21:30, auch Kehricht", Settings.speakWaste) { Settings.speakWaste = it }
+        Toggle("Durchsagen vom Handy", "Was du am Handy an die Fernseher schickst, wird auch gesprochen", Settings.speakPhone) { Settings.speakPhone = it }
+        Text("Ruhezeit: keine automatischen Durchsagen", fontSize = 13.sp, color = Hz.text)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("ab", fontSize = 12.sp, color = Hz.muted)
+            listOf(20, 21, 22, 23).forEach { h -> ActionButton("$h:00", { Settings.speakQuietFrom = h }, primary = Settings.speakQuietFrom == h) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("bis", fontSize = 12.sp, color = Hz.muted)
+            listOf(6, 7, 8, 9).forEach { h -> ActionButton("0$h:00", { Settings.speakQuietTo = h }, primary = Settings.speakQuietTo == h) }
+        }
+    }
+    Group("Eigene Radiosender") {
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf<String?>(null) }
+        Text("Die Sender von SRF und Radio Swiss sind schon dabei. Hier kommt die direkte Stream-Adresse (MP3 oder AAC) weiterer Sender hin.", fontSize = 10.5.sp, color = Hz.muted)
+        sp.ownStations().forEach { s ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.name, fontSize = 13.sp, color = Hz.text, modifier = Modifier.weight(1f))
+                ActionButton("Entfernen", { Settings.radioOwn = sp.ownStations().filter { it != s }.joinToString("\n") { "${it.name}|${it.url}" } })
+            }
+        }
+        Field("Name", name, { name = it.replace("|", "") })
+        Field("Stream-Adresse", url, { url = it }, placeholder = "https://…")
+        err?.let { Text(it, fontSize = 11.sp, color = Hz.warnText) }
+        ActionButton("Hinzufügen", {
+            if (name.isBlank() || !url.trim().startsWith("http")) err = "Name und eine Adresse mit http:// oder https:// angeben"
+            else { Settings.radioOwn = (Settings.radioOwn.lines().filter { it.isNotBlank() } + "${name.trim()}|${url.trim()}").joinToString("\n"); name = ""; url = ""; err = null }
+        })
+    }
+    if (tv) Group("Befehle aus Home Assistant") {
+        val cmd = ch.rolfwalker.hauszentrale.home.HaCommands
+        val status by cmd.status.collectAsStateWithLifecycle()
+        Toggle("Befehle annehmen", "Skripte in Home Assistant dürfen auf dieser Box Apps öffnen, pausieren, Lampen schalten, einen Timer starten und Infos auf den Hub schicken. Mit Google Home verbunden geht das per Sprache.", Settings.haCommands) { Settings.haCommands = it; cmd.restart() }
+        if (Settings.haCommands) Text("Status: $status · Diese Box heisst «${ch.rolfwalker.hauszentrale.system.Device.name()}»", fontSize = 11.sp, color = if (status == "bereit") Hz.okText else Hz.muted)
     }
 }
 

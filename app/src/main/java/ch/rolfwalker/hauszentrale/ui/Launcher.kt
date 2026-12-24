@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material.icons.outlined.Smartphone
+import androidx.compose.material.icons.outlined.Speaker
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.Bedtime
@@ -313,6 +314,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
     data class Chip(val label: String, val ok: Boolean?, val screen: Screen, val color: Color? = null)
     fun warns(s: ch.rolfwalker.hauszentrale.home.Source) = house.alerts.count { it.source == s }
     val haState = ch.rolfwalker.hauszentrale.home.HomeAssistant.state.collectAsStateWithLifecycle().value
+    val spState = ch.rolfwalker.hauszentrale.home.Speakers.state.collectAsStateWithLifecycle().value
     val plState = ch.rolfwalker.hauszentrale.home.Paperless.state.collectAsStateWithLifecycle().value
     val chips = buildList {
         house.network.let { p ->
@@ -349,6 +351,7 @@ fun HomeStatusBar(house: House, nav: (Screen) -> Unit, modifier: Modifier = Modi
         }
         // phones from Home Assistant: battery of each, orange when one runs low
         phonesChip(haState)?.let { (t, ok) -> add(Chip(t, ok, Screen.Phones)) }
+        speakerChip(spState)?.let { (t, ok) -> add(Chip(t, ok, Screen.Speakers)) }
         paperlessChip(plState)?.let { (t, ok) -> add(Chip(t, ok, Screen.Paperless)) }
         // shopping list (Poschte): open items, orange when something is urgent
         if (shop != null && shop.configured) add(when {
@@ -392,7 +395,7 @@ private fun chipIcon(screen: Screen, label: String, robot: String?): Pair<androi
     val names = listOf(
         "Netzwerk" to Icons.Outlined.Router, "Proxmox" to Icons.Outlined.Dns, "Synology" to Icons.Outlined.Storage,
         "Wischroboter" to Icons.Outlined.CleaningServices, "Handys" to Icons.Outlined.Smartphone,
-        "Paperless" to Icons.Outlined.Description, "Einkauf" to Icons.Outlined.ShoppingCart,
+        "Lautsprecher" to Icons.Outlined.Speaker, "Paperless" to Icons.Outlined.Description, "Einkauf" to Icons.Outlined.ShoppingCart,
     )
     names.firstOrNull { label.startsWith(it.first) }?.let { return it.second to it.first }
     if (screen == Screen.Robot) return Icons.Outlined.CleaningServices to (robot?.takeIf { label.startsWith(it) } ?: "")

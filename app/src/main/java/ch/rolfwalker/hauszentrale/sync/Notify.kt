@@ -185,7 +185,12 @@ object Notify {
         synchronized(seen) { if (seen.containsKey(s("n"))) return; seen[s("n")] = Unit }
         if (s("kind") == "timer") { s("text").toIntOrNull()?.let { ch.rolfwalker.hauszentrale.home.KitchenTimer.start(ctx, it, s("title")) }; return }
         if (s("kind") == "timer-stop") { ch.rolfwalker.hauszentrale.home.KitchenTimer.stop(ctx); return }
-        if (s("kind") == "announce") { WarningOverlay.announce(ctx, s("text").ifBlank { s("title") }, dev.name); return }
+        if (s("kind") == "announce") {
+            val msg = s("text").ifBlank { s("title") }
+            WarningOverlay.announce(ctx, msg, dev.name)
+            ch.rolfwalker.hauszentrale.home.Speakers.say(ctx, ch.rolfwalker.hauszentrale.home.Speakers.Kind.PHONE, msg)
+            return
+        }
         when (s("kind")) {
             "battery" -> {
                 val pct = s("text").toIntOrNull() ?: return

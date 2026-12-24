@@ -61,6 +61,17 @@ object Settings {
         haUrl = p.getString("haUrl", "")!!
         haPhones = p.getString("haPhones", "")!!.split(',').filter { it.isNotBlank() }
         haBatteryAt = p.getInt("haBatteryAt", 15)
+        speakOn = p.getBoolean("speakOn", false)
+        speakTo = p.getString("speakTo", "")!!.split(',').filter { it.isNotBlank() }
+        speakVolume = p.getInt("speakVolume", 0)
+        speakQuietFrom = p.getInt("speakQuietFrom", 21)
+        speakQuietTo = p.getInt("speakQuietTo", 7)
+        speakTimer = p.getBoolean("speakTimer", true)
+        speakWarn = p.getBoolean("speakWarn", true)
+        speakWaste = p.getBoolean("speakWaste", true)
+        speakPhone = p.getBoolean("speakPhone", true)
+        radioOwn = p.getString("radioOwn", "")!!
+        haCommands = p.getBoolean("haCommands", false)
         paperlessUrl = p.getString("paperlessUrl", "")!!
         cardBottom = p.getBoolean("cardBottom", true)
         flightServer = p.getString("flightServer", "")!!
@@ -190,6 +201,21 @@ object Settings {
     var haPhones by prefList("haPhones")
     /** Low-battery warning below this percentage. */
     var haBatteryAt by prefI("haBatteryAt", 15)
+    /** This device speaks announcements by itself (one box only, so nothing is said twice; not transferred). */
+    var speakOn by prefB("speakOn", false)
+    /** media_player entities for announcements; volume in percent (0: leave as it is); quiet hours (full hours). */
+    var speakTo by prefList("speakTo")
+    var speakVolume by prefI("speakVolume", 0)
+    var speakQuietFrom by prefI("speakQuietFrom", 21)
+    var speakQuietTo by prefI("speakQuietTo", 7)
+    var speakTimer by prefB("speakTimer", true)
+    var speakWarn by prefB("speakWarn", true)
+    var speakWaste by prefB("speakWaste", true)
+    var speakPhone by prefB("speakPhone", true)
+    /** Own radio stations, "name|address" per line. */
+    var radioOwn by pref("radioOwn", "")
+    /** TV: take commands from Home Assistant (event «hauszentrale», e.g. started by voice). */
+    var haCommands by prefB("haCommands", false)
     /** Paperless-ngx address; API token and code are in [Secrets]. */
     var paperlessUrl by pref("paperlessUrl", "")
     /** TV: cards over running apps at the bottom right (else top right). */

@@ -24,6 +24,8 @@ object KitchenTimer {
     private val main = Handler(Looper.getMainLooper())
     private var endTask: Runnable? = null
     private var loaded = false
+    private var lock: android.os.PowerManager.WakeLock? = null
+    private fun releaseLock() { lock?.let { if (it.isHeld) it.release() }; lock = null }
 
     /** Restores a running timer after a restart of the app. */
     fun init(ctx: Context) {
@@ -43,6 +45,7 @@ object KitchenTimer {
     fun stop(ctx: Context) {
         endTask?.let { main.removeCallbacks(it) }; endTask = null
         _state.value = null
+        releaseLock()
         ctx.getSharedPreferences("timer", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
@@ -51,6 +54,11 @@ object KitchenTimer {
         _state.value = t
         ctx.getSharedPreferences("timer", Context.MODE_PRIVATE).edit().putLong("end", t.endAt).putString("label", t.label).putInt("total", t.totalSec).apply()
         val app = ctx.applicationContext
+        // a sleeping box would miss the end: stay awake for a timer that is to be spoken
+        releaseLock()
+        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && Speakers.blocked(Speakers.Kind.TIMER) == null) lock =
+            app.getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "hauszentrale:timer")
+                .apply { setReferenceCounted(false); acquire((t.endAt - System.currentTimeMillis()).coerceAtLeast(0) + 10_000) }
         endTask = Runnable { finished(app, t) }.also { main.postDelayed(it, (t.endAt - System.currentTimeMillis()).coerceAtLeast(0)) }
     }
 
@@ -65,6 +73,7 @@ object KitchenTimer {
         ctx.getSharedPreferences("timer", Context.MODE_PRIVATE).edit().clear().apply()
         if (!ch.rolfwalker.hauszentrale.system.Device.isTv(ctx)) return
         ch.rolfwalker.hauszentrale.system.WarningOverlay.timer(ctx, t.label, t.totalSec)
+        Speakers.say(ctx, Speakers.Kind.TIMER, t.label.ifBlank { "Essen" } + " ist fertig")
         if (Settings.sound) runCatching {
             val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 90)
             var n = 0

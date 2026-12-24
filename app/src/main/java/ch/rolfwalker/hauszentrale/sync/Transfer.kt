@@ -159,6 +159,8 @@ object Transfer {
             put("calUrl", Settings.calUrl); put("calAccount", Settings.calAccount.toString()); put("calShow", Settings.calShowRaw); put("calShift", Settings.calShift); put("calShiftName", Settings.calShiftName); put("shiftSymbols", Settings.shiftSymbolsRaw)
             put("paperlessUrl", Settings.paperlessUrl)
             put("haUrl", Settings.haUrl); put("haPhones", Settings.haPhones.joinToString(",")); put("haBatteryAt", Settings.haBatteryAt.toString())
+            put("speakTo", Settings.speakTo.joinToString(",")); put("speakVolume", Settings.speakVolume.toString()); put("radioOwn", Settings.radioOwn)
+            put("speakQuietFrom", Settings.speakQuietFrom.toString()); put("speakQuietTo", Settings.speakQuietTo.toString())
             put("weatherName", Settings.weatherName); put("weatherLat", Settings.weatherLat.toString()); put("weatherLon", Settings.weatherLon.toString())
         })
         if (ch.rolfwalker.hauszentrale.home.ShiftArt.has()) put("shiftArt", ch.rolfwalker.hauszentrale.home.ShiftArt.exportJson())
@@ -206,6 +208,11 @@ object Transfer {
         str("haUrl")?.takeIf { it.isNotBlank() }?.let { Settings.haUrl = it }
         str("haPhones")?.let { Settings.haPhones = it.split(',').filter { s -> s.isNotBlank() } }
         str("haBatteryAt")?.toIntOrNull()?.let { Settings.haBatteryAt = it }
+        str("speakTo")?.takeIf { it.isNotBlank() }?.let { Settings.speakTo = it.split(',').filter { s -> s.isNotBlank() } }
+        str("speakVolume")?.toIntOrNull()?.let { Settings.speakVolume = it.coerceIn(0, 100) }
+        str("speakQuietFrom")?.toIntOrNull()?.takeIf { it in 0..23 }?.let { Settings.speakQuietFrom = it }
+        str("speakQuietTo")?.toIntOrNull()?.takeIf { it in 0..23 }?.let { Settings.speakQuietTo = it }
+        str("radioOwn")?.takeIf { it.isNotBlank() }?.let { Settings.radioOwn = it }
         str("people")?.takeIf { it.isNotBlank() }?.let { Settings.people = it.split(',').filter { s -> s.isNotBlank() } }
         val lat = str("weatherLat")?.toDoubleOrNull(); val lon = str("weatherLon")?.toDoubleOrNull()
         if (lat != null && lon != null && str("weatherName")?.isNotBlank() == true) { Settings.weatherName = str("weatherName")!!; Settings.weatherLat = lat; Settings.weatherLon = lon }

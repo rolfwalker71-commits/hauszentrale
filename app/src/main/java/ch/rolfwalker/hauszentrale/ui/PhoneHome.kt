@@ -51,6 +51,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
     val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
     val lights by ch.rolfwalker.hauszentrale.home.Lamps.state.collectAsStateWithLifecycle()
     val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
+    val speakers by ch.rolfwalker.hauszentrale.home.Speakers.state.collectAsStateWithLifecycle()
     if (landscape) LandscapeBackground(house.weather)
     BoxWithConstraints(
         Modifier.fillMaxSize().then(if (landscape) Modifier.background(Hz.ground.copy(alpha = 0.35f)) else Modifier.background(Hz.ground)).drawBehind {
@@ -93,6 +94,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
             ) + listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Travel) }, m) { f -> TravelCard(travel, f, Modifier.fillMaxWidth()) } }) + (if (flights.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Flights) }, m) { f -> FlightCard(flights, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (hockey.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Hockey) }, m) { f -> HockeyCard(hockey, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (lights.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Lights) }, m) { f -> LightCard(lights, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
+                (if (speakers.speakers.isNotEmpty()) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Speakers) }, m) { f -> SpeakerCard(speakers, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (shop.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Shopping) }, m) { f -> ShoppingCard(shop, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
 (if (agenda.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Agenda) }, m) { f -> AgendaCard(agenda, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (bdays.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Birthdays) }, m) { f -> BirthdayCard(bdays, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>())

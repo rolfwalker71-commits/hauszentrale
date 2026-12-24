@@ -89,6 +89,7 @@ object Waste {
                 prefs.edit().putString("data_$area", encode(list)).putString("day_$area", today.toString()).apply()
             }
         }
+        speak(ctx)
         note(ctx, prefs)
     }
 
@@ -96,6 +97,15 @@ object Waste {
 
     /** Next collections from today on. */
     fun upcoming(n: Int = 12): List<Pickup> = _state.value.filter { !it.date.isBefore(LocalDate.now()) }.take(n)
+
+    /** Spoken once the evening before (18:00–21:30), household waste too. */
+    private fun speak(ctx: Context) {
+        val now = LocalTime.now()
+        if (now.isBefore(LocalTime.of(18, 0)) || now.isAfter(LocalTime.of(21, 30)) || !ch.rolfwalker.hauszentrale.system.Device.isTv(ctx)) return
+        val tomorrow = LocalDate.now().plusDays(1)
+        val p = _state.value.firstOrNull { it.date == tomorrow } ?: return
+        Speakers.once(ctx, Speakers.Kind.WASTE, "k:$tomorrow", "Bitte rausstellen: Morgen ist Abfuhr für " + p.kinds.joinToString(" und ") { it.name })
+    }
 
     private fun note(ctx: Context, prefs: android.content.SharedPreferences) {
         val now = LocalTime.now()

@@ -243,9 +243,20 @@ object Travel {
     private fun noteWarnings(list: List<WeatherWarning>) {
         val level = Settings.warnOverlayLevel
         val fresh = list.filter { !it.outlook && it.level >= level && shownWarnings.add(it.key) }
+        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app)) list.filter { !it.outlook && it.level >= level && (it.to == null || it.to > System.currentTimeMillis()) }.any { w ->
+            val t = spokenTime(w.from)
+            Speakers.once(app, Speakers.Kind.WARNING, "w:${w.key}", "Achtung, Unwetterwarnung: ${w.name}, Stufe ${w.level}, " + if (t == null) "gilt ab sofort" else "ab $t")
+        }
         if (fresh.isEmpty() || !canNote()) return
         val w = fresh.first()
         WarningOverlay.weather(app, w, Settings.warnPlz)
+    }
+
+    private fun spokenTime(ms: Long): String? {
+        val t = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault())
+        if (!t.toInstant().isAfter(java.time.Instant.now())) return null
+        val day = when (t.toLocalDate()) { java.time.LocalDate.now() -> "heute"; java.time.LocalDate.now().plusDays(1) -> "morgen"; else -> "%02d.%02d.".format(t.dayOfMonth, t.monthValue) }
+        return "$day %02d:%02d Uhr".format(t.hour, t.minute)
     }
 
     // --- Alertswiss -------------------------------------------------------------------------------------------
@@ -265,6 +276,7 @@ object Travel {
         }.onSuccess { list ->
             _state.value = _state.value.copy(civil = list, civilAt = System.currentTimeMillis(), civilError = null)
             val fresh = list.filter { !it.allClear && shownCivil.add(it.id) }
+            if (ch.rolfwalker.hauszentrale.system.Device.isTv(app)) list.filter { !it.allClear }.any { Speakers.once(app, Speakers.Kind.WARNING, "a:${it.id}", "Meldung von Alertswiss: " + it.title) }
             if (fresh.isNotEmpty() && Settings.civilCard && canNote()) WarningOverlay.civil(app, fresh.first())
         }.onFailure { _state.value = _state.value.copy(civilError = it.message ?: "Fehler") }
     }

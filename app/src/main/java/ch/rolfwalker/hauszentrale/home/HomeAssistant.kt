@@ -86,7 +86,9 @@ object HomeAssistant {
 
     fun configured() = base().isNotBlank() && Secrets.has(Secrets.HA_TOKEN)
 
-    private fun base() = Settings.haUrl.trim().trimEnd('/').let { u -> if (u.isBlank() || u.startsWith("http")) u else "http://$u" }
+    internal fun token() = Secrets.get(Secrets.HA_TOKEN).orEmpty()
+
+    internal fun base() = Settings.haUrl.trim().trimEnd('/').let { u -> if (u.isBlank() || u.startsWith("http")) u else "http://$u" }
 
     @Synchronized fun acquireView() { users++; update(); scope.launch { refresh() } }
     @Synchronized fun releaseView() { users = (users - 1).coerceAtLeast(0); update() }
@@ -95,6 +97,7 @@ object HomeAssistant {
 
     fun restart() {
         _state.value = State(configured = configured())
+        Speakers.forget(); HaCommands.restart()
         synchronized(this) { job?.cancel(); job = null; update() }
     }
 
@@ -145,7 +148,19 @@ object HomeAssistant {
             runCatching { aliases = deviceAliases(base, token, body) }.onFailure { android.util.Log.w("HzHA", "Geräte-Zuordnung: ${it.message}") }
             aliasAt = System.currentTimeMillis(); aliasCount = count
         }
+        runCatching { Speakers.fromStates(json.parseToJsonElement(body).jsonArray.mapNotNull { it as? JsonObject }) }
         parse(body, aliases)
+    }
+
+    /** POST to the API of the configured Home Assistant; throws with a readable message. */
+    internal suspend fun post(path: String, payload: String): String = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url(base() + path).header("Authorization", "Bearer ${token()}").header("User-Agent", Http.USER_AGENT)
+            .post(okhttp3.RequestBody.create("application/json".toMediaType(), payload)).build()
+        Http.lan(null, timeoutSeconds = 20).first.newCall(req).execute().use { r ->
+            when (r.code) { 401, 403 -> error("Token ungültig oder ohne Rechte"); 400, 500 -> error("Home Assistant konnte das nicht ausführen (${r.code})") }
+            if (!r.isSuccessful) error("Home Assistant meldet ${r.code}")
+            r.body?.string().orEmpty()
+        }
     }
 
     @Volatile private var inventoryCount = -1

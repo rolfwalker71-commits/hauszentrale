@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Agenda -> ch.rolfwalker.hauszentrale.ui.AgendaScreen(tv, back)
                     Screen.Phones -> ch.rolfwalker.hauszentrale.ui.PhonesScreen(tv, back)
                     Screen.Paperless -> ch.rolfwalker.hauszentrale.ui.PaperlessScreen(tv, back)
+                    Screen.Speakers -> ch.rolfwalker.hauszentrale.ui.SpeakerScreen(tv, back)
                     Screen.Lights -> ch.rolfwalker.hauszentrale.ui.LightScreen(tv, back)
                 }
                 LaunchedEffect(Unit) { HouseMonitor.refreshNow() }
