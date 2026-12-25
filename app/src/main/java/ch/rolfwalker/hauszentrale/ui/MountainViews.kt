@@ -14,7 +14,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -23,8 +22,6 @@ import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import java.text.NumberFormat
 import java.util.Locale
 
-/** Colours of the European avalanche danger scale. */
-fun avalancheColor(l: Int) = when (l) { 1 -> Color(0xFF7CC86A); 2 -> Color(0xFFF2D43A); 3 -> Color(0xFFF29A3A); 4 -> Color(0xFFE5484D); 5 -> Color(0xFFB0203A); else -> Hz.muted }
 fun levelColor(l: Int) = when (l) { 3 -> Hz.warn; 2 -> Hz.accent; 1 -> Color(0xFFE8C16A); else -> Hz.okText }
 
 private val chf = NumberFormat.getNumberInstance(Locale("de", "CH")).apply { maximumFractionDigits = 1 }
@@ -51,7 +48,7 @@ fun TileRows(tv: Boolean, tiles: List<Pair<Int, @Composable () -> Unit>>) {
     }
 }
 
-/** Mountains of Uri on the weather page: avalanches, snow, ski area, pollen and UV. */
+/** Mountains of Uri on the weather page: snow, ski area, pollen and UV. */
 @Composable
 fun MountainSection(tv: Boolean) {
     val st by Mountains.state.collectAsStateWithLifecycle()
@@ -108,23 +105,5 @@ fun MountainSection(tv: Boolean) {
         }
         TileRows(tv, tiles)
     }
-    if (st.avalanches.isNotEmpty()) {
-        SectionTitle("Lawinengefahr Uri (SLF)" + (st.avalanches.firstOrNull()?.until?.let { " · gültig bis " + Fmt.dateTime(java.time.LocalDateTime.ofInstant(it, java.time.ZoneId.systemDefault())) } ?: ""))
-        TileRows(tv, st.avalanches.map { a ->
-            1 to @Composable {
-                val c = avalancheColor(a.level)
-                Tile(tv, accent = if (a.level >= 3) c else null) {
-                    Text(a.name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, maxLines = 1)
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        BigNumber("${a.level}${a.sub ?: ""}", c, 26)
-                        Spacer(Modifier.width(8.dp))
-                        Text(Mountains.levelName(a.level), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c)
-                    }
-                    TileLine(a.problems.joinToString(", ").ifBlank { "–" })
-                    a.above?.let { TileLine("vor allem über $it m", Hz.faint) }
-                }
-            }
-        })
-    }
-    Text("Daten: SLF (Lawinenbulletin, IMIS-Stationen), Pistenplan Andermatt-Sedrun-Disentis, Open-Meteo (Pollen, UV, Luft). Stand ${Fmt.ago(st.updatedAt)}" + (st.error?.let { " · $it" } ?: ""), fontSize = 10.sp, color = Hz.faint)
+    Text("Daten: SLF (IMIS-Stationen), Pistenplan Andermatt-Sedrun-Disentis, Open-Meteo (Pollen, UV, Luft). Stand ${Fmt.ago(st.updatedAt)}" + (st.error?.let { " · $it" } ?: ""), fontSize = 10.sp, color = Hz.faint)
 }

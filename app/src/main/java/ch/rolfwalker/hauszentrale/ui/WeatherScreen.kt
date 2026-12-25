@@ -93,7 +93,7 @@ fun WeatherScreen(house: House, tv: Boolean, onBack: () -> Unit) {
                 }
             })
             MountainSection(tv)
-            // warnings (storm, avalanches …) at the end of the page, not on top
+            // warnings (storm, snow …) at the end of the page, not on top
             if (travel.warnings.any { it.level >= 2 }) stop { WarningsBox(travel, box.fillMaxWidth()) }
             Text("Daten: Open-Meteo. Föhn aus dem Druckunterschied Lugano–Zürich (ab 4 hPa möglich, ab 6 hPa Föhn, ab 10 hPa stark). Mond auf der Box berechnet.", fontSize = 10.sp, color = Hz.faint)
         }

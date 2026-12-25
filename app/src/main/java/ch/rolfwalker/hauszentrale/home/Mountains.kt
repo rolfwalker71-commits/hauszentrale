@@ -20,9 +20,6 @@ import okhttp3.Request
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-/** Avalanche danger of one region (SLF bulletin): level 1–5, "+"/"-" within the level, main problems and from which height. */
-data class Avalanche(val id: String, val name: String, val level: Int, val sub: String?, val problems: List<String>, val above: Int?, val until: Instant?)
-
 /** Snow at an SLF measuring station: depth now, change over 24 h, air temperature. */
 data class SnowStation(val code: String, val name: String, val elevation: Int, val depth: Int?, val change24: Int?, val temp: Double?, val at: Instant?)
 
@@ -33,7 +30,7 @@ data class SkiArea(val name: String, val liftsOpen: Int, val lifts: Int, val slo
 data class AirInfo(val uvNow: Double?, val uvMax: Double?, val aqi: Int?, val pollen: Map<String, Double>)
 
 /**
- * Mountains of Uri: avalanche bulletin (SLF), snow depth at the SLF stations, lifts and slopes of the
+ * Mountains of Uri: snow depth at the SLF stations, lifts and slopes of the
  * Andermatt-Sedrun-Disentis ski area, pollen, UV and air quality (Open-Meteo, at the weather place).
  * All open data without a login. Read once an hour.
  */
@@ -41,17 +38,13 @@ object Mountains {
     private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val json = Json { ignoreUnknownKeys = true }
 
-    /** Uri regions of the bulletin. */
-    val REGIONS = listOf("CH-2211", "CH-2212", "CH-2221", "CH-2222", "CH-2223", "CH-2224")
     /** SLF stations in Uri (flat field, with snow depth). */
     val STATIONS = listOf("GOS3" to "Gütsch (Andermatt)", "URS2" to "Giltnasen (Realp)", "MEI2" to "Laucheren (Meiental)", "SCA2" to "Seewli (Schächental)", "SCA3" to "Alpler Tor (Klausen)", "GOS2" to "Rientallücke")
 
     data class State(
-        val avalanches: List<Avalanche> = emptyList(), val snow: List<SnowStation> = emptyList(), val ski: SkiArea? = null, val air: AirInfo? = null,
+        val snow: List<SnowStation> = emptyList(), val ski: SkiArea? = null, val air: AirInfo? = null,
         val error: String? = null, val updatedAt: Long = 0,
-    ) {
-        val maxLevel get() = avalanches.maxOfOrNull { it.level } ?: 0
-    }
+    )
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
 
@@ -61,17 +54,16 @@ object Mountains {
 
     suspend fun refresh() = withContext(Dispatchers.IO) {
         coroutineScope {
-            val a = async { runCatching { avalanches() } }
             val s = async { runCatching { snow() } }
             val k = async { runCatching { ski() } }
             val r = async { runCatching { air() } }
             val old = _state.value
             val errs = listOfNotNull(
-                a.await().exceptionOrNull()?.let { "Lawinenbulletin" }, s.await().exceptionOrNull()?.let { "Schneehöhen" },
+                s.await().exceptionOrNull()?.let { "Schneehöhen" },
                 k.await().exceptionOrNull()?.let { "Skigebiet" }, r.await().exceptionOrNull()?.let { "Pollen/UV" },
             )
             _state.value = State(
-                a.await().getOrNull() ?: old.avalanches, s.await().getOrNull() ?: old.snow, k.await().getOrNull() ?: old.ski, r.await().getOrNull() ?: old.air,
+                s.await().getOrNull() ?: old.snow, k.await().getOrNull() ?: old.ski, r.await().getOrNull() ?: old.air,
                 errs.takeIf { it.isNotEmpty() }?.joinToString(", ", postfix = " nicht lesbar"), System.currentTimeMillis(),
             )
         }
@@ -86,38 +78,6 @@ object Mountains {
     private fun JsonElement?.a() = this as? JsonArray
     private fun JsonElement?.s() = (this as? JsonPrimitive)?.contentOrNull
     private fun JsonElement?.d() = (this as? JsonPrimitive)?.doubleOrNull
-
-    internal fun level(v: String?) = when (v) { "low" -> 1; "moderate" -> 2; "considerable" -> 3; "high" -> 4; "very_high" -> 5; else -> 0 }
-
-    fun levelName(l: Int) = when (l) { 1 -> "gering"; 2 -> "mässig"; 3 -> "erheblich"; 4 -> "gross"; 5 -> "sehr gross"; else -> "keine Angabe" }
-
-    fun problemName(p: String) = when (p) {
-        "new_snow" -> "Neuschnee"; "wind_slab" -> "Triebschnee"; "persistent_weak_layers" -> "Altschnee"; "wet_snow" -> "Nassschnee"
-        "gliding_snow" -> "Gleitschnee"; "favourable_situation" -> "günstige Situation"; "no_distinct_avalanche_problem" -> "kein ausgeprägtes Problem"; else -> p
-    }
-
-    private fun avalanches(): List<Avalanche> {
-        val root = get("https://aws.slf.ch/api/bulletin/caaml/de/json").o() ?: error("leer")
-        val out = mutableListOf<Avalanche>()
-        root["bulletins"].a()?.forEach { b ->
-            val bo = b.o() ?: return@forEach
-            val until = bo["validTime"].o()?.get("endTime").s()?.let { runCatching { Instant.parse(it) }.getOrNull() }
-            // the worst rating of the day (morning / afternoon)
-            val ratings = bo["dangerRatings"].a()?.mapNotNull { it.o() } ?: emptyList()
-            val top = ratings.maxByOrNull { level(it["mainValue"].s()) }
-            val lv = level(top?.get("mainValue").s())
-            val sub = top?.get("customData").o()?.get("CH").o()?.get("subdivision").s()?.let { when (it) { "plus" -> "+"; "minus" -> "−"; else -> null } }
-            val probs = bo["avalancheProblems"].a()?.mapNotNull { it.o() } ?: emptyList()
-            val above = probs.mapNotNull { it["elevation"].o()?.get("lowerBound").s()?.toIntOrNull() }.minOrNull()
-            val names = probs.mapNotNull { it["problemType"].s() }.distinct().map(::problemName)
-            bo["regions"].a()?.forEach { r ->
-                val ro = r.o() ?: return@forEach
-                val id = ro["regionID"].s() ?: return@forEach
-                if (id in REGIONS) out += Avalanche(id, ro["name"].s() ?: id, lv, sub, names, above, until)
-            }
-        }
-        return out.distinctBy { it.id }.sortedBy { REGIONS.indexOf(it.id) }
-    }
 
     private fun snow(): List<SnowStation> = STATIONS.mapNotNull { (code, name) ->
         runCatching {

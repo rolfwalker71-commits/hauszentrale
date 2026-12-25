@@ -80,7 +80,7 @@ private val WARN_NAMES = mapOf(
     7 to "Hitze", 8 to "Lawinen", 9 to "Erdbeben", 10 to "Waldbrand", 11 to "Hochwasser", 12 to "Trockenheit",
 )
 
-/** Not weather, so not shown among the MeteoSwiss warnings: avalanches (the SLF bulletin has its own section) and earthquakes. */
+/** Not weather, so not shown among the MeteoSwiss warnings: avalanches and earthquakes. */
 private val NOT_WEATHER = setOf(8, 9)
 
 data class TravelState(
