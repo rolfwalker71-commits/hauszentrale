@@ -29,6 +29,34 @@ class HomeAssistantParseTest {
         assertEquals(true, g.charging); assertNull(g.wifi); assertNull(g.nextAlarm)
     }
 
+    @Test fun chargingFacts() {
+        fun phone(state: String, power: String, rest: String) = HomeAssistant.parse("""[
+          {"entity_id":"sensor.g_battery_level","state":"39","attributes":{"friendly_name":"G Battery level"}},
+          {"entity_id":"sensor.g_battery_state","state":"$state","attributes":{}},
+          {"entity_id":"binary_sensor.g_is_charging","state":"on","attributes":{}},
+          {"entity_id":"sensor.g_charger_type","state":"ac","attributes":{}},
+          {"entity_id":"sensor.g_battery_power","state":"$power","attributes":{}},
+          {"entity_id":"sensor.g_remaining_charge_time","state":"$rest","attributes":{},"last_updated":"2026-12-25T22:00:00+00:00","last_reported":"2026-12-25T22:10:00+00:00"}]""").single()
+        val c = phone("charging", "26.23", "56")
+        assertEquals(26.23, c.watts!!, 0.001); assertEquals("ac", c.chargerType)
+        assertEquals(java.time.Instant.parse("2026-12-25T23:06:00Z"), c.fullAt)
+        val d = phone("discharging", "-3.01", "0")
+        assertEquals(3.01, d.watts!!, 0.001); assertNull(d.fullAt)
+        assertNull(phone("discharging", "26.23", "0").watts)
+        assertEquals(true, phone("unknown", "26.23", "56").charging)
+    }
+
+    @Test fun alarmOrigin() {
+        fun phone(pkg: String) = HomeAssistant.parse("""[
+          {"entity_id":"sensor.g_battery_level","state":"39","attributes":{"friendly_name":"G Battery level"}},
+          {"entity_id":"sensor.g_battery_state","state":"charging","attributes":{}},
+          {"entity_id":"sensor.g_next_alarm","state":"2026-12-26T10:15:00+00:00","attributes":{"Package":"$pkg"}}]""").single()
+        assertEquals(true, phone("com.sec.android.app.clockpackage").alarmIsClock)
+        assertEquals(true, phone("com.google.android.deskclock").alarmIsClock)
+        assertEquals(true, phone("").alarmIsClock)
+        assertEquals(false, phone("com.samsung.android.calendar").alarmIsClock)
+    }
+
     @Test fun history() {
         val h = HomeAssistant.parseHistory("""[[{"entity_id":"sensor.p_battery_level","state":"90","last_changed":"2026-12-23T10:00:00+00:00"},{"state":"85","last_changed":"2026-12-23T11:00:00+00:00"}],[{"entity_id":"sensor.p_battery_state","state":"charging","last_changed":"2026-12-23T10:00:00+00:00"}]]""")
         assertEquals(listOf("90", "85"), h["sensor.p_battery_level"]!!.points.map { it.second })

@@ -48,8 +48,8 @@ object HomeAssistant {
         val health: String? = null,
         val cycles: Int? = null,
         val power: Double? = null,
-        /** Minutes until full while charging. */
-        val chargeMinutes: Int? = null,
+        /** When the battery will be full: remaining time, counted from the moment the phone reported it. */
+        val fullAt: Instant? = null,
         /** Screen on, from binary_sensor.<id>_interactive. */
         val screenOn: Boolean? = null,
         /** False when the phone reports none of the Wi-Fi sensors, so "not on Wi-Fi" would be a guess. */
@@ -63,14 +63,23 @@ object HomeAssistant {
         val extras: List<Pair<String, String>> = emptyList(),
         /** Useful sensors the phone does not report (names as in the Home Assistant app), for a hint. */
         val missing: List<String> = emptyList(),
+        /** Package of the app that set [nextAlarm]. */
+        val alarmApp: String? = null,
     ) {
         val charging get() = batteryState == "charging" || batteryState == "full"
+        /** Android reports the next alarm of any app (calendar, reminders …): only one set by a clock app is a "Wecker". */
+        val alarmIsClock get() = isClockApp(alarmApp)
+        /** Watts flowing in (charging) or out (on battery), always positive; null when the sign contradicts the state (old value). */
+        val watts: Double? get() = power?.takeIf { if (batteryState == "charging") it > 0 else batteryState == "discharging" && it < 0 }?.let { kotlin.math.abs(it) }
     }
 
     data class State(val configured: Boolean = false, val phones: List<Phone> = emptyList(), val error: String? = null, val updatedAt: Long = 0) {
         /** Only the phones chosen in the settings (all, if none chosen). */
         val shown get() = phones.filter { Settings.haPhones.isEmpty() || it.id in Settings.haPhones }
     }
+
+    /** Clock apps by package name (com.sec.android.app.clockpackage, com.google.android.deskclock …); unknown counts as clock. */
+    fun isClockApp(pkg: String?) = pkg.isNullOrBlank() || pkg.lowercase().let { p -> listOf("clock", "alarm", "wecker", "sleep").any { it in p } }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _state = MutableStateFlow(State())
@@ -173,7 +182,7 @@ object HomeAssistant {
         "battery_level", "battery_state", "charger_type", "battery_temperature", "battery_health", "battery_cycles", "battery_power",
         "remaining_charge_time", "next_alarm", "wifi_connection", "wifi_state", "network_type", "wifi_signal_strength", "wifi_frequency", "wifi_link_speed", "wifi_bssid", "hotspot_state", "interactive",
         "android_auto", "detected_activity", "ringer_mode", "do_not_disturb_sensor", "power_save", "bluetooth_connection",
-        "internal_storage", "last_reboot",
+        "internal_storage", "last_reboot", "is_charging",
     )
 
     /**
@@ -240,6 +249,8 @@ object HomeAssistant {
             if (stateKey !in byId) return@mapNotNull null
             val lvl = byId[key]
             val alarm = st(byId["sensor.${id}_next_alarm"])?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+            val alarmApp = attr(byId["sensor.${id}_next_alarm"], "Package")?.takeIf { alarm != null && it.isNotBlank() }
+            if (alarm != null) android.util.Log.i("HzHA", "$id Alarm: $alarm von ${alarmApp ?: "?"}")
             // SSID needs the "Wi-Fi Connection" sensor plus location permission on the phone; without it the app reports
             // "<unknown ssid>". Fall back to "Wi-Fi State" or the network type, then shown as plain "WLAN" (empty string).
             val ssidRaw = st(byId["sensor.${id}_wifi_connection"])
@@ -281,6 +292,8 @@ object HomeAssistant {
                 "Wi-Fi Connection".takeIf { ssidRaw == null },
                 "Next Alarm".takeIf { "sensor.${id}_next_alarm" !in byId },
                 "Interactive".takeIf { "binary_sensor.${id}_interactive" !in byId },
+                "Battery Power".takeIf { "sensor.${id}_battery_power" !in byId },
+                "Remaining Charge Time".takeIf { "sensor.${id}_remaining_charge_time" !in byId },
                 "Battery Temperature".takeIf { "sensor.${id}_battery_temperature" !in byId },
                 "Ringer Mode".takeIf { "sensor.${id}_ringer_mode" !in byId },
                 "Do Not Disturb".takeIf { "sensor.${id}_do_not_disturb_sensor" !in byId },
@@ -293,15 +306,20 @@ object HomeAssistant {
                 id = id,
                 name = deviceName(attr(lvl, "friendly_name"), id),
                 battery = st(lvl)?.toDoubleOrNull()?.toInt(),
-                batteryState = st(byId[stateKey])?.lowercase(),
+                batteryState = st(byId[stateKey])?.lowercase() ?: st(byId["binary_sensor.${id}_is_charging"])?.let { if (it == "on") "charging" else "discharging" },
                 nextAlarm = alarm,
+                alarmApp = alarmApp,
                 wifi = wifi,
                 chargerType = st(byId["sensor.${id}_charger_type"])?.lowercase()?.takeIf { it != "none" },
                 temperature = st(byId["sensor.${id}_battery_temperature"])?.toDoubleOrNull(),
                 health = st(byId["sensor.${id}_battery_health"])?.lowercase(),
                 cycles = st(byId["sensor.${id}_battery_cycles"])?.toDoubleOrNull()?.toInt(),
                 power = st(byId["sensor.${id}_battery_power"])?.toDoubleOrNull(),
-                chargeMinutes = st(byId["sensor.${id}_remaining_charge_time"])?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 },
+                fullAt = byId["sensor.${id}_remaining_charge_time"]?.let { o ->
+                    val min = st(o)?.toDoubleOrNull()?.takeIf { it > 0 } ?: return@let null
+                    ((o["last_reported"] ?: o["last_updated"]) as? JsonPrimitive)?.contentOrNull
+                        ?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() }?.plusSeconds((min * 60).toLong())
+                },
                 screenOn = st(byId["binary_sensor.${id}_interactive"])?.let { it == "on" },
                 wifiKnown = wifiKnown,
                 bssid = st(byId["sensor.${id}_wifi_bssid"])?.lowercase()?.takeIf { it.length == 17 && it != "02:00:00:00:00:00" && ssid != null },

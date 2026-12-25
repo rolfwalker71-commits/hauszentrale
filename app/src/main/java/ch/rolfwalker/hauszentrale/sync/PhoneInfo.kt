@@ -46,7 +46,7 @@ object PhoneInfo {
     /** Alarms in the next 20 hours, only those this box shows. */
     fun nextAlarms(): List<Alarm> {
         val now = System.currentTimeMillis()
-        ha()?.let { list -> return list.mapNotNull { p -> p.nextAlarm?.toEpochMilli()?.takeIf { it > now && it - now < 20 * 3600_000L }?.let { Alarm(p.name, it, now) } }.sortedBy { it.ms } }
+        ha()?.let { list -> return list.filter { it.alarmIsClock }.mapNotNull { p -> p.nextAlarm?.toEpochMilli()?.takeIf { it > now && it - now < 20 * 3600_000L }?.let { Alarm(p.name, it, now) } }.sortedBy { it.ms } }
         return _alarm.value.filter { (id, a) -> a.ms > now && a.ms - now < 20 * 3600_000L && shows(id, "alarm") }.values.sortedBy { it.ms }
     }
 }

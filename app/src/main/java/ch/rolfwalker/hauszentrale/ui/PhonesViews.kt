@@ -108,7 +108,7 @@ fun PhonesScreen(tv: Boolean, onBack: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             list.forEach { p ->
-                Focusable({ open = p.id }, if (many) Modifier.fillMaxWidth().height(if (tv) 150.dp else 300.dp) else Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(14.dp), focusScale = 1.01f) {
+                Focusable({ open = p.id }, if (many) Modifier.fillMaxWidth().height(if (tv) 176.dp else 300.dp) else Modifier.fillMaxWidth().weight(1f), shape = RoundedCornerShape(14.dp), focusScale = 1.01f) {
                     PhoneRow(p, hist[p.id], hours, tv)
                 }
             }
@@ -141,14 +141,20 @@ private fun PhoneCard(p: HomeAssistant.Phone, modifier: Modifier = Modifier) {
         modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(p.name, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(p.name, fontFamily = Grotesk, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(agoText(p.updated), fontSize = 10.5.sp, color = Hz.faint, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Ring((p.battery ?: 0).toDouble(), color, p.battery?.let { "$it %" } ?: "–", size = 54.dp, stroke = 5.dp, labelSize = 13)
             Spacer(Modifier.width(14.dp))
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(when (p.batteryState) {
-                    "charging" -> "lädt"; "full" -> "voll, am Ladegerät"; "not_charging" -> "am Ladegerät, lädt nicht"; "discharging" -> "Akku"; else -> p.batteryState ?: "–"
-                }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (low) Hz.warnText else Hz.text)
+                    "charging" -> listOfNotNull("lädt", p.watts?.let(::wattText), chargerText(p.chargerType)).joinToString(" · ")
+                    "full" -> "voll, am Ladegerät"; "not_charging" -> "am Ladegerät, lädt nicht"
+                    "discharging" -> listOfNotNull("Akku", p.watts?.let(::wattText)).joinToString(" · "); else -> p.batteryState ?: "–"
+                }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (low) Hz.warnText else Hz.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                fullText(p)?.let { Text(it, fontSize = 12.sp, color = Hz.okText, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 val where = when {
                     p.wifi != null -> "im WLAN" + (if (p.wifi.isNotEmpty()) " ${p.wifi}" else "") + (p.accessPoint?.let { " über $it" } ?: "")
                     p.wifiKnown -> "nicht im WLAN"
@@ -159,12 +165,28 @@ private fun PhoneCard(p: HomeAssistant.Phone, modifier: Modifier = Modifier) {
             }
         }
         Row(Modifier.fillMaxWidth().background(Color(0x0FFFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
-            Text("Wecker", fontSize = 12.sp, color = Hz.muted, modifier = Modifier.weight(1f))
+            Text(if (p.nextAlarm == null || p.alarmIsClock) "Wecker" else "Alarm · " + alarmSource(p.alarmApp.orEmpty()), fontSize = 12.sp, color = Hz.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(p.nextAlarm?.let { whenText(it) } ?: "keiner", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
         }
         if (p.extras.isNotEmpty()) Text(p.extras.take(3).joinToString(" · ") { it.second }, fontSize = 11.5.sp, color = Hz.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text("gemeldet ${agoText(p.updated)}", fontSize = 10.5.sp, color = Hz.faint)
     }
+}
+
+/** Readable origin of an alarm that no clock app set. */
+private fun alarmSource(pkg: String): String = pkg.lowercase().let { p -> when {
+    "calendar" in p -> "Kalender"; "reminder" in p || "tasks" in p -> "Erinnerung"; "routine" in p || "bixby" in p -> "Routine"
+    else -> pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+} }
+
+private fun wattText(w: Double) = if (w >= 9.95) "${Math.round(w)} W" else "%.1f W".format(w)
+
+/** "voll um 00:08 (56 Min)" while charging, null once that time has passed. */
+private fun fullText(p: HomeAssistant.Phone): String? {
+    val at = p.fullAt?.takeIf { p.batteryState == "charging" } ?: return null
+    val min = java.time.Duration.between(Instant.now(), at).toMinutes()
+    if (min < 1) return null
+    return "voll um " + Fmt.time(at.atZone(ZoneId.systemDefault()).toLocalDateTime()) + " (" + (if (min < 60) "$min Min" else "${min / 60} h ${min % 60} Min") + ")"
 }
 
 private fun chargerText(t: String?) = when (t) { "ac" -> "Netzteil"; "wireless" -> "kabellos"; "usb" -> "USB"; "dock" -> "Dock"; null -> null; else -> t }
@@ -189,8 +211,8 @@ private fun PhoneDetail(p: HomeAssistant.Phone, tv: Boolean, onBack: () -> Unit)
             val facts = listOfNotNull(
                 p.battery?.let { "Akku $it %" },
                 when { p.batteryState == "charging" -> "lädt" + (chargerText(p.chargerType)?.let { " ($it)" } ?: ""); p.batteryState == "full" -> "voll"; else -> null },
-                p.chargeMinutes?.let { m -> "voll um " + Fmt.time(java.time.LocalDateTime.now().plusMinutes(m.toLong())) },
-                p.power?.let { "%.1f W".format(it) },
+                fullText(p),
+                p.watts?.let { (if (p.charging) "Ladeleistung " else "Verbrauch ") + wattText(it) },
                 p.temperature?.let { "%.1f °C".format(it) },
                 p.health?.let { "Zustand $it" },
                 p.cycles?.let { "$it Ladezyklen" },

@@ -22,8 +22,8 @@ android {
         // 31: same baseline as the other apps; the Strong box runs Android 14
         minSdk = 31
         targetSdk = 36
-        versionCode = 2026122506
-        versionName = "0.79.1"
+        versionCode = 2026122507
+        versionName = "0.79.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // In-app update: public repository, the updater reads the latest release without a token.
         buildConfigField("String", "UPDATE_API", "\"https://api.github.com/repos/rolfwalker71-commits/hauszentrale/releases/latest\"")

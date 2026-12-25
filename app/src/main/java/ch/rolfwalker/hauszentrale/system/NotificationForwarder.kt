@@ -58,7 +58,8 @@ class NotificationForwarder : NotificationListenerService() {
     /** The next alarm: on every change, otherwise at most every 30 minutes (the TV may have missed it). */
     private fun alarm(changed: Boolean) {
         if (!Settings.forwardAlarm || Notify.tvs().isEmpty()) return
-        val ms = getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime ?: 0L
+        val ms = getSystemService(AlarmManager::class.java)?.nextAlarmClock
+            ?.takeIf { ch.rolfwalker.hauszentrale.home.HomeAssistant.isClockApp(it.showIntent?.creatorPackage) }?.triggerTime ?: 0L
         val now = System.currentTimeMillis()
         if (!changed && ms == lastAlarm && now - alarmSentAt < 30 * 60_000L) return
         lastAlarm = ms; alarmSentAt = now
