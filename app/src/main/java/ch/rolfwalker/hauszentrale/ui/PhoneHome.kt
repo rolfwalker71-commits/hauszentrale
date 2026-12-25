@@ -47,6 +47,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
     val flights by ch.rolfwalker.hauszentrale.home.Flights.state.collectAsStateWithLifecycle()
     val travel by ch.rolfwalker.hauszentrale.home.Travel.state.collectAsStateWithLifecycle()
+    val nhl by ch.rolfwalker.hauszentrale.home.Nhl.state.collectAsStateWithLifecycle()
     val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
     val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
     val lights by ch.rolfwalker.hauszentrale.home.Lamps.state.collectAsStateWithLifecycle()
@@ -92,6 +93,7 @@ fun PhoneHome(house: House, nav: (Screen) -> Unit) {
                 { m -> Focusable({ nav(if (house.robot.configured) Screen.Robot else Screen.Settings) }, m) { f -> RobotCard(house, f, Modifier.fillMaxWidth()) } },
                 { m -> Focusable({ nav(if (house.network.configured) Screen.Network else Screen.Settings) }, m) { f -> NetworkCard(house, f, Modifier.fillMaxWidth().height(150.dp)) } },
             ) + listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Travel) }, m) { f -> TravelCard(travel, f, Modifier.fillMaxWidth()) } }) + (if (flights.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Flights) }, m) { f -> FlightCard(flights, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
+                (if (nhl.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Nhl) }, m) { f -> HockeyCard(nhl, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (hockey.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Hockey) }, m) { f -> HockeyCard(hockey, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (lights.configured) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Lights) }, m) { f -> LightCard(lights, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +
                 (if (speakers.speakers.isNotEmpty()) listOf<@Composable (Modifier) -> Unit>({ m -> Focusable({ nav(Screen.Speakers) }, m) { f -> SpeakerCard(speakers, f, Modifier.fillMaxWidth()) } }) else emptyList<@Composable (Modifier) -> Unit>()) +

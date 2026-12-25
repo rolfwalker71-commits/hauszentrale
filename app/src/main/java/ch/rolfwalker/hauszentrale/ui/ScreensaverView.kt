@@ -85,6 +85,7 @@ fun ScreensaverContent() {
     val travel by Travel.state.collectAsStateWithLifecycle()
     val pickups by Waste.state.collectAsStateWithLifecycle()
     val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
+    val nhl by ch.rolfwalker.hauszentrale.home.Nhl.state.collectAsStateWithLifecycle()
     val bdays by ch.rolfwalker.hauszentrale.home.Birthdays.state.collectAsStateWithLifecycle()
     val agenda by ch.rolfwalker.hauszentrale.home.Agenda.state.collectAsStateWithLifecycle()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -99,19 +100,20 @@ fun ScreensaverContent() {
         .filter { (d, _) -> d.real >= reach - 60_000 }.sortedBy { it.first.real }.take(5)
 
     val notes = buildList {
-        // a game of the team today, or running: first, it is what people want to know tonight
-        hockey.game?.takeIf { hockey.hot || it.date == java.time.LocalDate.now().toString() }?.let { g ->
+        // a game of the team today, or running: first, it is what people want to know tonight.
+        // Nashville keeps a result only for the morning after, also of a game that began before midnight
+        listOf(hockey to "Hockey", nhl to "NHL").forEach { (st, name) -> st.game?.takeIf { st.hot || it.date == java.time.LocalDate.now().toString() || (st === nhl && it.finished) }?.let { g ->
             add(Note(
                 Icons.Outlined.SportsHockey,
-                if (g.live) "Hockey live" else if (g.finished) "Hockey, Schluss" else "Hockey " + hockeyDay(g.date),
+                if (g.live) "$name live" else if (g.finished) name else "$name " + hockeyDay(g.date),
                 if (g.live || g.finished) "${g.home.team.abbr} ${g.score ?: "0:0"} ${g.away.team.abbr}" else g.time,
                 if (g.live) listOfNotNull(g.period, g.clock).joinToString(" · ").ifBlank { "läuft" }
-                else if (g.finished) g.periods.joinToString("  ") { "${it.first}:${it.second}" }.ifBlank { "Schlussresultat" }
+                else if (g.finished) st.note ?: g.periods.joinToString("  ") { "${it.first}:${it.second}" }.ifBlank { "Schlussresultat" }
                 else (if (g.isHome) "gegen " + g.away.team.name else "in " + g.home.team.name),
                 if (g.live) Hz.accent else Hz.blue,
                 teams = g.home.team to g.away.team,
             ))
-        }
+        } }
         if (travel.trafficConfigured && travel.trafficAt > 0) {
             val g = travel.gotthard
             add(

@@ -102,7 +102,7 @@ object Transfer {
 
     private val boxFlags = listOf(
         "landscape", "flipClock", "stationClock", "overlay", "notifyShow", "sound", "vibration", "notifications", "homeOverride", "robotNotes", "presenceNotes", "wasteNotes",
-        "flightSpecial", "flightOverhead", "flightSky", "flightPrivate", "atcAuto", "hockeyGoals", "hockeyPenalties", "hockeyStatus", "birthdayNotes", "birthdayEve", "statusBar", "statusClock", "statusHockey", "statusWarn", "statusTimer",
+        "flightSpecial", "flightOverhead", "flightSky", "flightPrivate", "atcAuto", "hockeyGoals", "hockeyPenalties", "hockeyStatus", "nhl", "birthdayNotes", "birthdayEve", "statusBar", "statusClock", "statusHockey", "statusWarn", "statusTimer",
     )
 
     /** TV → TV: everything a box shows and how, so a new box is set up once from another. */
@@ -113,7 +113,7 @@ object Transfer {
             put("notifications", Settings.notifications); put("homeOverride", Settings.homeOverride)
             put("robotNotes", Settings.robotNotes); put("presenceNotes", Settings.presenceNotes); put("wasteNotes", Settings.wasteNotes)
             put("flightSpecial", Settings.flightSpecial); put("flightOverhead", Settings.flightOverhead); put("flightSky", Settings.flightSky); put("flightPrivate", Settings.flightPrivate)
-            put("atcAuto", Settings.atcAuto); put("hockeyGoals", Settings.hockeyGoals); put("hockeyPenalties", Settings.hockeyPenalties); put("hockeyStatus", Settings.hockeyStatus)
+            put("atcAuto", Settings.atcAuto); put("hockeyGoals", Settings.hockeyGoals); put("hockeyPenalties", Settings.hockeyPenalties); put("hockeyStatus", Settings.hockeyStatus); put("nhl", Settings.nhl)
             put("birthdayNotes", Settings.birthdayNotes); put("birthdayEve", Settings.birthdayEve)
             put("statusBar", Settings.statusBar); put("statusClock", Settings.statusClock); put("statusHockey", Settings.statusHockey); put("statusWarn", Settings.statusWarn); put("statusTimer", Settings.statusTimer)
         })
@@ -132,7 +132,7 @@ object Transfer {
         flag("vibration")?.let { Settings.vibration = it }; flag("notifications")?.let { Settings.notifications = it }; flag("homeOverride")?.let { Settings.homeOverride = it }
         flag("flightSpecial")?.let { Settings.flightSpecial = it }; flag("flightOverhead")?.let { Settings.flightOverhead = it }
         flag("flightSky")?.let { Settings.flightSky = it }; flag("flightPrivate")?.let { Settings.flightPrivate = it }
-        flag("atcAuto")?.let { Settings.atcAuto = it }; flag("hockeyGoals")?.let { Settings.hockeyGoals = it }; flag("hockeyPenalties")?.let { Settings.hockeyPenalties = it }; flag("hockeyStatus")?.let { Settings.hockeyStatus = it }
+        flag("atcAuto")?.let { Settings.atcAuto = it }; flag("hockeyGoals")?.let { Settings.hockeyGoals = it }; flag("hockeyPenalties")?.let { Settings.hockeyPenalties = it }; flag("hockeyStatus")?.let { Settings.hockeyStatus = it }; flag("nhl")?.let { Settings.nhl = it }
         flag("birthdayNotes")?.let { Settings.birthdayNotes = it }; flag("birthdayEve")?.let { Settings.birthdayEve = it }
         flag("statusBar")?.let { Settings.statusBar = it }; flag("statusClock")?.let { Settings.statusClock = it }; flag("statusHockey")?.let { Settings.statusHockey = it }
         flag("statusWarn")?.let { Settings.statusWarn = it }; flag("statusTimer")?.let { Settings.statusTimer = it }
@@ -231,7 +231,7 @@ object Transfer {
         p["box"]?.jsonObject?.let { applyBox(it) }
         p["secrets"]?.jsonObject?.forEach { (id, v) -> if (id in secretIds) (v as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotEmpty() }?.let { Secrets.set(id, it) } }
         Synology.logout(); Eufy.forget(); Flights.restart(); Travel.restart()
-        ch.rolfwalker.hauszentrale.home.Hockey.restart(); ch.rolfwalker.hauszentrale.home.Poschte.restart(); ch.rolfwalker.hauszentrale.home.HomeAssistant.restart(); ch.rolfwalker.hauszentrale.home.Paperless.restart()
+        ch.rolfwalker.hauszentrale.home.Hockey.restart(); ch.rolfwalker.hauszentrale.home.Nhl.restart(); ch.rolfwalker.hauszentrale.home.Poschte.restart(); ch.rolfwalker.hauszentrale.home.HomeAssistant.restart(); ch.rolfwalker.hauszentrale.home.Paperless.restart()
         ch.rolfwalker.hauszentrale.home.Birthdays.reload()
         ch.rolfwalker.hauszentrale.home.Agenda.reload()
         ch.rolfwalker.hauszentrale.home.Lamps.reload()

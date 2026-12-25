@@ -35,7 +35,7 @@ data class HPeriod(val label: String, val gf: Int, val ga: Int)
 data class HSeason(
     val games: Int, val home: HSplit, val away: HSplit, val periods: List<HPeriod>,
     val shotsFor: Double?, val shotsAgainst: Double?, val shootPct: Double?, val savePct: Double?,
-    val ppGoals: Int, val ppOpp: Int, val pkSit: Int, val pkGa: Int,
+    val ppGoals: Int, val ppOpp: Int, val pkSit: Int, val pkGa: Int, val last10: HSplit? = null,
 )
 
 /**
@@ -211,8 +211,13 @@ object HockeyDetail {
 
     fun periodName(p: Int?) = when (p) { null -> null; 4 -> "Verlängerung"; 5 -> "Penaltyschiessen"; else -> "$p. Drittel" }
 
-    // ---------------------------------------------------------------- notifications (TV)
+    private val notifier = HockeyNotifier("Hockey")
+    fun reset() = notifier.reset()
+    fun notify(app: Context, st: Hockey.State, events: List<HDEvent>?) = notifier.notify(app, st, events)
+}
 
+/** Cards over the running film on the TV for one team; [where] is the card on the start page with the details. */
+class HockeyNotifier(private val where: String) {
     private var seenGame: String? = null
     private val seenEvents = mutableSetOf<String>()
     private val seenGoals = mutableSetOf<String>()
@@ -251,9 +256,9 @@ object HockeyDetail {
                 app, if (ours) "TOR!" else if (t != null) "TOR ${t.abbr}" else "TOR", "${g.home.team.abbr} ${e.home} : ${e.away} ${g.away.team.abbr}",
                 listOfNotNull(
                     e.player?.let { p -> p + (if (e.assists.isNotEmpty()) " (" + e.assists.joinToString(", ") + ")" else "") },
-                    listOfNotNull(periodName(e.period), e.time, goalTags(e.tags)).joinToString(" · ").takeIf { it.isNotBlank() },
+                    listOfNotNull(HockeyDetail.periodName(e.period), e.time, goalTags(e.tags)).joinToString(" · ").takeIf { it.isNotBlank() },
                 ).joinToString("\n"),
-                ours, listOfNotNull(t ?: g.home.team, if (t == null) g.away.team else null), 12_000,
+                ours, listOfNotNull(t ?: g.home.team, if (t == null) g.away.team else null), 12_000, where,
             )
         }
         val h = g.home.score; val a = g.away.score
@@ -263,7 +268,7 @@ object HockeyDetail {
             val ours = if (g.isHome) h > (ph ?: 0) else a > (pa ?: 0)
             if (show && Settings.hockeyGoals) ch.rolfwalker.hauszentrale.system.WarningOverlay.hockey(
                 app, if (ours) "TOR!" else "GEGENTOR", "${g.home.team.abbr} $h : $a ${g.away.team.abbr}", listOfNotNull(g.period, g.clock).joinToString(" · "),
-                ours, listOfNotNull(if (ours) st.team ?: (if (g.isHome) g.home.team else g.away.team) else st.opponent), 12_000,
+                ours, listOfNotNull(if (ours) st.team ?: (if (g.isHome) g.home.team else g.away.team) else st.opponent), 12_000, where,
             )
         }
 
@@ -273,8 +278,8 @@ object HockeyDetail {
             ch.rolfwalker.hauszentrale.system.WarningOverlay.hockey(
                 app, "STRAFE" + (t?.let { " ${it.abbr}" } ?: ""),
                 listOfNotNull(e.pim?.let { "$it Min" }, e.player).joinToString(" · ").ifBlank { "Strafe" },
-                listOfNotNull(e.detail, listOfNotNull(periodName(e.period), e.time).joinToString(" · ").takeIf { it.isNotBlank() }).joinToString("\n"),
-                false, listOfNotNull(t), 8_000,
+                listOfNotNull(e.detail, listOfNotNull(HockeyDetail.periodName(e.period), e.time).joinToString(" · ").takeIf { it.isNotBlank() }).joinToString("\n"),
+                false, listOfNotNull(t), 8_000, where,
             )
         }
 
@@ -287,16 +292,16 @@ object HockeyDetail {
         when {
             g.status == "live" && (before == "scheduled" || before == "pregame") ->
                 ch.rolfwalker.hauszentrale.system.WarningOverlay.hockey(app, "SPIELBEGINN", "${g.home.team.abbr} – ${g.away.team.abbr}",
-                    listOfNotNull(g.home.team.name + " gegen " + g.away.team.name, g.arena).joinToString("\n"), true, both, 10_000)
+                    listOfNotNull(g.home.team.name + " gegen " + g.away.team.name, g.arena).joinToString("\n"), true, both, 10_000, where)
             g.status == "intermission" ->
                 ch.rolfwalker.hauszentrale.system.WarningOverlay.hockey(app, "PAUSE", title,
-                    listOfNotNull(g.period?.let { "nach dem $it" }, g.periods.joinToString("  ") { "${it.first}:${it.second}" }.takeIf { it.isNotBlank() }).joinToString("\n"), false, both, 10_000)
+                    listOfNotNull(g.period?.let { "nach dem $it" }, g.periods.joinToString("  ") { "${it.first}:${it.second}" }.takeIf { it.isNotBlank() }).joinToString("\n"), false, both, 10_000, where)
             g.finished -> {
                 val us = if (g.isHome) h else a; val them = if (g.isHome) a else h
                 val label = when { us == null || them == null -> "SCHLUSS"; us > them -> "SIEG"; else -> "NIEDERLAGE" } +
                     when (g.decision) { "overtime" -> " N.V."; "shootout" -> " N.P."; else -> "" }
                 ch.rolfwalker.hauszentrale.system.WarningOverlay.hockey(app, label, title,
-                    g.periods.joinToString("  ") { "${it.first}:${it.second}" }.ifBlank { "Schlussresultat" }, us != null && them != null && us > them, both, 15_000)
+                    g.periods.joinToString("  ") { "${it.first}:${it.second}" }.ifBlank { "Schlussresultat" }, us != null && them != null && us > them, both, 15_000, where)
             }
         }
     }

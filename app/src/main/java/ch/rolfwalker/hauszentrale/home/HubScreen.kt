@@ -98,14 +98,24 @@ object HubScreen {
     }
 
     /** No permanent page in the quiet hours, if so chosen: the Hub shows its clock or photos. */
-    fun night() = Settings.hubNightOff && Speakers.quiet() && !(Settings.hubHockeyNight && match() != null)
+    fun night() = quiet() && match() == null
+    private fun quiet() = Settings.hubNightOff && Speakers.quiet()
 
-    private var liveId: String? = null
-    private var endedAt = 0L
+    /** A team whose running game fills the page: the Swiss one first, then Nashville. */
+    private class Team(val state: () -> Hockey.State, val events: () -> Pair<String, List<HDEvent>>?, val atNight: () -> Boolean) { var liveId: String? = null; var endedAt = 0L }
+    private val teams = listOf(
+        Team({ Hockey.state.value }, { HockeyDetail.running }, { Settings.hubHockeyNight }),
+        Team({ Nhl.state.value }, { Nhl.running }, { Settings.hubNhlNight }),
+    )
 
-    /** The game that fills the page: while it runs, and its result for a quarter of an hour. */
+    /** The game that fills the page: while it runs, and its result for a quarter of an hour. In the quiet hours only if allowed. */
     @Synchronized private fun match(): HGame? {
-        val st = Hockey.state.value; val g = st.game ?: return null
+        val all = teams.filter { !quiet() || it.atNight() }.mapNotNull { it.match() }
+        return all.firstOrNull { it.live } ?: all.firstOrNull()
+    }
+
+    private fun Team.match(): HGame? {
+        val st = state(); val g = st.game ?: return null
         val now = System.currentTimeMillis()
         if (!Settings.hubHockey || now - st.updatedAt > 10 * 60_000) return null
         if (g.live) { liveId = g.id; endedAt = 0L; return g }
@@ -116,12 +126,15 @@ object HubScreen {
 
     /** Changes as soon as there is something new to show: other page, score, period, event. */
     private fun signature(): String {
-        val g = Hockey.state.value.game ?: return ""
         val m = match()
-        return listOf(m != null, g.id, g.status, g.score, g.periodShort, if (m != null) g.powerplay else null, if (m != null) goals(g).size else 0).joinToString("|")
+        return teams.mapNotNull { it.state().game }.joinToString("/") { g ->
+            val full = m?.id == g.id
+            // behind a game on the whole page the other one does not matter
+            if (m != null && !full) "" else listOf(full, g.id, g.status, g.score, g.periodShort, if (full) g.powerplay else null, if (full) goals(g).size else 0).joinToString("|")
+        }
     }
 
-    private fun goals(g: HGame) = HockeyDetail.running?.takeIf { it.first == g.id }?.second.orEmpty()
+    private fun goals(g: HGame) = teams.firstNotNullOfOrNull { t -> t.events()?.takeIf { it.first == g.id } }?.second.orEmpty()
         .filter { it.type == "goal" && it.home != null && it.away != null }.sortedByDescending { it.home!! + it.away!! }
 
     /** After an announcement: the Hub was taken over on purpose, so the page may return without a waiting time. */
@@ -130,7 +143,8 @@ object HubScreen {
     @Synchronized fun start(ctx: Context) {
         val app = ctx.applicationContext
         if (loop?.isActive == true) return
-        scope.launch { Hockey.state.collect { if (it.hot || liveId != null) wake.trySend(Unit) } }
+        scope.launch { Hockey.state.collect { if (it.hot || teams[0].liveId != null) wake.trySend(Unit) } }
+        scope.launch { Nhl.state.collect { if (it.hot || teams[1].liveId != null) wake.trySend(Unit) } }
         loop = scope.launch {
             while (isActive) {
                 withTimeoutOrNull(TICK) { wake.receive() }
@@ -199,8 +213,7 @@ object HubScreen {
         if (host == "?") return "Kein Heimnetz"
         val sig = signature(); val match = match()
         // logos load in the background; give them a moment
-        val g = Hockey.state.value.game
-        val logos = listOfNotNull(g?.home?.team?.logo, g?.away?.team?.logo)
+        val logos = (if (match != null) listOf(match) else teams.mapNotNull { it.state().game }).flatMap { listOfNotNull(it.home.team.logo, it.away.team.logo) }
         val size = if (match != null) LOGO else SMALL
         withTimeoutOrNull(5_000) { while (logos.any { Logos.sharp(it, size) == null }) delay(250) }
         val png = runCatching { ByteArrayOutputStream().also { (if (match != null) renderMatch(ctx, match) else render(ctx)).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
@@ -245,6 +258,16 @@ object HubScreen {
         out.flush()
     }
 
+    /** Debug builds only: writes what a Hub would show now to the app folder. */
+    internal suspend fun debug(ctx: Context) {
+        val m = match() ?: teams.mapNotNull { it.state().game }.firstOrNull { it.live }; val size = if (m != null) LOGO else SMALL
+        teams.mapNotNull { it.state().game }.forEach { g -> listOf(g.home, g.away).forEach { Logos.sharp(it.team.logo, SMALL); Logos.sharp(it.team.logo, size) } }
+        delay(2_000)
+        fun save(n: String, b: Bitmap) = java.io.File(ctx.getExternalFilesDir(null), n).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        save("hub.png", render(ctx)); if (m != null) save("hubmatch.png", renderMatch(ctx, m))
+        Log.i(TAG, "debug match=${m?.id} quiet=${quiet()} night=${night()}")
+    }
+
     internal fun render(ctx: Context): Bitmap {
         val b = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888); val c = Canvas(b)
         val bold = ResourcesCompat.getFont(ctx, R.font.barlow_bold) ?: Typeface.DEFAULT_BOLD
@@ -282,7 +305,7 @@ object HubScreen {
         val ag = Agenda.state.value
         if (ag.configured) {
             head("Termine")
-            val ev = Agenda.upcoming(7, ag).take(if (Hockey.state.value.game != null) 3 else 4)
+            val ev = Agenda.upcoming(7, ag).take(if (teams.any { it.state().game != null }) 3 else 4)
             if (ev.isEmpty()) row("7 Tage", "keine Termine")
             ev.forEach { e -> val d = maxOf(e.start.toLocalDate(), today); row(day(d) + if (e.allDay) "" else " " + Fmt.time(e.start), e.title) }
             y += 24f
@@ -295,8 +318,9 @@ object HubScreen {
                 y += 24f
             }
         }
-        Hockey.state.value.let { st -> st.game?.let { g ->
-            head(listOfNotNull(st.team?.name ?: "Hockey", st.rank?.let { "$it. Rang" }).joinToString(" · "))
+        val games = teams.map { it.state() }.filter { it.game != null }
+        games.forEachIndexed { i, st -> st.game?.let { g ->
+            if (i == 0) head(if (games.size > 1) "Hockey" else listOfNotNull(st.team?.name ?: "Hockey", st.rank?.let { "$it. Rang" }).joinToString(" · "))
             val d = runCatching { LocalDate.parse(g.date) }.getOrNull()
             text(if (g.live) "läuft" else listOfNotNull(d?.let { day(it) }, g.time?.takeIf { !g.finished }).joinToString(" "), x, y, 27f, muted, med, 185f)
             var lx = x + 200f
@@ -305,9 +329,9 @@ object HubScreen {
             fun word(s: String) { text(s, lx, y, 29f); lx += p.measureText(s) + 12f }
             logo(g.home.team); word(g.home.team.abbr); word(g.score?.takeIf { g.live || g.finished } ?: "–"); word(g.away.team.abbr); logo(g.away.team)
             if (g.live) text(if (g.status == "intermission") "Pause" else g.period.orEmpty(), lx + 6f, y, 25f, accent)
-            y += 67f
+            y += if (i < games.size - 1) 46f else 64f
         } }
-        Waste.upcoming(1).firstOrNull()?.takeIf { y < H - 90f }?.let { p -> head("Abfuhr"); row(day(p.date), p.kinds.joinToString(", ") { it.name }) }
+        Waste.upcoming(1).firstOrNull()?.takeIf { y < H - 75f }?.let { p -> head("Abfuhr"); row(day(p.date), p.kinds.joinToString(", ") { it.name }) }
         text("Hauszentrale · Stand " + Fmt.dateTime(LocalDateTime.now()), 50f, H - 22f, 20f, 0xFF7D8796.toInt())
         return b
     }

@@ -172,6 +172,7 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
 
             // body: sidebar with clock, date, weather and birthdays; on the right apps, content cards and the status line
             val hockey by ch.rolfwalker.hauszentrale.home.Hockey.state.collectAsStateWithLifecycle()
+            val nhl by ch.rolfwalker.hauszentrale.home.Nhl.state.collectAsStateWithLifecycle()
             val shop by ch.rolfwalker.hauszentrale.home.Poschte.state.collectAsStateWithLifecycle()
             val showTravel = ch.rolfwalker.hauszentrale.data.Settings.travelStations.isNotEmpty() || travel.trafficConfigured
             val statusFirst = remember { FocusRequester() }
@@ -229,16 +230,22 @@ fun Launcher(house: House, apps: List<TvApp>, favorites: List<TvApp>, nav: (Scre
                     val pickupsNow by ch.rolfwalker.hauszentrale.home.Waste.state.collectAsStateWithLifecycle()
                     val minute = rememberMinute()
                     val cards = buildList<@Composable (Modifier) -> Unit> {
-                        if (morningTime(minute)) add { m -> Focusable({ nav(if (agenda.configured) Screen.Agenda else Screen.Weather) }, m) { f -> TvMorningCard(house.weather, agenda, bdays, pickupsNow, travel, f, Modifier.fillMaxSize()) } }
-                        if (showTravel) add { m -> Focusable({ nav(Screen.Travel) }, m) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) } }
-                        if (hockey.configured) add { m -> Focusable({ nav(Screen.Hockey) }, m) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) } }
+                        if (morningTime(minute)) add { m -> Focusable({ nav(if (agenda.configured) Screen.Agenda else Screen.Weather) }, m.height(136.dp)) { f -> TvMorningCard(house.weather, agenda, bdays, pickupsNow, travel, nhl, f, Modifier.fillMaxSize()) } }
+                        if (showTravel) add { m -> Focusable({ nav(Screen.Travel) }, m.height(136.dp)) { f -> TvTravelCard(travel, f, Modifier.fillMaxSize()) } }
+                        // Nashville above the Swiss team, half as high
+                        if (hockey.configured || nhl.configured) add { m ->
+                            Column(m, verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
+                                if (nhl.configured) Focusable({ nav(Screen.Nhl) }, Modifier.fillMaxWidth().height(68.dp)) { f -> TvNhlCard(nhl, f, Modifier.fillMaxSize()) }
+                                if (hockey.configured) Focusable({ nav(Screen.Hockey) }, Modifier.fillMaxWidth().height(136.dp)) { f -> TvHockeyCard(hockey, f, Modifier.fillMaxSize()) }
+                            }
+                        }
                     }
                     // cards sit at the bottom, right above the status line
                     Column(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 9.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.Bottom)) {
                         val cols = cards.size.coerceIn(1, 3)
                         cards.chunked(cols).forEach { row ->
-                            Row(Modifier.fillMaxWidth().weight(1f, fill = false).height(136.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                row.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Bottom) {
+                                row.forEach { it(Modifier.weight(1f)) }
                                 repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }

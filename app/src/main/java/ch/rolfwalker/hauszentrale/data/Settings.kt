@@ -114,6 +114,8 @@ object Settings {
         hockeyGoals = p.getBoolean("hockeyGoals", true)
         hockeyPenalties = p.getBoolean("hockeyPenalties", true)
         hockeyStatus = p.getBoolean("hockeyStatus", true)
+        nhl = p.getBoolean("nhl", true)
+        hubNhlNight = p.getBoolean("hubNhlNight", false)
         poschteUrl = p.getString("poschteUrl", "https://poschte.rolfwalker.ch")!!
         carddav1Url = p.getString("carddav1Url", "https://webmail.your-server.de/rpc/")!!
         carddav1User = p.getString("carddav1User", "")!!
@@ -263,6 +265,9 @@ object Settings {
     var hockeyGoals by prefB("hockeyGoals", true)
     var hockeyPenalties by prefB("hockeyPenalties", true)
     var hockeyStatus by prefB("hockeyStatus", true)
+    /** Nashville Predators and the NHL (per device); [hubNhlNight]: their games, mostly at night, also in the quiet hours of the Hub. */
+    var nhl by prefB("nhl", true)
+    var hubNhlNight by prefB("hubNhlNight", false)
     var poschteUrl by pref("poschteUrl", "https://poschte.rolfwalker.ch")
     /** CardDAV address books for birthdays (user name here, password in [Secrets]). */
     var carddav1Url by pref("carddav1Url", "https://webmail.your-server.de/rpc/")

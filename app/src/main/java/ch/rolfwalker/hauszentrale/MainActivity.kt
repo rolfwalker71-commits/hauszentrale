@@ -46,6 +46,10 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.DEBUG) intent?.getStringExtra("importShiftArt")?.let { n -> runCatching { ch.rolfwalker.hauszentrale.home.ShiftArt.importBackup(java.io.File(filesDir, n).readText()) } }
         if (BuildConfig.DEBUG) intent?.getStringExtra("debugScreen")?.let { n -> Screen.entries.firstOrNull { it.name == n }?.let { stack.add(it) } }
         lifecycleScope.launch { AppRepo.load(this@MainActivity) }
+        // debug: both Hub pages as files, without a Hub
+        if (BuildConfig.DEBUG && intent?.getBooleanExtra("debugHub", false) == true) lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            kotlinx.coroutines.delay(7_000); runCatching { ch.rolfwalker.hauszentrale.home.HubScreen.debug(this@MainActivity) }
+        }
         setContent {
             HauszentraleTheme {
                 val house by HouseMonitor.state.collectAsStateWithLifecycle()
@@ -53,9 +57,9 @@ class MainActivity : ComponentActivity() {
                 LifecycleResumeEffect(Unit) {
                     HouseMonitor.acquire()
                     ch.rolfwalker.hauszentrale.home.Travel.acquireView()
-                    ch.rolfwalker.hauszentrale.home.Hockey.acquire(); ch.rolfwalker.hauszentrale.home.Poschte.acquire(); ch.rolfwalker.hauszentrale.home.Lamps.acquire(); ch.rolfwalker.hauszentrale.home.HomeAssistant.acquire(); ch.rolfwalker.hauszentrale.home.Paperless.acquire()
+                    ch.rolfwalker.hauszentrale.home.Hockey.acquire(); ch.rolfwalker.hauszentrale.home.Nhl.acquire(); ch.rolfwalker.hauszentrale.home.Poschte.acquire(); ch.rolfwalker.hauszentrale.home.Lamps.acquire(); ch.rolfwalker.hauszentrale.home.HomeAssistant.acquire(); ch.rolfwalker.hauszentrale.home.Paperless.acquire()
                     Alerts.launcherVisible = true
-                    onPauseOrDispose { HouseMonitor.release(); ch.rolfwalker.hauszentrale.home.Travel.releaseView(); ch.rolfwalker.hauszentrale.home.Hockey.release(); ch.rolfwalker.hauszentrale.home.Poschte.release(); ch.rolfwalker.hauszentrale.home.Lamps.release(); ch.rolfwalker.hauszentrale.home.HomeAssistant.release(); ch.rolfwalker.hauszentrale.home.Paperless.release(); Alerts.launcherVisible = false }
+                    onPauseOrDispose { HouseMonitor.release(); ch.rolfwalker.hauszentrale.home.Travel.releaseView(); ch.rolfwalker.hauszentrale.home.Hockey.release(); ch.rolfwalker.hauszentrale.home.Nhl.release(); ch.rolfwalker.hauszentrale.home.Poschte.release(); ch.rolfwalker.hauszentrale.home.Lamps.release(); ch.rolfwalker.hauszentrale.home.HomeAssistant.release(); ch.rolfwalker.hauszentrale.home.Paperless.release(); Alerts.launcherVisible = false }
                 }
                 val favorites = remember(apps, Settings.favorites) { AppRepo.favorites(apps) }
                 val nav: (Screen) -> Unit = { stack.add(it) }
@@ -75,6 +79,7 @@ class MainActivity : ComponentActivity() {
                     Screen.Flights -> ch.rolfwalker.hauszentrale.ui.FlightScreen(tv, back)
                     Screen.Travel -> ch.rolfwalker.hauszentrale.ui.TravelScreen(tv, back)
                     Screen.Hockey -> ch.rolfwalker.hauszentrale.ui.HockeyScreen(tv, back)
+                    Screen.Nhl -> ch.rolfwalker.hauszentrale.ui.HockeyScreen(tv, back, nhl = true)
                     Screen.Shopping -> ch.rolfwalker.hauszentrale.ui.ShoppingScreen(tv, back)
                     Screen.Birthdays -> ch.rolfwalker.hauszentrale.ui.BirthdayScreen(tv, back)
                     Screen.Agenda -> ch.rolfwalker.hauszentrale.ui.AgendaScreen(tv, back)

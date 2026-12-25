@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SportsHockey
@@ -50,6 +51,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ch.rolfwalker.hauszentrale.home.HGame
 import ch.rolfwalker.hauszentrale.home.HTeam
 import ch.rolfwalker.hauszentrale.home.Hockey
+import ch.rolfwalker.hauszentrale.home.Nhl
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import java.time.LocalDate
@@ -77,7 +79,7 @@ internal fun hockeyLine(st: Hockey.State): String? {
     val opp = st.opponent?.abbr ?: "?"
     val vs = if (g.isHome) "gegen $opp" else "in $opp"
     return when {
-        g.live -> "${g.home.team.abbr} ${g.score ?: "0:0"} ${g.away.team.abbr}" + (g.periodShort?.let { " · $it Drittel" } ?: "")
+        g.live -> "${g.home.team.abbr} ${g.score ?: "0:0"} ${g.away.team.abbr}" + (g.periodShort?.let { (if (it.first().isDigit()) " · $it Drittel" else " · $it") } ?: "")
         g.finished -> "${g.home.team.abbr} ${g.score.orEmpty()} ${g.away.team.abbr}" + decision(g).let { if (it.isBlank()) "" else " $it" }
         else -> listOfNotNull(hockeyDay(g.date, short = true), g.time).joinToString(" ") + " $vs"
     }
@@ -116,26 +118,29 @@ fun HockeyPill(st: Hockey.State) {
 }
 
 private val HOCKEY_PAGES = listOf("Spiel", "Tabelle", "Saison", "Spielplan", "Direktvergleich")
+private val NHL_PAGES = listOf("Spiel", "Tabelle", "Statistik", "Saison", "Spielplan", "Direktvergleich")
 
 @Composable
-fun HockeyScreen(tv: Boolean, onBack: () -> Unit) {
-    DisposableEffect(Unit) { Hockey.acquireView(); onDispose { Hockey.releaseView() } }
-    val st by Hockey.state.collectAsStateWithLifecycle()
-    val d by ch.rolfwalker.hauszentrale.home.HockeyDetail.detail.collectAsStateWithLifecycle()
+fun HockeyScreen(tv: Boolean, onBack: () -> Unit, nhl: Boolean = false) {
+    val pages = if (nhl) NHL_PAGES else HOCKEY_PAGES
+    DisposableEffect(nhl) { if (nhl) Nhl.acquireView() else Hockey.acquireView(); onDispose { if (nhl) Nhl.releaseView() else Hockey.releaseView() } }
+    val st by (if (nhl) Nhl.state else Hockey.state).collectAsStateWithLifecycle()
+    val d by (if (nhl) Nhl.detail else ch.rolfwalker.hauszentrale.home.HockeyDetail.detail).collectAsStateWithLifecycle()
+    val league by Nhl.league.collectAsStateWithLifecycle()
     androidx.activity.compose.BackHandler(onBack = onBack)
     val box = Modifier.background(Hz.glass, RoundedCornerShape(12.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(12.dp)).padding(12.dp)
-    val pager = androidx.compose.foundation.pager.rememberPagerState { HOCKEY_PAGES.size }
+    val pager = androidx.compose.foundation.pager.rememberPagerState { pages.size }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
-    fun go(i: Int) { if (i in HOCKEY_PAGES.indices) scope.launch { pager.animateScrollToPage(i) } }
+    fun go(i: Int) { if (i in pages.indices) scope.launch { pager.animateScrollToPage(i) } }
     Page(st.team?.name ?: "Hockey", onBack, tv) {
-        if (!st.configured) { Text("Noch nicht eingerichtet: Einstellungen → Hockey.", fontSize = 13.sp, color = Hz.muted); return@Page }
+        if (!st.configured) { Text(if (nhl) "Ausgeschaltet: Einstellungen → Hockey." else "Noch nicht eingerichtet: Einstellungen → Hockey.", fontSize = 13.sp, color = Hz.muted); return@Page }
         st.error?.let { Text(it, fontSize = 12.sp, color = Hz.warnText, modifier = Modifier.padding(bottom = 6.dp)) }
         if (st.updatedAt == 0L && st.error == null) { Text("Lade …", fontSize = 13.sp, color = Hz.muted); return@Page }
         LaunchedEffect(Unit) { if (tv) { kotlinx.coroutines.delay(200); runCatching { focus.requestFocus() } } }
         // page chips: where am I, what is left and right
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            HOCKEY_PAGES.forEachIndexed { i, t ->
+        Row(Modifier.fillMaxWidth().then(if (tv) Modifier else Modifier.horizontalScroll(rememberScrollState())).padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            pages.forEachIndexed { i, t ->
                 val on = pager.currentPage == i
                 Text(
                     t, fontSize = 12.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = if (on) Color.Black else Hz.text.copy(alpha = 0.8f), maxLines = 1,
@@ -143,7 +148,7 @@ fun HockeyScreen(tv: Boolean, onBack: () -> Unit) {
                         .then(if (tv) Modifier else Modifier.clickable { go(i) }).padding(horizontal = 12.dp, vertical = 5.dp),
                 )
             }
-            Spacer(Modifier.weight(1f))
+            if (tv) Spacer(Modifier.weight(1f))
             if (tv) Text("◀ ▶ blättern", fontSize = 10.sp, color = Hz.muted)
         }
         Box(Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { e ->
@@ -159,11 +164,12 @@ fun HockeyScreen(tv: Boolean, onBack: () -> Unit) {
             androidx.compose.foundation.pager.HorizontalPager(
                 pager, Modifier.fillMaxSize(), pageSpacing = 16.dp, userScrollEnabled = !tv, verticalAlignment = Alignment.Top,
             ) { page ->
-                when (page) {
-                    0 -> GamePage(st, d, tv, box)
-                    1 -> TablePage(st, d, tv, box)
-                    2 -> SeasonPage(d, tv, box)
-                    3 -> SchedulePage(st, d, tv, box)
+                when (pages[page]) {
+                    "Spiel" -> GamePage(st, d, tv, box)
+                    "Tabelle" -> if (nhl) NhlTablePage(league, tv, box) else TablePage(st, d, tv, box)
+                    "Statistik" -> NhlStatsPage(league, tv, box)
+                    "Saison" -> SeasonPage(d, tv, box)
+                    "Spielplan" -> SchedulePage(st, d, tv, box)
                     else -> H2hPage(st, d, box)
                 }
             }
@@ -248,6 +254,79 @@ private fun FormChip(f: String) {
         modifier = Modifier.width(21.dp).background(if (win) Hz.ok else Color(0xFFB0B8C4), RoundedCornerShape(4.dp)).padding(vertical = 1.dp))
 }
 
+/** The whole NHL: Western Conference on the left, Eastern on the right, each with its two divisions. */
+@Composable
+private fun NhlTablePage(l: Nhl.League, tv: Boolean, box: Modifier) {
+    if (l.table.isEmpty()) { Text("Lade …", fontSize = 13.sp, color = Hz.muted); return }
+    val sides = listOf("Western" to listOf("Central", "Pacific"), "Eastern" to listOf("Atlantic", "Metropolitan"))
+    @Composable fun Side(conf: String, divs: List<String>, m: Modifier, rowH: Dp) = Column(m) {
+        divs.forEachIndexed { i, div ->
+            @Composable fun Cell(t: String, w: Dp, bold: Boolean = false, c: Color = Hz.muted, size: Float = 11.5f) =
+                Text(t, fontSize = size.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, color = c, modifier = Modifier.width(w), textAlign = TextAlign.End, maxLines = 1)
+            Row(Modifier.padding(start = 5.dp, end = 5.dp, top = if (i == 0) 0.dp else 8.dp, bottom = 2.dp)) {
+                Text("${div.uppercase()} · $conf", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, color = Hz.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                listOf("Sp" to 24, "S" to 22, "N" to 22, "NnV" to 28, "TD" to 32, "Pkt" to 28, "Liga" to 30).forEach { (t, w) -> Cell(t, w.dp, size = 9.5f) }
+            }
+            l.table.filter { it.division == div }.forEach { r ->
+                val me = r.team.id == Nhl.TEAM
+                Row(Modifier.fillMaxWidth().height(rowH).background(if (me) Hz.accent.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${r.rank}", fontSize = 11.sp, color = Hz.muted, modifier = Modifier.width(16.dp))
+                    TeamLogo(r.team, 18.dp); Spacer(Modifier.width(6.dp))
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (tv) r.team.name else r.team.abbr, fontSize = 11.5.sp, fontWeight = if (me) FontWeight.Bold else FontWeight.Normal, color = Hz.text, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (r.wild in 1..2) Text(" WC", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Hz.okText, maxLines = 1)
+                    }
+                    val gd = r.gf - r.ga
+                    Cell("${r.gp}", 24.dp); Cell("${r.w}", 22.dp); Cell("${r.l}", 22.dp); Cell("${r.otl}", 28.dp)
+                    Cell((if (gd > 0) "+" else "") + gd, 32.dp, c = if (gd > 0) Hz.okText else if (gd < 0) Hz.warnText else Hz.muted)
+                    Cell("${r.pts}", 28.dp, bold = true, c = Hz.text, size = 12.5f); Cell("${r.leagueRank}.", 30.dp, c = Hz.faint)
+                }
+                // the first three of a division are in the play-offs
+                if (r.rank == 3) Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x40FFFFFF)))
+            }
+        }
+    }
+    val legend = "NnV Niederlage nach Verlängerung oder Penaltyschiessen · TD Tordifferenz · Liga: Rang in der ganzen NHL · Über dem Strich und WC (Wildcard): Playoff-Platz"
+    if (tv) BoxWithConstraints(Modifier.fillMaxSize()) {
+        val rowH = ((maxHeight - 90.dp) / 16).coerceIn(17.dp, 24.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { sides.forEach { (c, d) -> Side(c, d, box.weight(1f), rowH) } }
+            Text(legend, fontSize = 9.5.sp, color = Hz.faint)
+        }
+    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        sides.forEach { (c, d) -> Side(c, d, box.fillMaxWidth(), 27.dp) }
+        Text(legend, fontSize = 9.5.sp, color = Hz.faint)
+    }
+}
+
+/** The best of the whole league: points, goals, assists and the goalies. */
+@Composable
+private fun NhlStatsPage(l: Nhl.League, tv: Boolean, box: Modifier) {
+    if (l.points.isEmpty()) { Text("Lade …", fontSize = 13.sp, color = Hz.muted); return }
+    val de = Locale("de", "CH")
+    val n = if (tv) 7 else 10
+    @Composable fun Best(title: String, list: List<ch.rolfwalker.hauszentrale.home.NhlLeader>, m: Modifier, f: (Double) -> String) = Column(m, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        TileTitle(title)
+        list.take(n).forEachIndexed { i, p ->
+            val me = p.team.id == Nhl.TEAM
+            Row(Modifier.fillMaxWidth().background(if (me) Hz.accent.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(4.dp)), verticalAlignment = Alignment.CenterVertically) {
+                Text("${i + 1}", fontSize = 10.sp, color = Hz.faint, modifier = Modifier.width(18.dp))
+                TeamLogo(p.team, 17.dp); Spacer(Modifier.width(6.dp))
+                Text(p.name, fontSize = 11.5.sp, fontWeight = if (me) FontWeight.Bold else FontWeight.Normal, color = Hz.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(f(p.value), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Hz.text, maxLines = 1)
+            }
+        }
+    }
+    val whole = { v: Double -> "${v.toInt()}" }
+    val all: List<@Composable (Modifier) -> Unit> = listOf(
+        { m -> Best("PUNKTE", l.points, m, whole) }, { m -> Best("TORE", l.goals, m, whole) }, { m -> Best("ASSISTS", l.assists, m, whole) },
+        { m -> Best("GOALIES: SIEGE", l.wins, m, whole) }, { m -> Best("GOALIES: FANGQUOTE", l.savePct, m) { "%.1f %%".format(de, it * 100) } }, { m -> Best("GOALIES: GEGENTORE PRO SPIEL", l.gaa, m) { "%.2f".format(de, it) } },
+    )
+    if (tv) Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        all.chunked(3).forEach { r -> Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) { r.forEach { it(box.weight(1f).fillMaxHeight()) } } }
+    } else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { all.forEach { it(box.fillMaxWidth()) } }
+}
+
 /** Page 3: home and away record, goals per period, shots, special teams and the scorers. */
 @Composable
 private fun SeasonPage(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, tv: Boolean, box: Modifier) {
@@ -256,7 +335,7 @@ private fun SeasonPage(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, t
     @Composable fun Figures(m: Modifier) = Column(m, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TileTitle("SAISON", s?.let { "${it.games} Spiele, Qualifikation" })
         if (s == null) { Text(if (d.loadedAt == 0L) "Lade …" else "Keine Saisonzahlen", fontSize = 11.sp, color = Hz.muted); return@Column }
-        listOf("Heim" to s.home, "Auswärts" to s.away).forEach { (n, r) ->
+        (listOf("Heim" to s.home, "Auswärts" to s.away) + listOfNotNull(s.last10?.let { "Letzte 10" to it })).forEach { (n, r) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(n, fontSize = 12.sp, color = Hz.muted, modifier = Modifier.width(70.dp))
                 Text("${r.wins} Siege · ${r.losses} Niederlagen" + (if (r.otWins + r.otLosses > 0) " (${r.otWins + r.otLosses} nach Verl.)" else ""),
@@ -265,7 +344,7 @@ private fun SeasonPage(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, t
                 Text("${r.points} P", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Hz.text, modifier = Modifier.width(48.dp), textAlign = TextAlign.End)
             }
         }
-        Text("TORE PRO DRITTEL", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, color = Hz.muted, modifier = Modifier.padding(top = 4.dp))
+        if (s.periods.isNotEmpty()) Text("TORE PRO DRITTEL", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.4.sp, color = Hz.muted, modifier = Modifier.padding(top = 4.dp))
         val max = s.periods.maxOfOrNull { maxOf(it.gf, it.ga) }?.coerceAtLeast(1) ?: 1
         s.periods.forEach { p ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -277,7 +356,7 @@ private fun SeasonPage(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, t
                 Text("${p.gf}:${p.ga}", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.text, modifier = Modifier.width(56.dp), textAlign = TextAlign.End)
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (s.periods.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(Modifier.size(8.dp).background(Hz.accent, RoundedCornerShape(2.dp)).align(Alignment.CenterVertically)); Text("geschossen", fontSize = 10.sp, color = Hz.faint)
             Box(Modifier.size(8.dp).background(Hz.blue, RoundedCornerShape(2.dp)).align(Alignment.CenterVertically)); Text("erhalten", fontSize = 10.sp, color = Hz.faint)
         }
@@ -286,8 +365,9 @@ private fun SeasonPage(d: ch.rolfwalker.hauszentrale.home.HockeyDetail.Detail, t
             fun per(v: Double?) = v?.let { "%.1f".format(de, it) } ?: "–"
             Figure("Schüsse/Spiel", per(s.shotsFor), "erhalten ${per(s.shotsAgainst)}", Modifier.weight(1f))
             Figure("Schussquote", pct(s.shootPct), "Fangquote ${pct(s.savePct)}", Modifier.weight(1f))
-            Figure("Powerplay", if (s.ppOpp > 0) "%.1f %%".format(de, s.ppGoals * 100.0 / s.ppOpp) else "–", "${s.ppGoals} Tore aus ${s.ppOpp}", Modifier.weight(1f))
-            Figure("Unterzahl", if (s.pkSit > 0) "%.1f %%".format(de, 100 - s.pkGa * 100.0 / s.pkSit) else "–", "${s.pkGa} Gegentore aus ${s.pkSit}", Modifier.weight(1f))
+            if (s.ppOpp == 0 && s.pkSit == 0) Figure("Powerplay-Tore", "${s.ppGoals}", "in ${s.games} Spielen", Modifier.weight(1f))
+            else Figure("Powerplay", if (s.ppOpp > 0) "%.1f %%".format(de, s.ppGoals * 100.0 / s.ppOpp) else "–", "${s.ppGoals} Tore aus ${s.ppOpp}", Modifier.weight(1f))
+            if (s.pkSit > 0) Figure("Unterzahl", if (s.pkSit > 0) "%.1f %%".format(de, 100 - s.pkGa * 100.0 / s.pkSit) else "–", "${s.pkGa} Gegentore aus ${s.pkSit}", Modifier.weight(1f))
         }
     }
     if (tv) Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -524,6 +604,7 @@ private fun GameCard(st: Hockey.State, box: Modifier, compact: Boolean = false) 
             }
             Side(g.away.team, Modifier.weight(1f), compact)
         }
+        st.note?.takeIf { g.live || g.finished }?.let { Text(it, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Hz.accent, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         if (!compact) g.lastEvent?.takeIf { g.live || g.finished }?.let { e ->
             val what = when (e.type) { "goal" -> "Tor"; "penalty" -> "Strafe"; "period_end" -> "Drittelsende"; else -> "Penalty" }
             Text(
@@ -532,9 +613,10 @@ private fun GameCard(st: Hockey.State, box: Modifier, compact: Boolean = false) 
             )
         }
         if (st.form.isNotEmpty() || st.rank != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            st.rank?.let { Text("Rang $it" + (st.points?.let { p -> " · $p Punkte" } ?: "") + (st.gamesPlayed?.let { n -> " aus $n Spielen" } ?: ""), fontSize = 11.sp, color = Hz.muted) }
+            st.rank?.let { Text("Rang $it" + (st.rankIn?.let { r -> " $r" } ?: "") + (st.points?.let { p -> " · $p Punkte" } ?: "") + (st.gamesPlayed?.takeIf { st.rankIn == null }?.let { n -> " aus $n Spielen" } ?: ""), fontSize = 11.sp, color = Hz.muted) }
             Spacer(Modifier.width(6.dp))
-            st.form.takeLast(5).forEach { r ->
+            if (st.rankIn != null) st.form.takeLast(5).forEach { FormChip(it) }
+            else st.form.takeLast(5).forEach { r ->
                 val win = r.startsWith("W")
                 Text(r, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.Black, modifier = Modifier.background(if (win) Hz.ok else Color(0xFFB0B8C4), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
             }
@@ -588,5 +670,6 @@ fun HockeyCard(st: Hockey.State, focused: Boolean, modifier: Modifier = Modifier
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
             TeamLogo(st.game?.away?.team, 34.dp)
         }
+        st.note?.let { Text(it, fontSize = 12.sp, color = Hz.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.CenterHorizontally)) }
     }
 }

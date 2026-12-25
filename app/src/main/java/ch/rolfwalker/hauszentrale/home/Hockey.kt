@@ -48,9 +48,13 @@ object Hockey {
         val games: List<HRow> = emptyList(),
         val standings: List<HStanding> = emptyList(),
         val rank: Int? = null,
+        /** Division the rank belongs to (NHL). */
+        val rankIn: String? = null,
         val points: Int? = null,
         val gamesPlayed: Int? = null,
         val form: List<String> = emptyList(),
+        /** NHL: what the Swiss players of the team scored in the game. */
+        val note: String? = null,
         val error: String? = null,
         val updatedAt: Long = 0,
     ) {

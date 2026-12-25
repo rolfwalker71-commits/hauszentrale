@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -81,16 +82,18 @@ fun TvHockeyCard(st: Hockey.State, focused: Boolean, modifier: Modifier) {
         val g = st.game
         CardHeader(Icons.Outlined.SportsHockey, st.team?.abbr?.let { "Hockey · $it" } ?: "Hockey", tag = st.rank?.let { "Rang $it" })
         if (g == null) { Text(st.error ?: if (st.updatedAt == 0L) "Wird geladen …" else "Kein Spiel angesetzt", fontSize = 11.sp, color = if (st.error != null) Hz.warnText else Hz.muted, maxLines = 2); return@TvCard }
+        // three cards in a row (in the morning) leave less room for the score
+        androidx.compose.foundation.layout.BoxWithConstraints { val logo = if (maxWidth < 200.dp) 50.dp else 62.dp
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TeamLogo(g.home.team, 62.dp)
+            TeamLogo(g.home.team, logo)
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     if (g.live || g.finished) g.score ?: "0:0" else g.time ?: "–",
                     fontFamily = Grotesk, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, color = if (g.live) Hz.accent else Hz.text, maxLines = 1,
                 )
             }
-            TeamLogo(g.away.team, 62.dp)
-        }
+            TeamLogo(g.away.team, logo)
+        } }
         val line = when {
             g.live -> listOfNotNull(if (g.status == "intermission") "Pause" else "Live", g.period, g.clock).joinToString(" · ")
             g.finished -> "Schluss" + when (g.decision) { "overtime" -> " n.V."; "shootout" -> " n.P."; else -> "" } + " · " + hockeyDay(g.date)
@@ -98,6 +101,31 @@ fun TvHockeyCard(st: Hockey.State, focused: Boolean, modifier: Modifier) {
         }
         Text(line, fontSize = 11.sp, color = if (g.live) Hz.warnText else if (g.date == LocalDate.now().toString()) Hz.text else Hz.muted,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.CenterHorizontally))
+    }
+}
+
+/** Nashville in half the height, above the Swiss team: logos, score or time, and one line below. */
+@Composable
+fun TvNhlCard(st: Hockey.State, focused: Boolean, modifier: Modifier) {
+    Column(
+        modifier.background(if (focused) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(14.dp)).border(1.dp, Hz.glassBorder, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val g = st.game
+        if (g == null) { Text("Nashville: " + (st.error ?: if (st.updatedAt == 0L) "Wird geladen …" else "Kein Spiel angesetzt"), fontSize = 11.sp, color = if (st.error != null) Hz.warnText else Hz.muted, maxLines = 2); return@Column }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TeamLogo(g.home.team, 38.dp)
+            Text(if (g.live || g.finished) g.score ?: "0:0" else g.time ?: "–", fontFamily = Grotesk, fontWeight = FontWeight.ExtraBold, fontSize = 24.sp, lineHeight = 26.sp, color = if (g.live) Hz.accent else Hz.text,
+                maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            TeamLogo(g.away.team, 38.dp)
+        }
+        val opp = st.opponent?.abbr.orEmpty()
+        val line = when {
+            g.live -> listOfNotNull(if (g.status == "intermission") "Pause" else "Live", g.period, g.clock).joinToString(" · ")
+            g.finished -> listOfNotNull("Schluss" + when (g.decision) { "overtime" -> " n.V."; "shootout" -> " n.P."; else -> "" }, st.note ?: hockeyDay(g.date)).joinToString(" · ")
+            else -> listOfNotNull(hockeyDay(g.date, short = true) + (if (g.isHome) " gegen $opp" else " in $opp"), st.rank?.let { "Rang $it" }).joinToString(" · ")
+        }
+        Text(line, fontSize = 10.5.sp, lineHeight = 13.sp, color = if (g.live) Hz.warnText else if (g.date == LocalDate.now().toString()) Hz.text else Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -133,7 +161,7 @@ fun morningTime(nowMs: Long): Boolean {
 fun TvMorningCard(
     w: ch.rolfwalker.hauszentrale.home.Weather?, agenda: ch.rolfwalker.hauszentrale.home.Agenda.State,
     bdays: ch.rolfwalker.hauszentrale.home.Birthdays.State, pickups: List<ch.rolfwalker.hauszentrale.home.Pickup>,
-    travel: TravelState, focused: Boolean, modifier: Modifier,
+    travel: TravelState, nhl: Hockey.State, focused: Boolean, modifier: Modifier,
 ) {
     val now = rememberMinute()
     val today = LocalDate.now()
@@ -147,6 +175,8 @@ fun TvMorningCard(
                     (d?.rainChance?.takeIf { it >= 30 }?.let { " · Regen $it %" } ?: "") +
                     (rain?.let { " · ${if (it.second) "Schnee" else "Regen"} in ${it.first} Min" } ?: "")) to Hz.text)
             }
+            // Nashville plays while the house sleeps
+            nhl.game?.takeIf { it.finished }?.let { add((hockeyLine(nhl) + (nhl.note?.let { n -> " · $n" } ?: "")) to Color(0xFF9CC7FF)) }
             ch.rolfwalker.hauszentrale.home.Agenda.shiftsOn(today, agenda).firstOrNull()?.let { add("Schicht: ${it.title}" to Hz.accent) }
             ch.rolfwalker.hauszentrale.home.Agenda.upcoming(0, agenda).filter { it.start.toLocalDate() <= today }.take(2).forEach {
                 add((if (it.allDay) "" else Fmt.time(it.start) + " ") + it.title to Hz.text)

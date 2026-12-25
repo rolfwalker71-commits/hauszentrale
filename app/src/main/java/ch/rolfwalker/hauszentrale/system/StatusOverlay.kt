@@ -57,7 +57,7 @@ object StatusOverlay {
         started = true
         app = ctx.applicationContext
         KitchenTimer.init(app)
-        scope.launch { combine(HouseMonitor.state, Hockey.state, KitchenTimer.state, ch.rolfwalker.hauszentrale.home.Travel.state) { _, _, _, _ -> }.collect { refresh() } }
+        scope.launch { combine(HouseMonitor.state, Hockey.state, ch.rolfwalker.hauszentrale.home.Nhl.state, KitchenTimer.state, ch.rolfwalker.hauszentrale.home.Travel.state) { _, _, _, _, _ -> }.collect { refresh() } }
         tick()
     }
 
@@ -114,7 +114,7 @@ object StatusOverlay {
         }
 
         // live hockey: logos, score, period and clock
-        val g = Hockey.state.value.game
+        val g = Hockey.state.value.game?.takeIf { it.live } ?: ch.rolfwalker.hauszentrale.home.Nhl.state.value.game
         if (!own && Settings.statusHockey && g != null && g.live) {
             items += pill(Color.rgb(242, 165, 65)) {
                 logo(g.home.team.logo)?.let { addView(it) }
@@ -128,7 +128,7 @@ object StatusOverlay {
                     background = GradientDrawable().apply { cornerRadius = dp(6f).toFloat(); setColor(Color.rgb(74, 210, 140)) }
                 }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(6f) })
             }
-            sig.append("h${g.score}${g.periodShort}${g.status}${ch.rolfwalker.hauszentrale.net.Logos.version.value}")
+            sig.append("h${g.id}${g.score}${g.periodShort}${g.status}${ch.rolfwalker.hauszentrale.net.Logos.version.value}")
         }
 
         // kitchen timer

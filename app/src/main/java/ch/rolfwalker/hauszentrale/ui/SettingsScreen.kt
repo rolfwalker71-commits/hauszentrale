@@ -914,9 +914,10 @@ private fun SpeakerSettings(tv: Boolean) {
         if (hubs.isEmpty()) Text("Kein Hub mit Bildschirm gefunden", fontSize = 12.sp, color = Hz.muted)
         hubs.forEach { s -> Toggle(s.name, s.model, s.id in Settings.hubPinned) { on -> scope.launch { ch.rolfwalker.hauszentrale.home.HubScreen.pin(ctx, s.id, on) } } }
         Toggle("In der Ruhezeit aus", "Der Hub zeigt dann wieder Uhr oder Fotos (%02d:00 bis %02d:00, wie bei den Durchsagen)".format(Settings.speakQuietFrom, Settings.speakQuietTo), Settings.hubNightOff) { Settings.hubNightOff = it }
-        if (ch.rolfwalker.hauszentrale.home.Hockey.configured()) {
-            Toggle("Livespiel im Vollbild", "Läuft ein Spiel deines Teams, zeigt der Hub Spielstand, Drittel und Tore, danach noch 15 Minuten das Schlussresultat", Settings.hubHockey) { Settings.hubHockey = it }
+        if (ch.rolfwalker.hauszentrale.home.Hockey.configured() || Settings.nhl) {
+            Toggle("Livespiel im Vollbild", "Läuft ein Spiel deiner Teams, zeigt der Hub Spielstand, Drittel und Tore, danach noch 15 Minuten das Schlussresultat", Settings.hubHockey) { Settings.hubHockey = it }
             if (Settings.hubHockey && Settings.hubNightOff) Toggle("Livespiel auch in der Ruhezeit", "Der Hub bleibt bis zum Spielende an und geht erst dann in die Ruhezeit", Settings.hubHockeyNight) { Settings.hubHockeyNight = it }
+            if (Settings.nhl && Settings.hubHockey && Settings.hubNightOff) Toggle("Nashville auch in der Ruhezeit", "Die meisten Spiele beginnen zwischen Mitternacht und 04:00. Der Hub leuchtet dann in der Nacht", Settings.hubNhlNight) { Settings.hubNhlNight = it }
         }
     }
     Group("Eigene Radiosender") {
@@ -1051,6 +1052,9 @@ private fun HockeySettings(tv: Boolean) {
         test = if (err != null) Test.Fail(err) else Test.Ok("Verbunden · ${now.team?.name ?: "Team"}" + (hockeyLine(now)?.let { " · $it" } ?: ""))
     }
 
+    Group("NHL") {
+        Toggle("Nashville Predators", "Karte auf der Startseite, Livestand, Resultat am Morgen, Tabelle und Statistik der ganzen NHL. Braucht keine Anmeldung", Settings.nhl) { Settings.nhl = it; ch.rolfwalker.hauszentrale.home.Nhl.restart() }
+    }
     Group("Hockey") {
         if (!loggedIn) {
             Text("Spiele, Live-Stand, Tabelle und Tore deines Teams aus deiner Hockey-App. Anmelden wie in der App auf dem Handy: mit einem Namen für diese Box und dem PIN. Die Hauszentrale behält nur das Geräte-Cookie, nicht den PIN; in der Hockey-App erscheint die Box unter Mehr → Geräte und lässt sich dort abmelden.", fontSize = 10.5.sp, color = Hz.muted)

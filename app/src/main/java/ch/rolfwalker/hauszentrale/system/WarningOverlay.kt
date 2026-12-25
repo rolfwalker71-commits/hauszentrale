@@ -155,13 +155,13 @@ object WarningOverlay {
      * The favourite hockey team: goal, penalty, face-off, intermission, final score. Team logos on the left,
      * orange for good news (our goal, a win), grey-blue otherwise.
      */
-    fun hockey(ctx: Context, label: String, title: String, detail: String, good: Boolean, teams: List<ch.rolfwalker.hauszentrale.home.HTeam>, ms: Long) {
+    fun hockey(ctx: Context, label: String, title: String, detail: String, good: Boolean, teams: List<ch.rolfwalker.hauszentrale.home.HTeam>, ms: Long, where: String = "Hockey") {
         if (!Settings.overlay) return
         val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
         val logos = teams.mapNotNull { t -> ch.rolfwalker.hauszentrale.net.Logos.sharp(t.logo, dp(ctx, 40)) }
         val warn = if (good) Color.rgb(242, 165, 65) else Color.rgb(120, 140, 170)
         val text = if (good) Color.rgb(255, 205, 140) else Color.rgb(190, 205, 225)
-        place(ctx, ms) { build(ctx, label, now, title, detail, "Details: Home-Taste → Hockey", warn, text, ms, logos = logos) }
+        place(ctx, ms) { build(ctx, label, now, title, detail, "Details: Home-Taste → $where", warn, text, ms, logos = logos) }
     }
 
     /**
