@@ -102,7 +102,7 @@ fun PhonesScreen(tv: Boolean, onBack: () -> Unit) {
             histErr?.let { Text(it, fontSize = 11.sp, color = Hz.warnText) }
         }
         Spacer(Modifier.height(6.dp))
-        val many = list.size > 3 || !tv
+        val many = list.size > 2 || !tv // three rows would squeeze the lowest line (alarm, heart rate)
         Column(
             Modifier.fillMaxWidth().weight(1f).then(if (many) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier).padding(horizontal = 6.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -164,14 +164,21 @@ private fun PhoneCard(p: HomeAssistant.Phone, modifier: Modifier = Modifier) {
                 Text(line, fontSize = 12.sp, color = if (p.wifi != null || p.place == "Zuhause") Hz.okText else Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Row(Modifier.fillMaxWidth().background(Color(0x0FFFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
+        if (p.watch) Row(Modifier.fillMaxWidth().background(Color(0x0FFFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("♥ ", fontSize = 13.sp, color = HeartColor)
+            Text("Puls" + (p.heartAt?.let { " · " + agoText(it) } ?: ""), fontSize = 12.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(p.heartRate?.let { "$it bpm" } ?: "kein Wert", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
+        }
+        if (!p.watch || p.nextAlarm != null) Row(Modifier.fillMaxWidth().background(Color(0x0FFFFFFF), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp)) {
             Text(if (p.nextAlarm == null || p.alarmIsClock) "Wecker" else "Alarm · " + alarmSource(p.alarmApp.orEmpty()), fontSize = 12.sp, color = Hz.muted,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text(p.nextAlarm?.let { whenText(it) } ?: "keiner", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Hz.text)
         }
-        if (p.extras.isNotEmpty()) Text(p.extras.take(3).joinToString(" · ") { it.second }, fontSize = 11.5.sp, color = Hz.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (p.extras.isNotEmpty() && !(p.watch && p.nextAlarm != null)) Text(p.extras.take(3).joinToString(" · ") { it.second }, fontSize = 11.5.sp, color = Hz.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
+
+private val HeartColor = Color(0xFFF0647A)
 
 /** Readable origin of an alarm that no clock app set. */
 private fun alarmSource(pkg: String): String = pkg.lowercase().let { p -> when {
@@ -209,6 +216,7 @@ private fun PhoneDetail(p: HomeAssistant.Phone, tv: Boolean, onBack: () -> Unit)
             ActionButton("7 Tage", { hours = 168 }, primary = hours == 168)
             Spacer(Modifier.width(10.dp))
             val facts = listOfNotNull(
+                p.heartRate?.let { "♥ $it bpm" + (p.heartAt?.let { t -> " (${agoText(t)})" } ?: "") },
                 p.battery?.let { "Akku $it %" },
                 when { p.batteryState == "charging" -> "lädt" + (chargerText(p.chargerType)?.let { " ($it)" } ?: ""); p.batteryState == "full" -> "voll"; else -> null },
                 fullText(p),
@@ -235,10 +243,16 @@ private fun PhoneDetail(p: HomeAssistant.Phone, tv: Boolean, onBack: () -> Unit)
                     Text("Akkutemperatur", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
                     LineChart(temp, hours, Modifier.fillMaxWidth().weight(1f), unit = "°C", color = Color(0xFFE8A05A))
                 }
+                val heart = d["sensor.${p.id}_heart_rate"]?.takeIf { s -> s.points.count { it.second.toDoubleOrNull() != null } >= 2 }
+                if (heart != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text("Puls (Schläge pro Minute)", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Hz.muted)
+                    LineChart(heart, hours, Modifier.fillMaxWidth().weight(1f), unit = "", color = HeartColor)
+                }
                 val screen = d["binary_sensor.${p.id}_interactive"] != null
                 Text(
-                    "Grün hinterlegt: am Laden" + (if (screen) " · Streifen unten: Bildschirm an" else " · Bildschirmzeit: Sensor «Interactive» in der Home-Assistant-App einschalten") +
-                        (if (temp == null) " · Temperatur: Sensor «Battery temperature» einschalten" else ""),
+                    "Grün hinterlegt: am Laden" + (if (screen) " · Streifen unten: Bildschirm an" else if (p.watch) "" else " · Bildschirmzeit: Sensor «Interactive» in der Home-Assistant-App einschalten") +
+                        (if (temp == null && !p.watch) " · Temperatur: Sensor «Battery temperature» einschalten" else ""),
                     fontSize = 10.sp, color = Hz.faint, modifier = Modifier.padding(top = 6.dp),
                 )
                 if (p.missing.isNotEmpty()) Text(

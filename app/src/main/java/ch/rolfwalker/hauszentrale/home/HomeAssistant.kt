@@ -65,6 +65,11 @@ object HomeAssistant {
         val missing: List<String> = emptyList(),
         /** Package of the app that set [nextAlarm]. */
         val alarmApp: String? = null,
+        /** True for a watch: it has a heart rate sensor (phones do not), even while that has no value. */
+        val watch: Boolean = false,
+        /** Beats per minute, and when the watch measured it (it measures only now and then). */
+        val heartRate: Int? = null,
+        val heartAt: Instant? = null,
     ) {
         val charging get() = batteryState == "charging" || batteryState == "full"
         /** Android reports the next alarm of any app (calendar, reminders …): only one set by a clock app is a "Wecker". */
@@ -182,7 +187,7 @@ object HomeAssistant {
         "battery_level", "battery_state", "charger_type", "battery_temperature", "battery_health", "battery_cycles", "battery_power",
         "remaining_charge_time", "next_alarm", "wifi_connection", "wifi_state", "network_type", "wifi_signal_strength", "wifi_frequency", "wifi_link_speed", "wifi_bssid", "hotspot_state", "interactive",
         "android_auto", "detected_activity", "ringer_mode", "do_not_disturb_sensor", "power_save", "bluetooth_connection",
-        "internal_storage", "last_reboot", "is_charging",
+        "internal_storage", "last_reboot", "is_charging", "heart_rate",
     )
 
     /**
@@ -273,9 +278,10 @@ object HomeAssistant {
                 st(byId["sensor.${id}_do_not_disturb_sensor"])?.takeIf { it != "off" }?.let { d -> add("Nicht stören" to when (d) {
                     "priority_only" -> "nur Wichtiges"; "total_silence" -> "absolute Ruhe"; "alarms_only" -> "nur Wecker"; else -> d }) }
                 if (st(byId["binary_sensor.${id}_power_save"]) == "on") add("Energiesparen" to "an")
-                st(byId["sensor.${id}_wifi_signal_strength"])?.toDoubleOrNull()?.let { dbm ->
+                // without Wi-Fi some devices report -1 or 0 dBm
+                st(byId["sensor.${id}_wifi_signal_strength"])?.toDoubleOrNull()?.takeIf { it < -10 }?.let { dbm ->
                     add("WLAN-Signal" to "${dbm.toInt()} dBm (" + when { dbm >= -60 -> "gut"; dbm >= -72 -> "mittel"; else -> "schwach" } + ")") }
-                if (netType != null && netType != "wifi") add("Netz" to when (netType) { "cellular" -> "mobil"; "ethernet" -> "LAN"; "none", "unavailable" -> "keins"; else -> netType })
+                if (netType != null && netType != "wifi") add("Netz" to when (netType) { "cellular" -> "mobil"; "ethernet" -> "LAN"; "bluetooth" -> "über Bluetooth"; "none", "unavailable" -> "keins"; else -> netType })
                 if (ssid != null || netType == "wifi") {
                     val ghz = st(byId["sensor.${id}_wifi_frequency"])?.toDoubleOrNull()?.let { if (it > 5900) "6 GHz" else if (it > 4000) "5 GHz" else "2,4 GHz" }
                     val mbit = st(byId["sensor.${id}_wifi_link_speed"])?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 }?.let { "$it Mbit/s" }
@@ -288,7 +294,10 @@ object HomeAssistant {
                 st(byId["sensor.${id}_last_reboot"])?.let { runCatching { OffsetDateTime.parse(it) }.getOrNull() }?.let { t ->
                     add("Neustart" to t.atZoneSameInstant(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))) }
             }
-            val missing = listOfNotNull(
+            val heart = byId["sensor.${id}_heart_rate"]
+            val bpm = st(heart)?.toDoubleOrNull()?.toInt()?.takeIf { it > 0 }
+            // the hint lists phone sensors, most of which a watch does not have
+            val missing = if (heart != null) emptyList() else listOfNotNull(
                 "Wi-Fi Connection".takeIf { ssidRaw == null },
                 "Next Alarm".takeIf { "sensor.${id}_next_alarm" !in byId },
                 "Interactive".takeIf { "binary_sensor.${id}_interactive" !in byId },
@@ -326,6 +335,10 @@ object HomeAssistant {
                 place = place,
                 extras = extras,
                 missing = missing,
+                watch = heart != null,
+                heartRate = bpm,
+                heartAt = heart?.takeIf { bpm != null }?.let { o -> ((o["last_reported"] ?: o["last_updated"]) as? JsonPrimitive)?.contentOrNull }
+                    ?.let { runCatching { OffsetDateTime.parse(it).toInstant() }.getOrNull() },
                 // last contact: newest "last_reported" (HA 2024.3+, also set when a value is sent unchanged) or
                 // "last_updated" over all sensors of this phone, not just the battery level (which only changes per percent)
                 updated = (real.filterKeys { it.substringAfter('.').startsWith("${id}_") }.values +
@@ -345,7 +358,7 @@ object HomeAssistant {
      */
     suspend fun history(phoneId: String, hours: Int): Map<String, Series> = withContext(Dispatchers.IO) {
         val canon = listOf("sensor.${phoneId}_battery_level", "sensor.${phoneId}_battery_state", "sensor.${phoneId}_charger_type",
-            "sensor.${phoneId}_battery_temperature", "binary_sensor.${phoneId}_interactive")
+            "sensor.${phoneId}_battery_temperature", "binary_sensor.${phoneId}_interactive", "sensor.${phoneId}_heart_rate")
         val ids = canon.map { entity(it) }
         val back = canon.associateBy { entity(it) }
         val start = Instant.now().minusSeconds(hours * 3600L)

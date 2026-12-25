@@ -63,4 +63,22 @@ class HomeAssistantParseTest {
         assertEquals(java.time.Instant.parse("2026-12-23T11:00:00Z"), h["sensor.p_battery_level"]!!.points[1].first)
         assertEquals(1, h["sensor.p_battery_state"]!!.points.size)
     }
+
+    @Test fun watchHeartRate() {
+        fun watch(hr: String) = HomeAssistant.parse("""[
+          {"entity_id":"sensor.w_battery_level","state":"94","attributes":{"friendly_name":"W Battery level"}},
+          {"entity_id":"sensor.w_battery_state","state":"discharging","attributes":{}},
+          {"entity_id":"sensor.w_network_type","state":"bluetooth","attributes":{}},
+          {"entity_id":"sensor.w_wi_fi_signal_strength","state":"-1","attributes":{}},
+          {"entity_id":"sensor.w_heart_rate","state":"$hr","attributes":{},"last_updated":"2026-12-25T22:35:00+00:00"}]""").single()
+        val w = watch("69.0")
+        assertEquals(true, w.watch)
+        assertEquals(69, w.heartRate)
+        assertEquals(java.time.Instant.parse("2026-12-25T22:35:00Z"), w.heartAt)
+        assertEquals(listOf("Netz" to "über Bluetooth"), w.extras)
+        val off = watch("unavailable")
+        assertEquals(true, off.watch)
+        assertEquals(null, off.heartRate)
+        assertEquals(null, off.heartAt)
+    }
 }
