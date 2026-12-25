@@ -39,6 +39,7 @@ import java.util.concurrent.ConcurrentHashMap
  * from this device in the home network under a random address that is valid only while it is shown.
  * Either for five minutes ([show]) or for good ([Settings.hubPinned], TV only): then the page is renewed regularly,
  * gives way to music and announcements, and comes back once the Hub is free again.
+ * Switched off on purpose (at the Hub, by voice, in Google Home) it stays away until it is switched on again ([dismissed]).
  * It is sent as a silent video ([StillVideo]): over a mere picture the Hub would soon put its own clock.
  */
 object HubScreen {
@@ -64,7 +65,14 @@ object HubScreen {
     /** What this device put on a Hub, and how the permanent page is doing there. */
     private class Hub {
         var url: String? = null; var at = 0L; var sig = ""
-        var free = 0; var drops = 0; var notBefore = 0L; var last = ""
+        var drops = 0; var notBefore = 0L; var last = ""
+        /** Since when nothing is on the Hub, and since when our video is paused; 0 = not so. */
+        var freeSince = 0L; var pausedSince = 0L
+        /** The running page was seen on the Hub, so it did arrive. */
+        var kept = false
+        /** The page of another box: its address, since when that address, since when any, last seen. */
+        var other: String? = null; var otherAt = 0L; var otherSince = 0L; var otherLast = 0L
+        fun noOther() { other = null; otherAt = 0; otherSince = 0; otherLast = 0 }
         fun drop() { url?.let { pages.remove(path(it)) }; url = null }
     }
 
@@ -173,7 +181,7 @@ object HubScreen {
         return when {
             !s.available -> Step.LEAVE
             night -> if (ours || stale) Step.HIDE else Step.LEAVE
-            // a video that is over, or that was closed on the Hub, is no longer to be seen; a paused one soon will not be
+            // a video that is over, or that was closed on the Hub, is no longer to be seen; for a paused one see [tick]
             video && s.state in setOf("off", "idle", "standby") -> Step.WAIT
             video && s.state == "paused" -> Step.RENEW
             ours -> if (due) Step.RENEW else Step.KEEP
@@ -181,6 +189,25 @@ object HubScreen {
             s.page || s.active || s.state !in setOf("off", "idle", "standby") -> Step.LEAVE
             else -> Step.WAIT
         }
+    }
+
+    /**
+     * Whether somebody switched the page off, as opposed to an interruption: it was there ([kept] or in the history), did
+     * not simply run out ([age] in ms), and nothing else came in between (music, announcement, restart of the Hub).
+     * [seen] are state and content since the page was sent; null if Home Assistant has no history.
+     */
+    internal fun dismissed(kept: Boolean, url: String, age: Long, seen: List<Pair<String, String?>>?): Boolean = when {
+        age >= (VIDEO_S - 60) * 1000L -> false
+        seen.orEmpty().any { (st, c) -> st == "unavailable" || st == "unknown" || st !in setOf("off", "idle", "standby") && c != null && !Speakers.isPage(c) } -> false
+        else -> kept || seen.orEmpty().any { (st, c) -> st == "playing" && c == url }
+    }
+
+    /** The user does not want the page here any more: the switch goes off, the Hub keeps its clock. */
+    private suspend fun giveUp(id: String, stop: Boolean) {
+        Log.i(TAG, "$id: am Hub ausgeschaltet, bleibt aus")
+        Settings.hubPinned = Settings.hubPinned - id
+        if (stop) Speakers.stop(id)
+        forget(id)
     }
 
     private suspend fun tick(ctx: Context, s: Speakers.Speaker) {
@@ -191,26 +218,51 @@ object HubScreen {
         val step = step(s, h.url, now - h.at >= RENEW || signature() != h.sig, night(), Transfer.localAddress())
         if (step != Step.WAIT && step.name != h.last) Log.i(TAG, "${s.id}: $step (${s.state})")
         h.last = step.name
+        if (step != Step.WAIT) h.freeSince = 0
+        // another box shows the page here: if it is switched off there, this one must not bring it back
+        if (step == Step.LEAVE && s.available && s.page && !night()) {
+            // closed there the Hub may still name the page for a while, but is idle
+            if (s.state !in setOf("off", "idle", "standby")) {
+                if (h.other != s.content) { h.other = s.content; h.otherAt = now }
+                if (h.otherSince == 0L) h.otherSince = now
+                h.otherLast = now
+            }
+        } else if (step != Step.WAIT) h.noOther()
+        if (step == Step.RENEW && s.state == "paused" && s.content == h.url) {
+            // a question to the Hub may pause it for a moment; paused for longer means stopped
+            if (h.pausedSince == 0L) h.pausedSince = now
+            if (now - h.pausedSince >= 45_000) giveUp(s.id, true)
+            return
+        }
+        h.pausedSince = 0
         when (step) {
-            Step.KEEP -> { h.free = 0; if (now - h.at > RENEW / 2) h.drops = 0 }
+            Step.KEEP -> { h.kept = true; if (now - h.at > RENEW / 2) h.drops = 0 }
             Step.RENEW -> renew(ctx, s.id, h)
-            Step.LEAVE -> { h.free = 0; h.drops = 0; h.notBefore = 0; if (s.available) h.drop() }
+            Step.LEAVE -> { h.drops = 0; h.notBefore = 0; if (s.available) h.drop() }
             Step.HIDE -> { Speakers.stop(s.id); forget(s.id) }
             Step.WAIT -> {
-                // the page vanished by itself (Hub, voice command): try again, but ever more rarely
-                if (h.url != null) {
+                // between two songs, before an announcement or while a page is renewed the Hub is idle for a moment
+                if (h.freeSince == 0L) h.freeSince = now
+                if (now - h.freeSince < 15_000) return
+                val own = h.url; val other = h.other
+                if (own != null && dismissed(h.kept, own, h.freeSince - h.at, Speakers.seen(s.id, h.at + 5_000))) return giveUp(s.id, false)
+                // a page of five minutes ends by itself
+                if (own == null && other != null && h.otherLast - h.otherSince > (MINUTES + 1) * 60_000L &&
+                    dismissed(true, other, h.otherLast - h.otherAt, Speakers.seen(s.id, h.otherAt))) return giveUp(s.id, false)
+                h.noOther()
+                // interrupted or never arrived: try again, but ever more rarely
+                if (own != null) {
                     h.drop(); h.drops++
                     if (h.drops > 1) h.notBefore = now + minOf(h.drops * 5, 30) * 60_000L
                     Log.i(TAG, "${s.id}: Seite nach ${(now - h.at) / 1000} s nicht mehr da")
                 }
-                // free twice in a row: between two songs or before an announcement the Hub is idle for a moment
-                if (++h.free >= 2 && now >= h.notBefore) renew(ctx, s.id, h)
+                if (now >= h.notBefore) renew(ctx, s.id, h)
             }
         }
     }
 
     private suspend fun renew(ctx: Context, id: String, h: Hub) {
-        h.free = 0
+        h.freeSince = 0
         push(ctx, id)?.let { h.notBefore = System.currentTimeMillis() + 120_000; h.at = System.currentTimeMillis(); Log.w(TAG, "$id: $it") }
     }
 
@@ -233,7 +285,7 @@ object HubScreen {
         val h = hubs.getOrPut(id) { Hub() }
         Speakers.show(id, url)?.let { pages.remove(path); return it }
         h.drop()
-        h.url = url; h.at = System.currentTimeMillis(); h.sig = sig
+        h.url = url; h.at = System.currentTimeMillis(); h.sig = sig; h.kept = false; h.freeSince = 0; h.pausedSince = 0; h.noOther()
         return null
     }
 

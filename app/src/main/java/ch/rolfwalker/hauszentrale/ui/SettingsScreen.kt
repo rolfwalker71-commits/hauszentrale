@@ -908,7 +908,7 @@ private fun SpeakerSettings(tv: Boolean) {
         }
     }
     if (tv) Group("Infos auf dem Hub") {
-        Text("Wetter, Termine, Schichtplan und Abfuhr dauernd auf einem Hub. Sobald dort Musik oder eine Durchsage läuft, macht die Seite Platz und kommt danach von selbst zurück. Nur auf einer Box einschalten.", fontSize = 10.5.sp, color = Hz.muted)
+        Text("Wetter, Termine, Schichtplan und Abfuhr dauernd auf einem Hub. Sobald dort Musik oder eine Durchsage läuft, macht die Seite Platz und kommt danach von selbst zurück. Schaltest du sie am Hub aus, bleibt sie aus, bis du sie hier wieder einschaltest. Nur auf einer Box einschalten.", fontSize = 10.5.sp, color = Hz.muted)
         val ctx = LocalContext.current
         val hubs = st.speakers.filter { it.hub || it.id in Settings.hubPinned || (it.model == null && !it.tv) }
         if (hubs.isEmpty()) Text("Kein Hub mit Bildschirm gefunden", fontSize = 12.sp, color = Hz.muted)

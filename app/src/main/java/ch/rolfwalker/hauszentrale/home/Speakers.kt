@@ -38,7 +38,7 @@ object Speakers {
     ) {
         val available get() = state != "unavailable" && state != "unknown"
         /** Shows a page from [HubScreen] (of whichever device): a picture or silent video, no music. */
-        val page get() = content != null && PAGE.matches(content)
+        val page get() = content != null && isPage(content)
         val playing get() = !page && (state == "playing" || state == "buffering")
         val active get() = playing || !page && state == "paused"
         /** Has a screen of its own that can show a picture (Nest Hub, Hub Max). */
@@ -57,6 +57,8 @@ object Speakers {
     data class State(val speakers: List<Speaker> = emptyList(), val tts: List<String> = emptyList(), val error: String? = null, val updatedAt: Long = 0)
 
     private val PAGE = Regex("http://[0-9.]+:\\d+/[0-9a-f]{32}\\.(png|mp4)")
+
+    internal fun isPage(content: String) = PAGE.matches(content)
 
     data class Station(val name: String, val url: String)
 
@@ -164,6 +166,14 @@ object Speakers {
     suspend fun show(id: String, url: String) = media("play_media", id) { put("media_content_id", url); put("media_content_type", if (url.endsWith(".mp4")) "video/mp4" else "image/png") }
 
     suspend fun now(id: String): Speaker? { refresh(); return _state.value.speakers.firstOrNull { it.id == id } }
+
+    /** State and content of a player since [from] (ms), oldest first; null if Home Assistant has no history. */
+    suspend fun seen(id: String, from: Long): List<Pair<String, String?>>? = runCatching { parseSeen(HomeAssistant.period(id, from)) }.getOrElse { Log.w(TAG, "Verlauf: ${it.message}"); null }
+    internal fun parseSeen(body: String): List<Pair<String, String?>> = (json.parseToJsonElement(body) as JsonArray).flatMap { it as JsonArray }.mapNotNull { e ->
+        val o = e as? JsonObject ?: return@mapNotNull null
+        val st = (o["state"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+        st to ((o["attributes"] as? JsonObject)?.get("media_content_id") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+    }
 
     // --- announcements ----------------------------------------------------------------------------------------------
 

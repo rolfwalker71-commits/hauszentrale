@@ -340,6 +340,13 @@ object HomeAssistant {
         parseHistory(body).mapKeys { (k, _) -> back[k] ?: k }
     }
 
+    /** Raw history of one entity since [from] (ms), with attributes. */
+    internal suspend fun period(id: String, from: Long): String = withContext(Dispatchers.IO) {
+        val url = "${base()}/api/history/period/${Instant.ofEpochMilli(from)}?filter_entity_id=$id&significant_changes_only=0"
+        val req = Request.Builder().url(url).header("Authorization", "Bearer ${token()}").header("User-Agent", Http.USER_AGENT).build()
+        Http.lan(null, timeoutSeconds = 20).first.newCall(req).execute().use { r -> if (!r.isSuccessful) error("Home Assistant meldet ${r.code}"); r.body?.string().orEmpty() }
+    }
+
     internal fun parseHistory(body: String): Map<String, Series> =
         json.parseToJsonElement(body).jsonArray.mapNotNull { arr ->
             val items = (arr as? kotlinx.serialization.json.JsonArray)?.mapNotNull { it as? JsonObject } ?: return@mapNotNull null

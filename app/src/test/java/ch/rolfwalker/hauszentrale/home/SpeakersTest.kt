@@ -47,6 +47,18 @@ class SpeakersTest {
         assertEquals(true, s("playing").page); assertEquals(false, s("playing").playing)
     }
 
+    @Test fun switchedOffAtTheHub() {
+        val u = "http://192.168.1.5:4000/" + "0a".repeat(16) + ".mp4"
+        val seen = Speakers.parseSeen("""[[{"entity_id":"media_player.k","state":"idle","attributes":{"media_content_id":"http://ha/tts.mp3"}},{"state":"playing","attributes":{"media_content_id":"$u"}},{"state":"off","attributes":{}}]]""")
+        assertEquals(listOf("idle" to "http://ha/tts.mp3", "playing" to u, "off" to null), seen)
+        fun d(kept: Boolean, min: Int, l: List<Pair<String, String?>>?) = HubScreen.dismissed(kept, u, min * 60_000L, l)
+        assertTrue(d(false, 5, seen)); assertTrue(d(true, 5, null)); assertTrue(d(true, 5, emptyList()))
+        // never arrived, ran out, announcement or music in between, Hub restarted
+        assertFalse(d(false, 1, null)); assertFalse(d(true, 15, seen))
+        assertFalse(d(true, 5, seen + ("playing" to "http://ha/tts.mp3"))); assertFalse(d(true, 5, seen + ("unavailable" to null)))
+        assertEquals(emptyList<Any>(), Speakers.parseSeen("[]"))
+    }
+
     @Test fun ranges() {
         assertEquals(null, HubScreen.range(null, 100)); assertEquals(0..99, HubScreen.range("bytes=0-", 100)); assertEquals(10..19, HubScreen.range(" bytes=10-19", 100))
         assertEquals(90..99, HubScreen.range("bytes=90-500", 100)); assertEquals(95..99, HubScreen.range("bytes=-5", 100)); assertEquals(null, HubScreen.range("bytes=100-", 100))
