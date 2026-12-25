@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
         val tv = Device.isTv(this)
         if (intent?.getStringExtra("screen") == "alerts") stack.add(Screen.Alerts)
         if (BuildConfig.DEBUG) intent?.getStringExtra("importShiftArt")?.let { n -> runCatching { ch.rolfwalker.hauszentrale.home.ShiftArt.importBackup(java.io.File(filesDir, n).readText()) } }
+        if (BuildConfig.DEBUG) ch.rolfwalker.hauszentrale.ui.debugSky = ch.rolfwalker.hauszentrale.home.Sky.entries.firstOrNull { it.name == intent?.getStringExtra("debugSky") }
         if (BuildConfig.DEBUG) intent?.getStringExtra("debugScreen")?.let { n -> Screen.entries.firstOrNull { it.name == n }?.let { stack.add(it) } }
         lifecycleScope.launch { AppRepo.load(this@MainActivity) }
         // debug: both Hub pages as files, without a Hub

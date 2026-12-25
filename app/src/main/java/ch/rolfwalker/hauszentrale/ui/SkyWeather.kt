@@ -18,6 +18,9 @@ import ch.rolfwalker.hauszentrale.home.Weather
 import kotlinx.coroutines.delay
 import kotlin.math.sin
 
+/** Debug builds only: shows this weather in the picture (`--es debugSky SNOW`). */
+internal var debugSky: Sky? = null
+
 /**
  * The current weather moving over the landscape: snow, rain, drifting clouds, fog in the valley, föhn clouds over the ridge.
  * Light enough for the box: at most 80 particles, about 20 frames a second, and only the draw phase runs again
@@ -25,7 +28,7 @@ import kotlin.math.sin
  */
 @Composable
 fun SkyWeather(w: Weather?, night: Boolean, modifier: Modifier = Modifier) {
-    w ?: return
+    @Suppress("NAME_SHADOWING") val w = w?.let { x -> debugSky?.let { x.copy(sky = it) } ?: x } ?: return
     val hourRain = w.hours.firstOrNull()?.rain ?: 0.0
     val snow = w.sky == Sky.SNOW
     val rain = w.sky == Sky.RAIN || w.sky == Sky.DRIZZLE || w.sky == Sky.STORM
@@ -86,18 +89,21 @@ fun SkyWeather(w: Weather?, night: Boolean, modifier: Modifier = Modifier) {
         // snow and rain
         if (flakes > 0) {
             val h = size.height; val wdt = size.width
+            val time = t.longValue / 1000.0
             for (i in 0 until flakes) {
-                val seed = (i * 7919) % 1000 / 1000f
-                val seed2 = (i * 104729) % 1000 / 1000f
+                val seed = Drops.rnd(i, 0, 1)
+                val seed2 = Drops.rnd(i, 0, 2)
                 if (snow) {
                     val v = 30f + seed2 * 40f
-                    val y = ((seed * h + sec * v * sc * 2) % (h + 20)) - 10
-                    val x = ((seed2 * wdt + sin(sec * 0.8f + i) * 12f + windX * sec * 15f) % wdt + wdt) % wdt
+                    val (p, turn) = Drops.fall(i, time, v * sc * 2, h + 20)
+                    val y = p - 10
+                    val x = ((Drops.rnd(i, turn, 3) * wdt + sin(sec * 0.8f + seed * 6.28f) * 12f + windX * p * 0.25f) % wdt + wdt) % wdt
                     drawCircle(Color.White.copy(alpha = (0.45f + seed * 0.4f) * bright), (1.5f + seed2 * 2f) * sc * 1.6f, Offset(x, y))
                 } else {
                     val v = 700f + seed2 * 400f
-                    val y = ((seed * h + sec * v * sc) % (h + 40)) - 20
-                    val x = ((seed2 * wdt + windX * y * 0.25f) % wdt + wdt) % wdt
+                    val (p, turn) = Drops.fall(i, time, v * sc, h + 40)
+                    val y = p - 20
+                    val x = ((Drops.rnd(i, turn, 3) * wdt + windX * y * 0.25f) % wdt + wdt) % wdt
                     val len = (14f + seed * 10f) * sc * 1.6f
                     drawLine(
                         Color(0xFFCFE0F5).copy(alpha = (0.25f + seed * 0.25f) * bright),
@@ -106,5 +112,27 @@ fun SkyWeather(w: Weather?, night: Boolean, modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Where the drops and flakes are. Every value comes from a hash, not from a multiple of the number: with multiples the
+ * particles lie on a grid, and their different speeds turn that grid into lines that seem to rotate.
+ */
+internal object Drops {
+    /** 0 until 1, always the same for the same drop, turn and purpose. */
+    fun rnd(i: Int, turn: Int, what: Int): Float {
+        var h = i * 374761393 + turn * 668265263 + what * 1274126177
+        h = (h xor (h ushr 15)) * -2048144789
+        h = (h xor (h ushr 13)) * -1028477379
+        h = h xor (h ushr 16)
+        return (h ushr 8) / 16777216f
+    }
+
+    /** How far drop [i] has fallen within [range] and the how-manieth fall it is (each fall starts at a new place). */
+    fun fall(i: Int, sec: Double, speed: Float, range: Float): Pair<Float, Int> {
+        val way = rnd(i, 0, 4) * range.toDouble() + sec * speed
+        val turn = (way / range).toInt()
+        return (way - turn * range.toDouble()).toFloat() to turn
     }
 }
