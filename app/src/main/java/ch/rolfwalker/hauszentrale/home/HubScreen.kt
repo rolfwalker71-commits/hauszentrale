@@ -39,11 +39,14 @@ import java.util.concurrent.ConcurrentHashMap
  * from this device in the home network under a random address that is valid only while it is shown.
  * Either for five minutes ([show]) or for good ([Settings.hubPinned], TV only): then the page is renewed regularly,
  * gives way to music and announcements, and comes back once the Hub is free again.
+ * It is sent as a silent video ([StillVideo]): over a mere picture the Hub would soon put its own clock.
  */
 object HubScreen {
     private const val TAG = "HzHub"
     private const val MINUTES = 5
     private const val RENEW = 10 * 60_000L
+    /** Longer than [RENEW], so that the next video arrives before this one ends. */
+    private const val VIDEO_S = 15 * 60
     private const val TICK = 20_000L
     private const val W = 1280
     private const val H = 750
@@ -166,9 +169,13 @@ object HubScreen {
         // a page of this device from before a restart counts as ours too, but cannot be fetched any more
         val stale = s.page && s.content != url && s.content!!.startsWith("http://$host:")
         val ours = s.content != null && s.content == url
+        val video = ours && url!!.endsWith(".mp4")
         return when {
             !s.available -> Step.LEAVE
             night -> if (ours || stale) Step.HIDE else Step.LEAVE
+            // a video that is over, or that was closed on the Hub, is no longer to be seen; a paused one soon will not be
+            video && s.state in setOf("off", "idle", "standby") -> Step.WAIT
+            video && s.state == "paused" -> Step.RENEW
             ours -> if (due) Step.RENEW else Step.KEEP
             stale -> Step.RENEW
             s.page || s.active || s.state !in setOf("off", "idle", "standby") -> Step.LEAVE
@@ -216,24 +223,46 @@ object HubScreen {
         val logos = (if (match != null) listOf(match) else teams.mapNotNull { it.state().game }).flatMap { listOfNotNull(it.home.team.logo, it.away.team.logo) }
         val size = if (match != null) LOGO else SMALL
         withTimeoutOrNull(5_000) { while (logos.any { Logos.sharp(it, size) == null }) delay(250) }
-        val png = runCatching { ByteArrayOutputStream().also { (if (match != null) renderMatch(ctx, match) else render(ctx)).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray() }
-            .getOrElse { Log.w(TAG, "Bild: ${it.message}"); return "Bild konnte nicht erstellt werden" }
+        val bmp = runCatching { if (match != null) renderMatch(ctx, match) else render(ctx) }.getOrElse { Log.w(TAG, "Bild: ${it.message}"); return "Bild konnte nicht erstellt werden" }
+        val video = runCatching { video(ctx, bmp, sig) }.getOrElse { Log.w(TAG, "Video: ${it.message}"); null }
+        val data = video ?: ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
         val port = runCatching { port() }.getOrElse { return "Anzeige nicht möglich: ${it.message}" }
-        val path = "/" + ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) } + ".png"
+        val path = "/" + ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) } + if (video != null) ".mp4" else ".png"
         val url = "http://$host:$port$path"
-        pages[path] = png
+        pages[path] = data
         val h = hubs.getOrPut(id) { Hub() }
-        Speakers.image(id, url)?.let { pages.remove(path); return it }
+        Speakers.show(id, url)?.let { pages.remove(path); return it }
         h.drop()
         h.url = url; h.at = System.currentTimeMillis(); h.sig = sig
         return null
+    }
+
+    private class Made(val sig: String, val at: Long, val data: ByteArray)
+    @Volatile private var made: Made? = null
+
+    /** The picture as a video; two Hubs renewed one after the other share it. */
+    @Synchronized private fun video(ctx: Context, bmp: Bitmap, sig: String): ByteArray {
+        val t = System.currentTimeMillis()
+        made?.takeIf { it.sig == sig && t - it.at < 60_000 }?.let { return it.data }
+        val d = StillVideo.mp4(bmp, W, H / 16 * 16 + 16, VIDEO_S, java.io.File(ctx.cacheDir, "hub.mp4"))
+        Log.i(TAG, "Video: ${d.size / 1024} KB in ${System.currentTimeMillis() - t} ms")
+        made = Made(sig, System.currentTimeMillis(), d)
+        return d
+    }
+
+    /** First and last byte asked for by a Range header; null without a usable one. */
+    internal fun range(header: String?, size: Int): IntRange? {
+        val (a, b) = Regex("bytes=(\\d*)-(\\d*)").matchEntire(header?.trim() ?: return null)?.destructured ?: return null
+        val from = if (a.isEmpty()) size - (b.toIntOrNull() ?: return null) else a.toIntOrNull() ?: return null
+        val to = if (a.isEmpty() || b.isEmpty()) size - 1 else minOf(b.toIntOrNull() ?: (size - 1), size - 1)
+        return if (from in 0..to) from..to else null
     }
 
     private fun path(url: String) = "/" + url.substringAfterLast('/')
 
     @Synchronized private fun forget(id: String) {
         hubs.remove(id)?.drop()
-        if (hubs.isEmpty() && Settings.hubPinned.isEmpty()) { runCatching { server?.close() }; server = null; pages.clear() }
+        if (hubs.isEmpty() && Settings.hubPinned.isEmpty()) { runCatching { server?.close() }; server = null; pages.clear(); made = null }
     }
 
     @Synchronized private fun port(): Int {
@@ -247,13 +276,17 @@ object HubScreen {
         s.soTimeout = 5_000
         val r = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
         val req = r.readLine()?.split(' ') ?: return@use
-        while (!r.readLine().isNullOrEmpty()) Unit
-        val png = if (req.size >= 2 && (req[0] == "GET" || req[0] == "HEAD")) pages[req[1]] else null
+        var range: String? = null
+        while (true) { val l = r.readLine(); if (l.isNullOrEmpty()) break; if (l.startsWith("range:", true)) range = l.substring(6) }
+        val data = if (req.size >= 2 && (req[0] == "GET" || req[0] == "HEAD")) pages[req[1]] else null
         val out = s.getOutputStream()
-        if (png == null) out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+        if (data == null) out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
         else {
-            out.write("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: ${png.size}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".toByteArray())
-            if (req[0] == "GET") { out.write(png); Log.i(TAG, "Seite abgeholt") }
+            val part = range(range, data.size); val send = part ?: data.indices
+            val type = if (req[1].endsWith(".mp4")) "video/mp4" else "image/png"
+            out.write(((if (part != null) "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes ${part.first}-${part.last}/${data.size}\r\n" else "HTTP/1.1 200 OK\r\n") +
+                "Content-Type: $type\r\nContent-Length: ${send.count()}\r\nAccept-Ranges: bytes\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
+            if (req[0] == "GET") { if (send.first == 0) Log.i(TAG, "Seite abgeholt"); out.write(data, send.first, send.last - send.first + 1) }
         }
         out.flush()
     }
@@ -265,6 +298,7 @@ object HubScreen {
         delay(2_000)
         fun save(n: String, b: Bitmap) = java.io.File(ctx.getExternalFilesDir(null), n).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         save("hub.png", render(ctx)); if (m != null) save("hubmatch.png", renderMatch(ctx, m))
+        java.io.File(ctx.getExternalFilesDir(null), "hub.mp4").writeBytes(video(ctx, if (m != null) renderMatch(ctx, m) else render(ctx), "debug"))
         Log.i(TAG, "debug match=${m?.id} quiet=${quiet()} night=${night()}")
     }
 

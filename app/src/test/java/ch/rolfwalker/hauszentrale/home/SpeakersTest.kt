@@ -37,4 +37,18 @@ class SpeakersTest {
         assertEquals("WAIT", st(s("off"))); assertEquals("HIDE", st(s("playing", u), false, true)); assertEquals("LEAVE", st(s("off"), false, true))
         assertEquals(false, s("playing", u).playing); assertEquals("zeigt Infos", s("playing", u).what())
     }
+
+    @Test fun hubVideo() {
+        val u = "http://192.168.1.5:4000/" + "0a".repeat(16) + ".mp4"
+        fun s(state: String) = Speakers.Speaker("media_player.k", "K", state, null, false, null, null, null, "Google Nest Hub", u)
+        fun st(state: String, due: Boolean = false) = HubScreen.step(s(state), u, due, false, "192.168.1.5").name
+        assertEquals("KEEP", st("playing")); assertEquals("KEEP", st("buffering")); assertEquals("RENEW", st("playing", true))
+        assertEquals("RENEW", st("paused")); assertEquals("WAIT", st("idle")); assertEquals("WAIT", st("off"))
+        assertEquals(true, s("playing").page); assertEquals(false, s("playing").playing)
+    }
+
+    @Test fun ranges() {
+        assertEquals(null, HubScreen.range(null, 100)); assertEquals(0..99, HubScreen.range("bytes=0-", 100)); assertEquals(10..19, HubScreen.range(" bytes=10-19", 100))
+        assertEquals(90..99, HubScreen.range("bytes=90-500", 100)); assertEquals(95..99, HubScreen.range("bytes=-5", 100)); assertEquals(null, HubScreen.range("bytes=100-", 100))
+    }
 }

@@ -37,7 +37,7 @@ object Speakers {
         val title: String?, val artist: String?, val app: String?, val model: String?, val content: String?,
     ) {
         val available get() = state != "unavailable" && state != "unknown"
-        /** Shows a page from [HubScreen] (of whichever device): a picture, nothing that plays. */
+        /** Shows a page from [HubScreen] (of whichever device): a picture or silent video, no music. */
         val page get() = content != null && PAGE.matches(content)
         val playing get() = !page && (state == "playing" || state == "buffering")
         val active get() = playing || !page && state == "paused"
@@ -56,7 +56,7 @@ object Speakers {
 
     data class State(val speakers: List<Speaker> = emptyList(), val tts: List<String> = emptyList(), val error: String? = null, val updatedAt: Long = 0)
 
-    private val PAGE = Regex("http://[0-9.]+:\\d+/[0-9a-f]{32}\\.png")
+    private val PAGE = Regex("http://[0-9.]+:\\d+/[0-9a-f]{32}\\.(png|mp4)")
 
     data class Station(val name: String, val url: String)
 
@@ -160,7 +160,8 @@ object Speakers {
         })
     }
 
-    suspend fun image(id: String, url: String) = media("play_media", id) { put("media_content_id", url); put("media_content_type", "image/png") }
+    /** A page of [HubScreen]: a silent video, or a picture if there is none. */
+    suspend fun show(id: String, url: String) = media("play_media", id) { put("media_content_id", url); put("media_content_type", if (url.endsWith(".mp4")) "video/mp4" else "image/png") }
 
     suspend fun now(id: String): Speaker? { refresh(); return _state.value.speakers.firstOrNull { it.id == id } }
 
