@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -78,6 +79,9 @@ private val WARN_NAMES = mapOf(
     0 to "Wind", 1 to "Gewitter", 2 to "Regen", 3 to "Schnee", 4 to "Glätte", 5 to "Frost", 6 to "Rutschungen",
     7 to "Hitze", 8 to "Lawinen", 9 to "Erdbeben", 10 to "Waldbrand", 11 to "Hochwasser", 12 to "Trockenheit",
 )
+
+/** Not weather, so not shown among the MeteoSwiss warnings: avalanches (the SLF bulletin has its own section) and earthquakes. */
+private val NOT_WEATHER = setOf(8, 9)
 
 data class TravelState(
     val boards: List<Board> = emptyList(),
@@ -226,19 +230,22 @@ object Travel {
                 if (!r.isSuccessful) error("MeteoSchweiz antwortet mit ${r.code}")
                 json.parseToJsonElement(r.body.string()).jsonObject
             }
-            o.a("warnings").orEmpty().mapNotNull { e ->
-                val w = e.obj() ?: return@mapNotNull null
-                WeatherWarning(
-                    type = w.d("warnType")?.toInt() ?: return@mapNotNull null, level = w.d("warnLevel")?.toInt() ?: 0,
-                    from = w.l("validFrom") ?: 0, to = w.l("validTo"), outlook = w.b("outlook") == true,
-                    text = w.s("htmlText").orEmpty().replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "").replace("&nbsp;", " ").replace("&amp;", "&").trim(),
-                )
-            }.sortedByDescending { it.level }
+            parseWarnings(o)
         }.onSuccess { list ->
             _state.value = _state.value.copy(warnings = list, warningsAt = System.currentTimeMillis(), warningsError = null)
             noteWarnings(list)
         }.onFailure { _state.value = _state.value.copy(warningsError = it.message ?: "Fehler") }
     }
+
+    internal fun parseWarnings(o: JsonObject): List<WeatherWarning> =
+        o.a("warnings").orEmpty().mapNotNull { e ->
+            val w = e.obj() ?: return@mapNotNull null
+            WeatherWarning(
+                type = w.d("warnType")?.toInt() ?: return@mapNotNull null, level = w.d("warnLevel")?.toInt() ?: 0,
+                from = w.l("validFrom") ?: 0, to = w.l("validTo"), outlook = w.b("outlook") == true,
+                text = w.s("htmlText").orEmpty().replace(Regex("<br\\s*/?>"), "\n").replace(Regex("<[^>]+>"), "").replace("&nbsp;", " ").replace("&amp;", "&").trim(),
+            )
+        }.filter { it.type !in NOT_WEATHER }.sortedByDescending { it.level }
 
     private fun noteWarnings(list: List<WeatherWarning>) {
         val level = Settings.warnOverlayLevel

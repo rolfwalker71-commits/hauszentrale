@@ -440,7 +440,7 @@ fun WarningsBox(st: TravelState, modifier: Modifier) {
         when {
             st.warningsError != null && st.warningsAt == 0L -> Text(st.warningsError, fontSize = 11.5.sp, color = Hz.warnText)
             st.warningsAt == 0L -> Text("Wird geladen …", fontSize = 12.sp, color = Hz.muted)
-            list.isEmpty() -> Text("Keine Warnungen. Alles ruhig.", fontSize = 12.sp, color = Hz.okText)
+            list.isEmpty() -> Text("Keine Wetterwarnungen.", fontSize = 12.sp, color = Hz.okText)
             else -> list.forEach { WarningRow(it) }
         }
     }

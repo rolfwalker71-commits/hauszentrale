@@ -28,6 +28,9 @@ WARN_NAMES = {
     7: "Hitze", 8: "Lawinen", 9: "Erdbeben", 10: "Waldbrand", 11: "Hochwasser", 12: "Trockenheit",
 }
 
+# not weather: avalanches and earthquakes are left out of the MeteoSwiss warnings
+NOT_WEATHER = {8, 9}
+
 
 class ApiError(Exception):
     """A source did not answer as expected; the text is meant for people."""
@@ -156,6 +159,8 @@ def parse_warnings(body: str) -> list[Warning]:
         if w.get("warnType") is None:
             continue
         kind = int(w["warnType"])
+        if kind in NOT_WEATHER:
+            continue
         out.append(Warning(
             kind, WARN_NAMES.get(kind, "Warnung"), int(w.get("warnLevel") or 0), _ms(w.get("validFrom")), _ms(w.get("validTo")),
             w.get("outlook") is True, clean(w.get("htmlText")),
