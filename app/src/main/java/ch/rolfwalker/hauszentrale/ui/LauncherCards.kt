@@ -1,12 +1,17 @@
 package ch.rolfwalker.hauszentrale.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -18,9 +23,16 @@ import androidx.compose.material.icons.outlined.Train
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,13 +45,14 @@ import ch.rolfwalker.hauszentrale.home.TravelState
 import ch.rolfwalker.hauszentrale.ui.theme.Grotesk
 import ch.rolfwalker.hauszentrale.ui.theme.Hz
 import java.time.LocalDate
+import kotlinx.coroutines.delay
 
 /** Card frame of the TV start page row (same look as the house cards, a little tighter). */
 @Composable
-private fun TvCard(focused: Boolean, modifier: Modifier, vertical: androidx.compose.ui.unit.Dp = 12.dp, content: @Composable ColumnScope.() -> Unit) {
+private fun TvCard(focused: Boolean, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
         modifier.background(if (focused) Color(0xE62C3542) else Hz.glass, RoundedCornerShape(14.dp))
-            .border(1.dp, Hz.glassBorder, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = vertical),
+            .border(1.dp, Hz.glassBorder, RoundedCornerShape(14.dp)).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
         content = content,
     )
@@ -77,19 +90,19 @@ fun TvTravelCard(st: TravelState, focused: Boolean, modifier: Modifier) {
 
 /** The team's game of the day, live score or the next game, with both logos. */
 @Composable
-fun TvHockeyCard(st: Hockey.State, focused: Boolean, modifier: Modifier, title: String = "Hockey", low: Boolean = false) {
-    TvCard(focused, modifier, if (low) 10.dp else 12.dp) {
+fun TvHockeyCard(st: Hockey.State, focused: Boolean, modifier: Modifier, title: String = "Hockey") {
+    TvCard(focused, modifier) {
         val g = st.game
         CardHeader(Icons.Outlined.SportsHockey, st.team?.abbr?.let { "$title · $it" } ?: title, tag = st.rank?.let { "Rang $it" })
         if (g == null) { Text(st.error ?: if (st.updatedAt == 0L) "Wird geladen …" else "Kein Spiel angesetzt", fontSize = 11.sp, color = if (st.error != null) Hz.warnText else Hz.muted, maxLines = 2); return@TvCard }
         // three cards in a row (in the morning) leave less room for the score
-        androidx.compose.foundation.layout.BoxWithConstraints { val logo = if (low) 40.dp else if (maxWidth < 200.dp) 50.dp else 62.dp
+        androidx.compose.foundation.layout.BoxWithConstraints { val logo = if (maxWidth < 200.dp) 50.dp else 62.dp
         Row(verticalAlignment = Alignment.CenterVertically) {
             TeamLogo(g.home.team, logo)
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     if (g.live || g.finished) g.score ?: "0:0" else g.time ?: "–",
-                    fontFamily = Grotesk, fontWeight = FontWeight.ExtraBold, fontSize = if (low) 26.sp else 32.sp, lineHeight = if (low) 30.sp else 38.sp, color = if (g.live) Hz.accent else Hz.text, maxLines = 1,
+                    fontFamily = Grotesk, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 38.sp, color = if (g.live) Hz.accent else Hz.text, maxLines = 1,
                 )
             }
             TeamLogo(g.away.team, logo)
@@ -104,9 +117,38 @@ fun TvHockeyCard(st: Hockey.State, focused: Boolean, modifier: Modifier, title: 
     }
 }
 
-/** Nashville above the Swiss team: the same card, only lower. */
+/** Which side of the double card may show: with exactly one game running only that one, otherwise both in turn. */
+internal fun hockeySides(swissLive: Boolean, nhlLive: Boolean): List<Int> = if (swissLive == nhlLive) listOf(0, 1) else if (swissLive) listOf(0) else listOf(1)
+
+private const val TURN_MS = 30_000L
+/** Half turns so far: even shows the Swiss team, odd Nashville. Kept while another page is open. */
+private var turns by mutableIntStateOf(0)
+
+/**
+ * The Swiss team and Nashville as front and back of one card, which turns over every half minute. It rests while it has
+ * the focus, so that OK always opens what is to be seen, and stays on a running game.
+ */
 @Composable
-fun TvNhlCard(st: Hockey.State, focused: Boolean, modifier: Modifier) = TvHockeyCard(st, focused, modifier, "NHL", low = true)
+fun TvHockeyCards(swiss: Hockey.State, nhl: Hockey.State, nav: (Screen) -> Unit, modifier: Modifier) {
+    if (!swiss.configured || !nhl.configured) {
+        if (swiss.configured) Focusable({ nav(Screen.Hockey) }, modifier) { f -> TvHockeyCard(swiss, f, Modifier.fillMaxSize()) }
+        else if (nhl.configured) Focusable({ nav(Screen.Nhl) }, modifier) { f -> TvHockeyCard(nhl, f, Modifier.fillMaxSize(), "NHL") }
+        return
+    }
+    val sides = hockeySides(swiss.game?.live == true, nhl.game?.live == true)
+    val angle = animateFloatAsState(turns * 180f, tween(700, easing = FastOutSlowInEasing), label = "hockey")
+    Focusable({ nav(if (turns % 2 == 0) Screen.Hockey else Screen.Nhl) }, modifier) { f ->
+        LaunchedEffect(f, sides) {
+            if (f) return@LaunchedEffect
+            if (turns % 2 !in sides) turns++
+            while (sides.size > 1) { delay(TURN_MS); turns++ }
+        }
+        val half by remember { derivedStateOf { Math.round(angle.value / 180f) } }
+        Box(Modifier.fillMaxSize().graphicsLayer { rotationY = angle.value - half * 180f; cameraDistance = 14f * density }) {
+            if (half % 2 == 0) TvHockeyCard(swiss, f, Modifier.fillMaxSize()) else TvHockeyCard(nhl, f, Modifier.fillMaxSize(), "NHL")
+        }
+    }
+}
 
 /** How much is on the shopping list, with the first articles. */
 @Composable
