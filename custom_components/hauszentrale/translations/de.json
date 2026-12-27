@@ -15,21 +15,34 @@
           "stations": "Name wie im Fahrplan, z. B. «Altdorf UR»"
         }
       },
-      "accounts": {
-        "title": "Quellen mit Anmeldung",
-        "description": "Beides ist freiwillig. Home Assistant speichert die Zugänge in seiner Konfiguration. Bereits gespeicherte werden nicht angezeigt; leer lassen behält sie.",
+      "reconfigure": {
+        "title": "Was möchtest du einrichten?",
+        "menu_options": {
+          "shift": "Schichtplan",
+          "hockey": "Hockey",
+          "user": "Abfuhr, Warnungen, Pässe, Abfahrten"
+        }
+      },
+      "shift": {
+        "title": "Schichtplan (Schichtklar)",
+        "description": "Freiwillig, leer lassen überspringt. Den Link gibt es in Schichtklar unter Widgets. Du kannst den Link einfügen oder auch gleich das ganze Widget-Skript, der Link wird darin gefunden. Er wird in Home Assistant gespeichert und nicht wieder angezeigt.",
         "data": {
-          "shift_name": "Schichtplan: Name",
-          "shift_link": "Schichtplan: Link aus Schichtklar",
-          "remove_shift": "Schichtplan entfernen",
-          "hockey_url": "Hockey: Adresse",
-          "hockey_team": "Hockey: Team-Nummer",
-          "hockey_name": "Hockey: Name",
-          "hockey_pin": "Hockey: PIN",
+          "shift_link": "Link oder Widget-Skript",
+          "shift_name": "Name (freiwillig)",
+          "remove_shift": "Schichtplan entfernen"
+        }
+      },
+      "hockey": {
+        "title": "Hockey",
+        "description": "Freiwillig, leer lassen überspringt. Eine bestehende Anmeldung bleibt, wenn Name und PIN leer sind.",
+        "data": {
+          "hockey_name": "Name",
+          "hockey_pin": "PIN",
+          "hockey_url": "Adresse",
+          "hockey_team": "Team-Nummer",
           "remove_hockey": "Hockey entfernen"
         },
         "data_description": {
-          "shift_link": "In Schichtklar unter Widgets kopieren",
           "hockey_pin": "Dient nur der Anmeldung und wird nicht gespeichert"
         }
       }

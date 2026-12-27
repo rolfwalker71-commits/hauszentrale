@@ -20,7 +20,7 @@ Zeigt in Home Assistant dieselben Daten wie die Hauszentrale-App. Home Assistant
 
 ## Einrichten
 
-Einstellungen → Geräte & Dienste → Integration hinzufügen → «Hauszentrale». Später ändern: dort ⋮ → «Neu konfigurieren».
+Einstellungen → Geräte & Dienste → Integration hinzufügen → «Hauszentrale». Später ändern: dort ⋮ → «Neu konfigurieren», danach «Schichtplan», «Hockey» oder die übrigen Quellen wählen.
 
 Link und Anmeldungen speichert Home Assistant unverschlüsselt in seiner eigenen Konfiguration (und damit auch in Backups). Die Hockey-PIN wird nicht gespeichert.
 
@@ -38,3 +38,11 @@ Einzelne Karten für eigene Dashboards (auch in der Kartenauswahl unter «Hausze
 | `custom:hauszentrale-warnungen` | MeteoSchweiz und Alertswiss | |
 | `custom:hauszentrale-abfahrten` | eine Haltestelle | `entity`, `rows` |
 | `custom:hauszentrale-hockey` | Spiel, Rang, Tabelle, nächste Spiele | `games` |
+| `custom:hauszentrale-lampen` | alle Lampen schalten und dimmen | `entities` |
+| `custom:hauszentrale-termine` | alle Kalender zusammen | `entities`, `days`, `rows` |
+| `custom:hauszentrale-handys` | Personen und Akkus der Handys | |
+| `custom:hauszentrale-proxmox` | Server, Speicher, VMs und Container | |
+| `custom:hauszentrale-synology` | Auslastung, Volumes, Platten, Updates | |
+| `custom:hauszentrale-internet` | FRITZ!Box: Durchsatz und Verbindung | |
+
+Lampen, Termine, Handys, Proxmox, Synology und Internet kommen aus den Integrationen von Home Assistant selbst (Proxmox VE, Synology DSM, FRITZ!Box Tools, CalDAV usw.) und erscheinen, sobald diese eingerichtet sind. Karten weglassen: `hide: [handys, internet]` unter `strategy`.

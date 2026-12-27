@@ -15,21 +15,34 @@
           "stations": "Name as in the timetable, e.g. «Altdorf UR»"
         }
       },
-      "accounts": {
-        "title": "Sources with a login",
-        "description": "Both are optional. Home Assistant keeps the logins in its configuration. Saved ones are not shown; leave empty to keep them.",
+      "reconfigure": {
+        "title": "What do you want to set up?",
+        "menu_options": {
+          "shift": "Shift plan",
+          "hockey": "Hockey",
+          "user": "Collections, warnings, passes, departures"
+        }
+      },
+      "shift": {
+        "title": "Shift plan (Schichtklar)",
+        "description": "Optional, leave empty to skip. The link is in Schichtklar under widgets. Paste the link or the whole widget script, the link is found in it. Home Assistant stores it and does not show it again.",
         "data": {
-          "shift_name": "Shift plan: name",
-          "shift_link": "Shift plan: link from Schichtklar",
-          "remove_shift": "Remove shift plan",
-          "hockey_url": "Hockey: address",
-          "hockey_team": "Hockey: team number",
-          "hockey_name": "Hockey: name",
-          "hockey_pin": "Hockey: PIN",
+          "shift_link": "Link or widget script",
+          "shift_name": "Name (optional)",
+          "remove_shift": "Remove shift plan"
+        }
+      },
+      "hockey": {
+        "title": "Hockey",
+        "description": "Optional, leave empty to skip. An existing login stays when name and PIN are empty.",
+        "data": {
+          "hockey_name": "Name",
+          "hockey_pin": "PIN",
+          "hockey_url": "Address",
+          "hockey_team": "Team number",
           "remove_hockey": "Remove hockey"
         },
         "data_description": {
-          "shift_link": "Copy it in Schichtklar under widgets",
           "hockey_pin": "Only used to sign in, not stored"
         }
       }

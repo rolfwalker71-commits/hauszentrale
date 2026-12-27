@@ -1,4 +1,5 @@
-// Dashboard of the Hauszentrale integration: one card per module and a dashboard strategy that puts them together.
+// Dashboard of the Hauszentrale integration: one card per module, cards for lamps, calendars, phones, Proxmox, Synology and
+// the router from the integrations of Home Assistant, and a dashboard strategy that puts them together.
 // No build step and no other cards needed. Modules that are not set up are left out.
 
 const P = "sensor.hauszentrale_";
@@ -77,17 +78,29 @@ class HzCard extends HTMLElement {
     if (!this._hass || !this._config) return;
     let html;
     try { html = this.render(this._hass); } catch (e) { console.error("Hauszentrale", e); html = `<div class="in empty">Die Daten sehen anders aus als erwartet.</div>`; }
-    if (html === this._html) return;
+    if (html === this._html || this._hold) return;
     this._html = html;
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" }).addEventListener("click", (e) => {
+        const lamp = e.target.closest?.("button[data-lamp]");
+        if (lamp) return this.act(lamp);
         const id = e.target.closest?.("[data-id]")?.dataset.id;
         if (id) this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId: id }, bubbles: true, composed: true }));
       });
+      // no redraw while a slider is being moved
+      this.shadowRoot.addEventListener("input", (e) => {
+        e.target.style.setProperty("--v", `${e.target.value}%`);
+        e.target.parentElement.querySelector(".m").textContent = `${e.target.value} %`;
+        this._hold = true; clearTimeout(this._free);
+        this._free = setTimeout(() => { this._hold = false; this._html = null; this._draw(); }, 2000);
+      });
+      this.shadowRoot.addEventListener("change", (e) => { if (e.target.dataset.lamp) this.act(e.target); });
       this.shadowRoot.innerHTML = `<style>${BASE}${this.constructor.css ?? ""}</style><ha-card></ha-card>`;
     }
     const card = this.shadowRoot.querySelector("ha-card");
+    const f = this.shadowRoot.activeElement, d = f && Object.keys(f.dataset)[0];
     card.innerHTML = html;
+    if (d) [...card.querySelectorAll(`${f.localName}[data-${d}]`)].find((x) => x.dataset[d] === f.dataset[d])?.focus();
     for (const i of card.querySelectorAll("img")) i.addEventListener("error", () => i.replaceWith(Object.assign(document.createElement("span"), { className: "abbr", textContent: i.alt })));
   }
 }
@@ -377,10 +390,263 @@ class Hockey extends HzCard {
   }
 }
 
+// --- other integrations of Home Assistant: found by platform and translation key, not by (translated) entity ids ----
+
+const num = (s) => (s && !NONE.has(s.state) && Number.isFinite(+s.state) ? +s.state : null);
+const de = (v, digits = 0) => v.toLocaleString("de-CH", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const visible = (h, id) => !h.entities?.[id]?.hidden;
+const idsOf = (h, domain) => Object.keys(h.states).filter((k) => k.startsWith(`${domain}.`) && visible(h, k)).sort();
+
+/** The devices of an integration with their entities; `t` by translation key, `c` by device class (where there is no key). */
+const cache = new Map();
+function devicesOf(h, platform) {
+  const old = cache.get(platform);
+  if (old?.e === h.entities && old.d === h.devices) return old.list;
+  const by = new Map();
+  for (const e of Object.values(h.entities ?? {})) {
+    if (e.platform !== platform || !e.device_id) continue;
+    const d = h.devices?.[e.device_id];
+    if (!d) continue;
+    if (!by.has(d.id)) by.set(d.id, { id: d.id, name: d.name_by_user || d.name || "", model: d.model, via: d.via_device_id, ids: [] });
+    by.get(d.id).ids.push(e.entity_id);
+  }
+  const list = [...by.values()].sort((a, b) => a.name.localeCompare(b.name, "de", { numeric: true }));
+  cache.set(platform, { e: h.entities, d: h.devices, list });
+  return list;
+}
+const key = (h, d, k, domain = "sensor") => h.states[d.ids.find((i) => i.startsWith(`${domain}.`) && h.entities[i].translation_key === k)];
+const cls = (h, d, c) => h.states[d.ids.find((i) => i.startsWith("sensor.") && !h.entities[i].translation_key && at(h, i).device_class === c)];
+const inner = (name) => name.match(/\(([^()]*)\)\s*$/)?.[1] ?? name;
+
+/** "seit 12 Tagen" from the moment of the start. */
+function since(s) {
+  const t = s && !NONE.has(s.state) ? Date.parse(s.state) : NaN;
+  if (Number.isNaN(t)) return "";
+  const m = Math.max(0, (Date.now() - t) / 6e4);
+  if (m < 60) return `seit ${Math.floor(m)} min`;
+  if (m < 2880) return `seit ${Math.floor(m / 60)} h`;
+  return `seit ${de(Math.floor(m / 1440))} Tagen`;
+}
+const METER = `
+  .mt{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:14px;line-height:19px}
+  .mt b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+  .mt i{grid-column:1/-1;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+  .mt i::before{content:"";display:block;height:100%;width:var(--v);background:var(--c);border-radius:3px}
+  .st{display:inline-flex;align-items:center;gap:7px}
+  .st::before{content:"";flex:none;width:9px;height:9px;border-radius:50%;background:var(--c)}`;
+const meter = (label, v, text) => (v == null ? "" : `<div class="mt" style="--v:${Math.min(100, Math.max(0, v))}%;--c:${v >= 90 ? "var(--bad)" : v >= 80 ? "var(--mid)" : "var(--ok)"}"><span>${esc(label)}</span><b>${text ?? `${Math.round(v)} %`}</b><i></i></div>`);
+const state = (ok, text) => `<span class="st" style="--c:var(--${ok === null ? "line" : ok ? "ok" : "bad"})">${esc(text)}</span>`;
+
+// --- lamps ----------------------------------------------------------------------------------------------------------
+
+class Lamps extends HzCard {
+  static css = `
+    .l{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:2px 13px;align-items:center;padding:9px 0;border-top:1px solid var(--line);font-size:14px;line-height:19px}
+    .l:first-of-type{border:0;padding-top:0}
+    .bulb{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--soft);color:var(--secondary-text-color);transition:background .15s}
+    .bulb ha-icon{--mdc-icon-size:24px}
+    .on .bulb{background:var(--c);color:#231a05}.gone{opacity:.55}
+    .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    input{grid-column:2/-1;width:100%;margin:4px 0 0;height:22px;appearance:none;background:none;cursor:pointer}
+    input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#d9951e var(--v),var(--line) var(--v))}
+    input::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#d9951e var(--v),var(--line) var(--v))}
+    input::-webkit-slider-thumb{appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:#d9951e}
+    input::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#d9951e}
+    input:focus-visible{outline:2px solid var(--primary-color);border-radius:8px}
+    .all{padding:3px 10px;font-weight:500;color:var(--primary-color)}`;
+  static ids(h, c = {}) {
+    return c.entities ?? idsOf(h, "light").filter((id) => !at(h, id).entity_id && h.entities?.[id]?.platform !== "group");
+  }
+  watch(h) { return Lamps.ids(h, this._config); }
+  act(el) {
+    const id = el.dataset.lamp;
+    if (el.localName === "input") this._hass.callService("light", "turn_on", { entity_id: id, brightness_pct: +el.value });
+    else if (id === "all") this._hass.callService("light", "turn_off", { entity_id: this.watch(this._hass).filter((x) => this._hass.states[x]?.state === "on") });
+    else this._hass.callService("light", this._hass.states[id].state === "on" ? "turn_off" : "turn_on", { entity_id: id });
+  }
+  render(h) {
+    const ids = Lamps.ids(h, this._config).filter((id) => has(h, id));
+    if (!ids.length) return `<div class="in">${head("mdi:lightbulb-group-outline", "Lampen")}<div class="empty">In Home Assistant gibt es noch keine Lampen.</div></div>`;
+    const lit = ids.filter((id) => h.states[id].state === "on").length;
+    const rows = ids.map((id) => {
+      const s = h.states[id], a = s.attributes, on = s.state === "on", gone = s.state === "unavailable", name = a.friendly_name ?? id;
+      const pct = on && a.brightness != null ? Math.max(1, Math.round(a.brightness / 2.55)) : null, dim = (a.supported_color_modes ?? []).some((m) => m !== "onoff" && m !== "unknown");
+      const c = a.color_mode !== "color_temp" && a.rgb_color ? `rgb(${a.rgb_color.map(Number).join()})` : "#ffc64d";
+      return `<div class="l${on ? " on" : ""}${gone ? " gone" : ""}" style="--c:${c}"><button class="bulb" data-lamp="${esc(id)}" aria-pressed="${on}" aria-label="${esc(name)} ${on ? "ausschalten" : "einschalten"}"${gone ? " disabled" : ""}><ha-icon icon="${on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline"}"></ha-icon></button>
+        <button class="n" data-id="${esc(id)}">${esc(name)}</button><span class="m">${gone ? "nicht erreichbar" : on ? (pct == null ? "an" : `${pct} %`) : "aus"}</span>
+        ${on && dim && pct != null ? `<input type="range" style="--v:${pct}%" min="1" max="100" value="${pct}" data-lamp="${esc(id)}" aria-label="Helligkeit ${esc(name)}">` : ""}</div>`;
+    }).join("");
+    return `<div class="in">${head("mdi:lightbulb-group-outline", "Lampen", lit > 1 ? `<button class="all" data-lamp="all">Alle aus</button>` : lit ? "1 an" : "alle aus")}${rows}</div>`;
+  }
+}
+
+// --- calendars ------------------------------------------------------------------------------------------------------
+
+const TINT = ["#2f7fc1", "#c2571a", "#2e8f63", "#8a55b5", "#b98a00", "#c23b63"];
+class Agenda extends HzCard {
+  static css = `
+    .day{display:grid;grid-template-columns:46px minmax(0,1fr);gap:0 14px;padding:10px 0;border-top:1px solid var(--line)}
+    .day:first-of-type{border:0;padding-top:0}
+    .dt{text-align:center;font-size:12px;line-height:15px}.dt .num{font-size:32px;margin-top:5px}
+    .today .dt{color:var(--primary-color)}
+    .ev{display:grid;grid-template-columns:4px minmax(0,1fr);gap:10px;font-size:14px;line-height:19px;padding:2px 0}
+    .ev::before{content:"";border-radius:2px;background:var(--c)}
+    .ev+.ev{margin-top:6px}`;
+  static ids(h, c = {}) { return c.entities ?? idsOf(h, "calendar").filter((id) => h.entities?.[id]?.platform !== "hauszentrale"); }
+  watch(h) { return Agenda.ids(h, this._config); }
+  set hass(h) {
+    const old = this._hass, ids = this._config ? Agenda.ids(h, this._config) : [];
+    super.hass = h;
+    if (!this._at || Date.now() - this._at > 6e5 || ids.some((id) => old?.states[id] !== h.states[id])) this._load(ids);
+  }
+  async _load(ids) {
+    this._at = Date.now();
+    const run = (this._run = (this._run ?? 0) + 1), h = this._hass, start = new Date(), end = new Date(+start + (this._config.days ?? 14) * 864e5);
+    const got = await Promise.all(ids.map((id, i) => h.callApi("GET", `calendars/${id}?start=${start.toISOString()}&end=${end.toISOString()}`)
+      .then((l) => l.map((e) => ({ ...e, i })), () => null)));
+    if (run !== this._run) return;
+    this._failed = got.filter((x) => !x).length;
+    this._events = got.flatMap((x) => x ?? []);
+    this._draw();
+  }
+  render(h) {
+    const top = head("mdi:calendar-month-outline", "Termine"), now = Date.now(), today = local(h).day;
+    if (!Agenda.ids(h, this._config).length) return `<div class="in">${top}<div class="empty">In Home Assistant gibt es noch keinen Kalender.</div></div>`;
+    if (!this._events) return `<div class="in">${top}<div class="empty">Termine werden geladen …</div></div>`;
+    const list = this._events.map((e) => {
+      const all = !e.start.dateTime, first = all ? e.start.date : local(h, e.start.dateTime).day;
+      const last = all ? new Date(+utc(e.end.date) - 864e5).toISOString().slice(0, 10) : local(h, e.end.dateTime).day;
+      return { ...e, all, last, first, day: first < today ? today : first, sort: all ? "" : local(h, e.start.dateTime).time };
+    }).filter((e) => (e.all ? e.last >= today : +new Date(e.end.dateTime) > now))
+      .sort((a, b) => (a.day + a.sort).localeCompare(b.day + b.sort)).slice(0, this._config.rows ?? 8);
+    const days = Map.groupBy ? Map.groupBy(list, (e) => e.day) : list.reduce((m, e) => m.set(e.day, [...(m.get(e.day) ?? []), e]), new Map());
+    const html = [...days].map(([d, es]) => `<div class="day${d === today ? " today" : ""}"><div class="dt">${d === today ? "heute" : wd(d)}<div class="num" title="${dmy(d)}">${+d.slice(8)}</div></div><div>${es.map((e) => {
+      const time = e.all ? (e.last > e.day ? `bis ${wd(e.last)} ${dmy(e.last)}` : "ganzer Tag") : e.first < e.day ? `bis ${local(h, e.end.dateTime).time}` : `${e.sort}${e.last === e.first && e.end.dateTime !== e.start.dateTime ? `–${local(h, e.end.dateTime).time}` : ""}`;
+      return `<div class="ev" style="--c:${TINT[e.i % TINT.length]}"><div>${esc(e.summary || "Termin")}<div class="m">${esc([time, e.location].filter(Boolean).join(", "))}</div></div></div>`;
+    }).join("")}</div></div>`).join("");
+    return `<div class="in">${top}${html || (this._failed ? "" : `<div class="empty">In den nächsten ${this._config.days ?? 14} Tagen steht nichts an.</div>`)}${this._failed ? `<div class="empty">Ein Kalender antwortet gerade nicht.</div>` : ""}</div>`;
+  }
+}
+
+// --- people and phones ----------------------------------------------------------------------------------------------
+
+class Phones extends HzCard {
+  static css = `${METER}
+    .who{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;line-height:20px;margin-bottom:14px}
+    .ph{display:block;width:100%;margin-top:11px}`;
+  static phones(h) { return devicesOf(h, "mobile_app").map((d) => ({ d, s: h.states[d.ids.find((i) => i.startsWith("sensor.") && at(h, i).device_class === "battery")] })).filter((x) => num(x.s) != null); }
+  static people(h) { return idsOf(h, "person").map((id) => h.states[id]).filter((s) => !NONE.has(s.state)); }
+  static any(h) { return Phones.phones(h).length > 0 || Phones.people(h).length > 0; }
+  watch(h) { return [...idsOf(h, "person"), ...devicesOf(h, "mobile_app").flatMap((d) => d.ids.filter((i) => /battery/.test(i)))]; }
+  render(h) {
+    const who = Phones.people(h).map((s) => `<button data-id="${esc(s.entity_id)}">${state(s.state === "home" ? true : null, `${s.attributes.friendly_name}: ${s.state === "home" ? "zu Hause" : s.state === "not_home" ? "unterwegs" : s.state}`)}</button>`).join("");
+    const rows = Phones.phones(h).map(({ d, s }) => {
+      const v = num(s), st = h.states[d.ids.find((i) => /battery_state$/.test(i))]?.state, load = st === "charging";
+      const c = load ? "#2f7fc1" : v <= 15 ? "var(--bad)" : v <= 30 ? "var(--mid)" : "var(--ok)";
+      return `<button class="ph" data-id="${esc(s.entity_id)}"><span class="mt" style="--v:${v}%;--c:${c}"><span>${esc(d.name)}</span><b>${load ? `<span class="m" style="font-weight:400">lädt</span> ` : ""}${Math.round(v)} %</b><i></i></span></button>`;
+    }).join("");
+    return `<div class="in">${head("mdi:cellphone", "Personen und Handys")}${who ? `<div class="who">${who}</div>` : ""}${rows}${who || rows ? "" : `<div class="empty">Kein Handy mit der Home-Assistant-App verbunden.</div>`}</div>`;
+  }
+}
+
+// --- Proxmox VE -----------------------------------------------------------------------------------------------------
+
+class Proxmox extends HzCard {
+  static css = `${METER}
+    .node+.node{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+    .hd{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;margin-bottom:12px;font-size:14px}
+    .hd .num{font-size:30px}.hd .m{margin-left:auto;white-space:nowrap}
+    .ms{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 22px;margin-bottom:14px}
+    .gs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 22px}
+    .g{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;line-height:19px}
+    .g .st{min-width:0}.g .st span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .g .m{white-space:nowrap;font-size:13px;font-variant-numeric:tabular-nums}`;
+  watch(h) { return devicesOf(h, "proxmoxve").flatMap((d) => d.ids); }
+  render(h) {
+    const all = devicesOf(h, "proxmoxve"), nodes = all.filter((d) => d.model === "Node");
+    if (!nodes.length) return `<div class="in">${head("mdi:server", "Proxmox")}<div class="empty">Die Integration «Proxmox VE» ist in Home Assistant noch nicht eingerichtet.</div></div>`;
+    const pc = (d, a) => num(key(h, d, a)), guests = all.filter((d) => d.model === "VM" || d.model === "Container");
+    const run = (d) => key(h, d, d.model === "VM" ? "vm_status" : "container_status")?.state;
+    const html = nodes.map((n) => {
+      const s = key(h, n, "node_status")?.state ?? { on: "online", off: "offline" }[key(h, n, "status", "binary_sensor")?.state], up = s === "online";
+      const mine = guests.filter((g) => g.via === n.id).sort((a, b) => (run(b) === "running") - (run(a) === "running"));
+      const disks = all.filter((d) => d.model === "Storage" && d.via === n.id).map((d) => meter(inner(d.name), pc(d, "storage_used_percentage"))).join("");
+      const rows = mine.map((g) => {
+        const p = g.model === "VM" ? "vm" : "container", r = run(g), on = r === "running", cpu = pc(g, `${p}_cpu`), mem = pc(g, `${p}_memory_percentage`);
+        const word = { stopped: "aus", suspended: "angehalten", paused: "angehalten" }[r] ?? "unbekannt";
+        return `<div class="g"><span class="st" style="--c:var(--${on ? "ok" : "line"})"><span title="${g.model}">${esc(g.name)}</span></span><span class="m">${on ? [cpu != null && `CPU ${Math.round(cpu)} %`, mem != null && `RAM ${Math.round(mem)} %`].filter(Boolean).join(" · ") || "läuft" : word}</span></div>`;
+      }).join("");
+      const bad = key(h, n, "node_backup_status", "binary_sensor")?.state === "on";
+      return `<div class="node"><div class="hd"><span class="num">${esc(n.name)}</span>${state(up, up ? "online" : s === "offline" ? "offline" : "keine Antwort")}${bad ? state(false, "letztes Backup fehlgeschlagen") : ""}<span class="m">${up ? since(cls(h, n, "uptime") ?? cls(h, n, "timestamp")) : ""}</span></div>
+        <div class="ms">${meter("CPU", pc(n, "node_cpu"))}${meter("RAM", pc(n, "node_memory_percentage"))}${disks}</div>${rows ? `<div class="gs">${rows}</div>` : ""}</div>`;
+    }).join("");
+    return `<div class="in">${head("mdi:server", "Proxmox", guests.length ? `${guests.filter((g) => run(g) === "running").length} von ${guests.length} laufen` : "")}${html}</div>`;
+  }
+}
+
+// --- Synology -------------------------------------------------------------------------------------------------------
+
+class Synology extends HzCard {
+  static css = `${METER}
+    .nas+.nas{margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
+    .hd{display:flex;align-items:baseline;gap:12px;margin-bottom:12px;font-size:14px}
+    .hd .num{font-size:30px;overflow-wrap:anywhere}.hd .m{margin-left:auto;white-space:nowrap}
+    .ms{display:grid;gap:11px;margin-bottom:12px}
+    .rw{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;line-height:19px}`;
+  watch(h) { return devicesOf(h, "synology_dsm").flatMap((d) => d.ids); }
+  render(h) {
+    const all = devicesOf(h, "synology_dsm"), nas = all.filter((d) => key(h, d, "cpu_total_load") || key(h, d, "memory_real_usage"));
+    if (!nas.length) return `<div class="in">${head("mdi:nas", "Synology")}<div class="empty">Die Integration «Synology DSM» ist in Home Assistant noch nicht eingerichtet.</div></div>`;
+    const good = (s) => (!s || NONE.has(s.state) ? null : s.state === "normal");
+    const temp = (s) => (num(s) == null ? "" : `${Math.round(num(s))} ${esc(s.attributes.unit_of_measurement ?? "°C")}`);
+    const html = nas.map((n) => {
+      const parts = all.filter((d) => d.via === n.id), safe = key(h, n, "status", "binary_sensor")?.state;
+      const down = key(h, n, "cpu_total_load")?.state === "unavailable";
+      const vol = parts.map((d) => {
+        const v = num(key(h, d, "volume_percentage_used")) ?? num(key(h, d, "partition_percentage_used")), ok = good(key(h, d, "volume_status"));
+        return meter(inner(d.name), v) + (ok === false ? state(false, `${inner(d.name)}: ${key(h, d, "volume_status").state}`) : "");
+      }).join("");
+      const disks = parts.filter((d) => key(h, d, "disk_status")).map((d) => { const s = key(h, d, "disk_status"), ok = good(s); return `<div class="rw">${state(ok, inner(d.name) + (ok === false ? `: ${s.state}` : ""))}<span class="m">${temp(cls(h, d, "temperature"))}</span></div>`; }).join("");
+      const updates = all.filter((d) => d.id === n.id || d.via === n.id).flatMap((d) => d.ids).filter((i) => i.startsWith("update.") && h.states[i]?.state === "on").length;
+      return `<div class="nas"><div class="hd"><span class="num">${esc(n.name)}</span><span class="m">${temp(cls(h, n, "temperature"))}</span></div>
+        ${down ? `<div class="empty">Die Synology antwortet gerade nicht.</div>` : `<div class="ms">${meter("CPU", num(key(h, n, "cpu_total_load")))}${meter("RAM", num(key(h, n, "memory_real_usage")))}${vol}</div>${disks}
+        ${safe === "on" || safe === "off" ? `<div class="rw">${state(safe === "off", safe === "off" ? "Sicherheit in Ordnung" : "Sicherheitsberater meldet etwas")}</div>` : ""}
+        ${updates ? `<div class="rw"><span>Updates verfügbar</span><b>${updates}</b></div>` : ""}`}</div>`;
+    }).join("");
+    return `<div class="in">${head("mdi:nas", "Synology")}${html}</div>`;
+  }
+}
+
+// --- internet (FRITZ!Box) -------------------------------------------------------------------------------------------
+
+const MBIT = { "kB/s": 0.008, "KiB/s": 0.008192, "MB/s": 8, "MiB/s": 8.388608, "GB/s": 8000, "B/s": 8e-6, "bit/s": 1e-6, "kbit/s": 0.001, "Mbit/s": 1, "Gbit/s": 1000 };
+const mbit = (s) => (num(s) == null || !MBIT[s.attributes.unit_of_measurement] ? null : num(s) * MBIT[s.attributes.unit_of_measurement]);
+class Internet extends HzCard {
+  static css = `${METER}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:14px;font-size:13px;line-height:17px}
+    .two .num{font-size:38px;margin:9px 0 2px}.two small{font:400 13px/1 var(--ha-font-family-body,sans-serif);color:var(--secondary-text-color);margin-left:4px}
+    .rw{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-top:1px solid var(--line);font-size:14px;line-height:19px}`;
+  static box(h) { return devicesOf(h, "fritz").find((d) => key(h, d, "kb_s_received") || key(h, d, "is_connected", "binary_sensor")); }
+  watch(h) { return Internet.box(h)?.ids ?? []; }
+  render(h) {
+    const d = Internet.box(h), top = (r = "") => head("mdi:router-wireless", "Internet", r);
+    if (!d) return `<div class="in">${top()}<div class="empty">Die Integration «FRITZ!Box Tools» ist in Home Assistant noch nicht eingerichtet.</div></div>`;
+    const on = key(h, d, "is_connected", "binary_sensor")?.state ?? key(h, d, "is_linked", "binary_sensor")?.state;
+    const rate = (label, s, max) => { const v = mbit(s), m = mbit(max); return v == null ? "" : `<div><span class="m">${label}</span><div class="num">${de(v, v < 10 ? 1 : 0)}<small>Mbit/s</small></div>${m ? `<span class="m">von ${de(Math.round(m))}</span>` : ""}</div>`; };
+    const line = (label, v) => (v ? `<div class="rw"><span class="m">${label}</span><span>${v}</span></div>` : "");
+    const sum = (s) => (num(s) == null ? "" : `${de(num(s))} ${esc(s.attributes.unit_of_measurement ?? "GB")}`), cpu = num(key(h, d, "cpu_temperature"));
+    return `<div class="in">${top(on === "on" || on === "off" ? state(on === "on", on === "on" ? "verbunden" : "getrennt") : "keine Antwort")}
+      <div class="two">${rate("Download", key(h, d, "kb_s_received"), key(h, d, "max_kb_s_received"))}${rate("Upload", key(h, d, "kb_s_sent"), key(h, d, "max_kb_s_sent"))}</div>
+      ${line("Verbindung", since(key(h, d, "connection_uptime")))}${line("Empfangen", sum(key(h, d, "gb_received")))}${line("Gesendet", sum(key(h, d, "gb_sent")))}${line("Temperatur Router", cpu == null ? "" : `${Math.round(cpu)} °C`)}</div>`;
+  }
+}
+
 // --- registration ---------------------------------------------------------------------------------------------------
 
 const CARDS = [["panorama", Panorama, "Panorama", "Uhr, Wetter und Pässe"], ["abfuhr", Waste, "Abfuhr", "Nächste Termine"], ["schicht", Shift, "Schichtplan", "Heute, morgen und die Woche"],
-  ["warnungen", Warnings, "Warnungen", "MeteoSchweiz und Alertswiss"], ["abfahrten", Departures, "Abfahrten", "Eine Haltestelle"], ["hockey", Hockey, "Hockey", "Spiel, Rang und Tabelle"]];
+  ["warnungen", Warnings, "Warnungen", "MeteoSchweiz und Alertswiss"], ["abfahrten", Departures, "Abfahrten", "Eine Haltestelle"], ["hockey", Hockey, "Hockey", "Spiel, Rang und Tabelle"],
+  ["lampen", Lamps, "Lampen", "Schalten und dimmen"], ["termine", Agenda, "Termine", "Alle Kalender zusammen"], ["handys", Phones, "Personen und Handys", "Wer ist da, Akkus"],
+  ["proxmox", Proxmox, "Proxmox", "Server, VMs und Container"], ["synology", Synology, "Synology", "Auslastung, Volumes und Platten"], ["internet", Internet, "Internet", "FRITZ!Box"]];
 window.customCards ??= [];
 for (const [key, cls, name, description] of CARDS) {
   if (customElements.get(`hauszentrale-${key}`)) continue;
@@ -391,18 +657,21 @@ for (const [key, cls, name, description] of CARDS) {
 /** `strategy: {type: custom:hauszentrale}`: the whole dashboard from what is set up. */
 class Dashboard extends HTMLElement {
   static async generate(config, h) {
+    const hide = new Set(config.hide ?? []);
     const card = (key, more = {}) => ({ type: `custom:hauszentrale-${key}`, ...more });
-    const boards = Object.keys(h.states).filter((k) => k.startsWith(BOARD)).sort().map((entity) => card("abfahrten", { entity }));
-    const first = [has(h, ID.shift) && card("schicht"), has(h, ID.waste) && card("abfuhr"), (has(h, ID.level) || has(h, ID.civil)) && card("warnungen")].filter(Boolean);
-    const columns = [first, has(h, ID.game) ? [card("hockey")] : [], ...boards.map((b) => [b])].filter((c) => c.length);
-    const max = Math.min(4, Math.max(1, columns.length));
-    return {
-      title: "Hauszentrale",
-      views: [{
-        title: "Hauszentrale", path: "hauszentrale", type: "sections", max_columns: max, dense_section_placement: true,
-        sections: [{ type: "grid", column_span: max, cards: [card("panorama", config.weather ? { weather: config.weather } : {})] }, ...columns.map((cards) => ({ type: "grid", cards }))],
-      }],
-    };
+    const pick = (...list) => list.filter(([key, there]) => there && !hide.has(key)).map(([key]) => card(key));
+    const boards = hide.has("abfahrten") ? [] : Object.keys(h.states).filter((k) => k.startsWith(BOARD)).sort();
+    const dates = pick(["schicht", has(h, ID.shift)], ["abfuhr", has(h, ID.waste)], ["warnungen", has(h, ID.level) || has(h, ID.civil)]);
+    const home = pick(["termine", Agenda.ids(h).length], ["lampen", Lamps.ids(h).length], ["handys", Phones.any(h)]);
+    const top = [dates, home, pick(["hockey", has(h, ID.game)])].filter((c) => c.length);
+    // every stop has a column of its own as long as there is room
+    if (top.length + boards.length > 4) top.push(boards.map((entity) => card("abfahrten", { entity, rows: Math.max(4, Math.floor(10 / boards.length)) })));
+    else top.push(...boards.map((entity) => [card("abfahrten", { entity })]));
+    const lab = [[pick(["proxmox", devicesOf(h, "proxmoxve").length]), 2], [pick(["synology", devicesOf(h, "synology_dsm").length]), 1], [pick(["internet", Internet.box(h)]), 1]];
+    const max = Math.min(4, Math.max(1, top.length, lab.reduce((n, [c, w]) => n + (c.length ? w : 0), 0)));
+    const sections = [...top.map((c) => [c, 1]), ...lab].filter(([c]) => c.length).map(([cards, span]) => ({ type: "grid", column_span: Math.min(span, max), cards }));
+    if (!hide.has("panorama")) sections.unshift({ type: "grid", column_span: max, cards: [card("panorama", config.weather ? { weather: config.weather } : {})] });
+    return { title: "Hauszentrale", views: [{ title: "Hauszentrale", path: "hauszentrale", type: "sections", max_columns: max, dense_section_placement: true, sections }] };
   }
 }
 if (!customElements.get("ll-strategy-dashboard-hauszentrale")) {
