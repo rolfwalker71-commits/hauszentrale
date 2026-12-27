@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 import logging
+import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -40,10 +41,23 @@ class Source[T](DataUpdateCoordinator[T]):
 
 
 class HockeySource(Source[api.Hockey]):
-    """Every 5 minutes, every 30 seconds around a game."""
+    """Every 5 minutes, every 30 seconds around a game; table and next games every 10 minutes."""
+
+    extras: Callable[[], Awaitable[tuple[list, list]]] | None = None
+    _table: list = []
+    _next: list = []
+    _extras_at: float = 0
 
     async def _async_update_data(self) -> api.Hockey:
         data = await super()._async_update_data()
+        if self.extras and time.monotonic() >= self._extras_at:
+            table, following = await self.extras()
+            self._table, self._next = table or self._table, following or self._next
+            self._extras_at = time.monotonic() + 595
+        data.standings = data.standings or self._table
+        # the gameday list may hold the game of the day only
+        if not any(g.get("id") != (data.game or {}).get("id") and g.get("status") == "scheduled" for g in data.games):
+            data.games = data.games + [g for g in self._next if g["id"] not in {x.get("id") for x in data.games}]
         self.update_interval = timedelta(seconds=30 if data.hot else 300)
         return data
 
@@ -81,6 +95,11 @@ def build(hass: HomeAssistant, entry: HauszentraleEntry) -> Sources:
         return src(station, 5, lambda: api.board(s, station))
 
     area, plz, cantons, link, device = (c.get(k) for k in (CONF_WASTE_AREA, CONF_PLZ, CONF_CANTONS, CONF_SHIFT_LINK, CONF_HOCKEY_DEVICE))
+    ice = HockeySource(
+        hass, entry, "Hockey", timedelta(minutes=5), lambda: api.hockey(s, c[CONF_HOCKEY_URL], c[CONF_HOCKEY_TEAM], device),
+    ) if device else None
+    if ice:
+        ice.extras = lambda: api.hockey_extras(s, c[CONF_HOCKEY_URL], c[CONF_HOCKEY_TEAM], device)
     return Sources(
         waste=src("Abfuhr", 360, lambda: api.waste(s, area, dt_util.now().date())) if area else None,
         warnings=src("Unwetter", 15, lambda: api.warnings(s, plz)) if plz else None,
@@ -88,7 +107,5 @@ def build(hass: HomeAssistant, entry: HauszentraleEntry) -> Sources:
         passes=src("Pässe", 30, lambda: api.passes(s, list(PASSES))) if c.get(CONF_PASSES) else None,
         boards={st: board(st) for st in c.get(CONF_STATIONS) or []},
         shifts=src("Schichtplan", 30, lambda: api.shifts(s, link)) if link else None,
-        hockey=HockeySource(
-            hass, entry, "Hockey", timedelta(minutes=5), lambda: api.hockey(s, c[CONF_HOCKEY_URL], c[CONF_HOCKEY_TEAM], device),
-        ) if device else None,
+        hockey=ice,
     )

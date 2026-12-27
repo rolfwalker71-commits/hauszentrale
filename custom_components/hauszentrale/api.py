@@ -420,6 +420,51 @@ async def hockey(session: aiohttp.ClientSession, base: str, team: str, device: s
     return parse_hockey(await _get(session, url, "Hockey", params={"v": "2"}, headers={"Cookie": f"{COOKIE}={device}"}))
 
 
+def parse_table(body: str, base: str, team: str) -> list[dict[str, Any]]:
+    """The league table in the shape of the gameday view."""
+    out = []
+    for r in ((_json(body, "Hockey").get("data") or {}).get("rows")) or []:
+        t = r.get("team") or {}
+        logo = t.get("logo")
+        out.append({
+            "rank": r.get("rank"), "id": str(r.get("teamId")), "abbr": t.get("abbreviation") or t.get("abbr") or "",
+            "logo": base + logo if logo and logo.startswith("/") else logo,
+            "gp": r.get("gamesPlayed") or 0, "pts": r.get("points") or 0, "fav": str(r.get("teamId")) == team,
+        })
+    return out
+
+
+def parse_next(body: str, base: str, team: str) -> list[dict[str, Any]]:
+    """The next games in the shape of the gameday view."""
+    out = []
+    for g in _json(body, "Hockey").get("data") or []:
+        if g.get("status") == "finished":
+            continue
+        home, away = g.get("home") or {}, g.get("away") or {}
+        is_home = str(home.get("id") or g.get("homeTeamId")) == team
+        opp = away if is_home else home
+        logo = opp.get("logo")
+        out.append({
+            "id": g.get("id"), "date": g.get("date"), "time": g.get("time"), "isHome": is_home, "status": g.get("status") or "scheduled",
+            "opp": {"abbr": opp.get("abbreviation") or opp.get("abbr") or "", "name": opp.get("name") or "", "logo": base + logo if logo and logo.startswith("/") else logo},
+        })
+    return sorted(out, key=lambda g: f"{g['date']}{g['time'] or ''}")
+
+
+async def hockey_extras(session: aiohttp.ClientSession, base: str, team: str, device: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Table and next games; the gameday view often leaves them empty. What does not answer stays empty."""
+    base = base.rstrip("/")
+
+    async def one(path: str, parse: Any, **params: Any) -> list[dict[str, Any]]:
+        try:
+            return parse(await _get(session, base + path, "Hockey", params=params, headers={"Cookie": f"{COOKIE}={device}"}), base, team)
+        except (ApiError, AttributeError, KeyError, TypeError, ValueError):
+            return []
+
+    table, following = await asyncio.gather(one("/api/standings", parse_table), one("/api/games/next", parse_next, team=team, limit=6))
+    return table, following
+
+
 async def hockey_login(session: aiohttp.ClientSession, base: str, name: str, pin: str) -> str:
     """Signs in with name and PIN; only the device cookie that comes back is kept."""
     try:
