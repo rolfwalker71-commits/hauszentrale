@@ -183,7 +183,7 @@ object StatusOverlay {
             val now = java.time.LocalDateTime.now()
             bandClock = LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(text("%02d:%02d".format(now.hour, now.minute), 28f, Color.WHITE, heavy = true, black = true))
+                addView(text("%02d:%02d".format(now.hour, now.minute), 28f, Color.WHITE, black = true))
                 addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 15f, Color.rgb(225, 229, 235), bold = true))
             }
             sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
@@ -192,7 +192,7 @@ object StatusOverlay {
                 bandWeather = LinearLayout(app).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(26f))) }, LinearLayout.LayoutParams(dp(26f), dp(26f)))
-                    addView(text(" " + Math.round(w.temp) + "°", 26f, Color.WHITE, heavy = true, black = true))
+                    addView(text(" " + Math.round(w.temp) + "°", 26f, Color.WHITE, black = true))
                     addView(text("  " + Settings.weatherName, 16f, Color.rgb(200, 206, 215), bold = true))
                 }
                 sig.append("w${w.sky}${Math.round(w.temp)}$night")
