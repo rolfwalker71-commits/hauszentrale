@@ -183,17 +183,17 @@ object StatusOverlay {
             val now = java.time.LocalDateTime.now()
             bandClock = LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                addView(text("%02d:%02d".format(now.hour, now.minute), 22f, Color.WHITE, bold = true, black = true))
-                addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 12f, Color.rgb(225, 229, 235), bold = true))
+                addView(text("%02d:%02d".format(now.hour, now.minute), 28f, Color.WHITE, heavy = true, black = true))
+                addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 15f, Color.rgb(225, 229, 235), bold = true))
             }
             sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
             HouseMonitor.state.value.weather?.let { w ->
                 val night = w.sunrise != null && w.sunset != null && (now.isBefore(w.sunrise) || now.isAfter(w.sunset))
                 bandWeather = LinearLayout(app).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(21f))) }, LinearLayout.LayoutParams(dp(21f), dp(21f)))
-                    addView(text(" " + Math.round(w.temp) + "°", 20f, Color.WHITE, bold = true, black = true))
-                    addView(text("  " + Settings.weatherName, 13f, Color.rgb(200, 206, 215), bold = true))
+                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(26f))) }, LinearLayout.LayoutParams(dp(26f), dp(26f)))
+                    addView(text(" " + Math.round(w.temp) + "°", 26f, Color.WHITE, heavy = true, black = true))
+                    addView(text("  " + Settings.weatherName, 16f, Color.rgb(200, 206, 215), bold = true))
                 }
                 sig.append("w${w.sky}${Math.round(w.temp)}$night")
             }
@@ -277,8 +277,8 @@ object StatusOverlay {
             corner = cn
         } else runCatching { wm.updateViewLayout(root, lp) }
         occupiesTopRight = cn == 0
-        topReserve = if (band && top) 36 else if (cn == 0) 62 else 0
-        bottomReserve = if (band && !top) 36 else if (cn == 2) 62 else 0
+        topReserve = if (band && top) 44 else if (cn == 0) 62 else 0
+        bottomReserve = if (band && !top) 44 else if (cn == 2) 62 else 0
     }
 
     private fun remove() {
