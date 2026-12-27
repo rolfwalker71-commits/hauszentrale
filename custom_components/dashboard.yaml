@@ -5,3 +5,4 @@ strategy:
   type: custom:hauszentrale
   # weather: weather.forecast_home   # ohne Angabe: der erste Wetter-Eintrag
   # hide: [handys, internet]          # Karten weglassen
+  # columns: 3                       # höchstens so viele Spalten

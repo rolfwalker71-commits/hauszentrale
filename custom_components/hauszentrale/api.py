@@ -298,6 +298,7 @@ class Shift:
     start: datetime | None  # None: whole day
     end: datetime | None
     color: str | None
+    image: str | None = None
 
 
 def shift_link(text: str) -> str | None:
@@ -314,7 +315,7 @@ def shift_link(text: str) -> str | None:
     return None
 
 
-def parse_shifts(body: str) -> list[Shift]:
+def parse_shifts(body: str, origin: str = "") -> list[Shift]:
     days = _json(body, "Schichtklar").get("days")
     if not isinstance(days, list):
         raise ApiError("Schichtklar: unerwartete Antwort")
@@ -324,6 +325,12 @@ def parse_shifts(body: str) -> list[Shift]:
             return time.fromisoformat(v)
         except (TypeError, ValueError):
             return None
+
+    def picture(sh: dict[str, Any]) -> str | None:
+        p = sh.get("thumb") or sh.get("image")
+        if not isinstance(p, str) or not p:
+            return None
+        return origin + p if p.startswith("/") else p if p.startswith(("https://", "http://")) else None
 
     out = []
     for d in days:
@@ -340,12 +347,12 @@ def parse_shifts(body: str) -> list[Shift]:
         if a and b and sh.get("allDay") is not True:
             start = datetime.combine(day, a, ZURICH)
             end = datetime.combine(day + timedelta(days=b <= a), b, ZURICH)
-        out.append(Shift(day, (sh.get("name") or "").strip() or code or "Schicht", code, start, end, sh.get("color")))
+        out.append(Shift(day, (sh.get("name") or "").strip() or code or "Schicht", code, start, end, sh.get("color"), picture(sh)))
     return sorted(out, key=lambda s: s.date)
 
 
 async def shifts(session: aiohttp.ClientSession, link: str) -> list[Shift]:
-    return parse_shifts(await _get(session, link, "Schichtklar"))
+    return parse_shifts(await _get(session, link, "Schichtklar"), "/".join(link.split("/", 3)[:3]))
 
 
 # --- hockey (own hockey app, «gameday» view) ------------------------------------------------------------------------

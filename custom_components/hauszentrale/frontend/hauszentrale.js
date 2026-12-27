@@ -48,7 +48,7 @@ document.head.appendChild(Object.assign(document.createElement("style"), {
 
 const BASE = `
   :host{display:block;height:100%}
-  ha-card{height:100%;box-sizing:border-box;overflow:hidden;container-type:inline-size;color:var(--primary-text-color);
+  ha-card{display:block;height:100%;box-sizing:border-box;overflow:hidden;container-type:inline-size;color:var(--primary-text-color);
     --soft:color-mix(in srgb,var(--primary-text-color) 7%,transparent);--line:color-mix(in srgb,var(--primary-text-color) 12%,transparent);
     --ok:#2e9e68;--bad:#d2453a;--mid:#d98a1f}
   .in{padding:16px 18px 14px}
@@ -258,6 +258,8 @@ class Shift extends HzCard {
     .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
     .d{padding:11px 13px;border-radius:10px;background:color-mix(in srgb,var(--c) 18%,transparent)}
     .d .num{font-size:30px;margin:7px 0 3px;overflow-wrap:anywhere}.d small{font-size:13px;line-height:17px;display:block}
+    .pic{display:flex;align-items:center;gap:11px}.pic img{width:60px;height:60px;flex:none;border-radius:12px;object-fit:cover}.pic .abbr{display:none}
+    .pic+.num{margin:11px 0 0}
     .week{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:12px;line-height:16px}
     .week div{padding:6px 0 7px;border-radius:8px;background:var(--soft);min-width:0}
     .week b{display:block;margin:5px auto 0;width:calc(100% - 8px);border-radius:5px;padding:2px 0;background:color-mix(in srgb,var(--c) 26%,transparent);overflow:hidden;white-space:nowrap;font-weight:600}`;
@@ -269,7 +271,10 @@ class Shift extends HzCard {
     const up = at(h, ID.shift).upcoming ?? [], base = utc(local(h).day);
     const day = (i) => new Date(+base + i * 864e5).toISOString().slice(0, 10);
     const on = (i) => up.find((s) => s.date === day(i));
-    const big = [0, 1].map((i) => { const s = on(i); return `<div class="d" style="--c:${hue(s?.color)}"><small class="m">${i ? "Morgen" : "Heute"}</small><div class="num">${esc(s?.name ?? "Frei")}</div><small>${s ? hours(h, s) : "keine Schicht"}</small></div>`; }).join("");
+    const big = [0, 1].map((i) => {
+      const s = on(i), label = `<small class="m">${i ? "Morgen" : "Heute"}</small>`, name = `<div class="num">${esc(s?.name ?? "Frei")}</div>`, time = `<small>${s ? hours(h, s) : "keine Schicht"}</small>`;
+      return `<div class="d" style="--c:${hue(s?.color)}">${s?.image ? `<div class="pic"><img src="${esc(s.image)}" alt="" referrerpolicy="no-referrer"><div>${label}${time}</div></div>${name}` : label + name + time}</div>`;
+    }).join("");
     const week = [2, 3, 4, 5, 6, 7, 8].map((i) => { const s = on(i); return `<div title="${esc(s ? `${s.name} ${hours(h, s)}` : "frei")}"><span class="m">${wd(day(i))}</span><br>${+day(i).slice(8)}.${s ? `<b style="--c:${hue(s.color)}">${esc(s.code || s.name)}</b>` : `<b style="--c:transparent">–</b>`}</div>`; }).join("");
     return `<div class="in">${head("mdi:briefcase-clock", title)}<div class="two">${big}</div><div class="week">${week}</div></div>`;
   }
@@ -497,7 +502,7 @@ class Agenda extends HzCard {
   set hass(h) {
     const old = this._hass, ids = this._config ? Agenda.ids(h, this._config) : [];
     super.hass = h;
-    if (!this._at || Date.now() - this._at > 6e5 || ids.some((id) => old?.states[id] !== h.states[id])) this._load(ids);
+    if (!this._at || Date.now() - this._at > 6e5 || ids.some((id) => old?.states[id] !== h.states[id])) this.ready = this._load(ids).catch(() => {});
   }
   async _load(ids) {
     this._at = Date.now();
@@ -654,24 +659,73 @@ for (const [key, cls, name, description] of CARDS) {
   window.customCards.push({ type: `hauszentrale-${key}`, name: `Hauszentrale: ${name}`, description, preview: true });
 }
 
+/** Columns the sections view has room for; the limits are a little high, as one too many would wrap. */
+function columnsFor(h) {
+  const w = window.innerWidth - (h.dockedSidebar === "docked" && window.innerWidth > 870 ? 256 : 0);
+  return w >= 1450 ? 4 : w >= 1100 ? 3 : w >= 750 ? 2 : 1;
+}
+
+/** Real heights of the cards at the width of a column. */
+async function measure(h, cards, width) {
+  const box = document.createElement("div");
+  box.style.cssText = `position:absolute;visibility:hidden;left:-9999px;top:0;width:${width}px`;
+  document.body.append(box);
+  try {
+    const els = cards.map((c) => {
+      const el = document.createElement(c.type.slice(7));
+      el.style.height = "auto";
+      el.setConfig(c);
+      el.hass = h;
+      box.append(el);
+      return el;
+    });
+    // the calendar card asks for its events first
+    await Promise.race([Promise.all(els.map((el) => el.ready)), new Promise((ok) => setTimeout(ok, 2500))]);
+    return els.map((el) => el.offsetHeight || 300);
+  } finally { box.remove(); }
+}
+
+/** Spreads the cards so that the columns end at about the same height; the first ones stay on top. */
+function spread(cards, heights, n) {
+  const GAP = 8, order = cards.map((_, i) => i), top = order.slice(0, n), rest = order.slice(n).sort((x, y) => heights[y] - heights[x]);
+  const sums = top.map((i) => heights[i]), at = new Array(cards.length);
+  top.forEach((i, c) => { at[i] = c; });
+  let best = Infinity, found = null, tries = 0;
+  const go = (k) => {
+    if (tries++ > 200000) return;
+    if (k === rest.length) {
+      const cost = sums.reduce((t, v) => t + v * v, 0);
+      if (cost < best) { best = cost; found = [...at]; }
+      return;
+    }
+    // shortest column first: a good answer comes early, even if not everything can be tried
+    for (const c of sums.map((_, c) => c).sort((x, y) => sums[x] - sums[y])) {
+      sums[c] += heights[rest[k]] + GAP; at[rest[k]] = c;
+      go(k + 1);
+      sums[c] -= heights[rest[k]] + GAP;
+    }
+  };
+  go(0);
+  return top.map((_, c) => cards.filter((_, i) => found[i] === c));
+}
+
 /** `strategy: {type: custom:hauszentrale}`: the whole dashboard from what is set up. */
 class Dashboard extends HTMLElement {
   static async generate(config, h) {
     const hide = new Set(config.hide ?? []);
-    const card = (key, more = {}) => ({ type: `custom:hauszentrale-${key}`, ...more });
-    const pick = (...list) => list.filter(([key, there]) => there && !hide.has(key)).map(([key]) => card(key));
-    const boards = hide.has("abfahrten") ? [] : Object.keys(h.states).filter((k) => k.startsWith(BOARD)).sort();
-    const dates = pick(["schicht", has(h, ID.shift)], ["abfuhr", has(h, ID.waste)], ["warnungen", has(h, ID.level) || has(h, ID.civil)]);
-    const home = pick(["termine", Agenda.ids(h).length], ["lampen", Lamps.ids(h).length], ["handys", Phones.any(h)]);
-    const top = [dates, home, pick(["hockey", has(h, ID.game)])].filter((c) => c.length);
-    // every stop has a column of its own as long as there is room
-    if (top.length + boards.length > 4) top.push(boards.map((entity) => card("abfahrten", { entity, rows: Math.max(4, Math.floor(10 / boards.length)) })));
-    else top.push(...boards.map((entity) => [card("abfahrten", { entity })]));
-    const lab = [[pick(["proxmox", devicesOf(h, "proxmoxve").length]), 2], [pick(["synology", devicesOf(h, "synology_dsm").length]), 1], [pick(["internet", Internet.box(h)]), 1]];
-    const max = Math.min(4, Math.max(1, top.length, lab.reduce((n, [c, w]) => n + (c.length ? w : 0), 0)));
-    const sections = [...top.map((c) => [c, 1]), ...lab].filter(([c]) => c.length).map(([cards, span]) => ({ type: "grid", column_span: Math.min(span, max), cards }));
-    if (!hide.has("panorama")) sections.unshift({ type: "grid", column_span: max, cards: [card("panorama", config.weather ? { weather: config.weather } : {})] });
-    return { title: "Hauszentrale", views: [{ title: "Hauszentrale", path: "hauszentrale", type: "sections", max_columns: max, dense_section_placement: true, sections }] };
+    const boards = Object.keys(h.states).filter((k) => k.startsWith(BOARD)).sort().map((entity) => ["abfahrten", true, { entity, rows: 5 }]);
+    // by importance: the first ones are at the top of the columns
+    const cards = [
+      ["schicht", has(h, ID.shift)], ["termine", Agenda.ids(h).length], ["hockey", has(h, ID.game)], ...boards.slice(0, 1), ["abfuhr", has(h, ID.waste)],
+      ["lampen", Lamps.ids(h).length], ...boards.slice(1), ["warnungen", has(h, ID.level) || has(h, ID.civil)], ["handys", Phones.any(h)],
+      ["proxmox", devicesOf(h, "proxmoxve").length], ["synology", devicesOf(h, "synology_dsm").length], ["internet", Internet.box(h)],
+    ].filter(([key, there]) => there && !hide.has(key)).map(([key, , more]) => ({ type: `custom:hauszentrale-${key}`, ...more }));
+    const fit = columnsFor(h), n = Math.max(1, Math.min(fit, config.columns ?? 4, cards.length));
+    const width = Math.min(500, (window.innerWidth - (h.dockedSidebar === "docked" ? 256 : 0) - 32 * (n + 1)) / n);
+    const columns = n === 1 ? [cards] : spread(cards, await measure(h, cards, width), n);
+    const sections = columns.filter((c) => c.length).map((c) => ({ type: "grid", cards: c }));
+    if (!hide.has("panorama")) sections.unshift({ type: "grid", column_span: n, cards: [{ type: "custom:hauszentrale-panorama", ...(config.weather ? { weather: config.weather } : {}) }] });
+    return { title: "Hauszentrale", views: [{ title: "Hauszentrale", path: "hauszentrale", type: "sections", max_columns: n, sections }] };
   }
 }
 if (!customElements.get("ll-strategy-dashboard-hauszentrale")) {
