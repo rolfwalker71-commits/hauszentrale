@@ -184,7 +184,7 @@ object StatusOverlay {
             bandClock = LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 addView(text("%02d:%02d".format(now.hour, now.minute), 28f, Color.WHITE, bold = true))
-                addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 15f, Color.rgb(225, 229, 235), bold = true))
+                addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 16f, Color.rgb(225, 229, 235), bold = true))
             }
             sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
             HouseMonitor.state.value.weather?.let { w ->
