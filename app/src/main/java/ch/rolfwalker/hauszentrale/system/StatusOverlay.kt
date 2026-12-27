@@ -182,20 +182,18 @@ object StatusOverlay {
         if (band && Settings.statusClock) {
             val now = java.time.LocalDateTime.now()
             bandClock = LinearLayout(app).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 addView(text("%02d:%02d".format(now.hour, now.minute), 28f, Color.WHITE, bold = true))
                 addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 16f, Color.rgb(225, 229, 235), bold = true))
-                baselineAlignedChildIndex = 0   // only once the child is there
             }
             sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
             HouseMonitor.state.value.weather?.let { w ->
                 val night = w.sunrise != null && w.sunset != null && (now.isBefore(w.sunrise) || now.isAfter(w.sunset))
                 bandWeather = LinearLayout(app).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
-                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(26f))) }, LinearLayout.LayoutParams(dp(26f), dp(26f)).apply { gravity = Gravity.CENTER_VERTICAL })
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(26f))) }, LinearLayout.LayoutParams(dp(26f), dp(26f)))
                     addView(text(" " + Math.round(w.temp) + "°", 26f, Color.WHITE, bold = true))
                     addView(text("  " + Settings.weatherName, 16f, Color.rgb(200, 206, 215), bold = true))
-                    baselineAlignedChildIndex = 1
                 }
                 sig.append("w${w.sky}${Math.round(w.temp)}$night")
             }
@@ -243,15 +241,15 @@ object StatusOverlay {
             // dark, half transparent band over the whole width; the content sits inside the TV safe area (overscan)
             root.setBackgroundColor(Color.argb(150, 0, 0, 0))
             val shift = dp(listOf(0f, 4f, 8f, 4f, 0f)[drift])
-            root.setPadding(dp(48f) + shift, dp(if (top) 5f else 1f), dp(48f) - shift, dp(if (top) 1f else 5f))
-            // clock/date on the left and temperature/place on the right stand on the same baseline
-            bandClock?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.TOP }) }
+            root.setPadding(dp(48f) + shift, dp(3f), dp(48f) - shift, dp(3f))
+            // everything sits on the middle line of the band
+            bandClock?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
             root.addView(LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                 items.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(8f) }) }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12f); marginEnd = dp(12f) })
             bandMoon?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(18f) }) }
-            bandWeather?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.TOP }) }
+            bandWeather?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
         } else {
             root.background = null; root.setPadding(0, 0, 0, 0)
             items.forEachIndexed { i, v -> root.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(6f) }) }
@@ -360,7 +358,7 @@ object StatusOverlay {
     }
 
     private fun text(s: String, size: Float, color: Int, bold: Boolean = false, heavy: Boolean = false) = TextView(app).apply {
-        text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, if (inBand) size * TEKO_SCALE else size); setTextColor(color); includeFontPadding = false
+        text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, if (inBand) size * TEKO_SCALE - 2f else size); setTextColor(color); includeFontPadding = false
         // one line, never broken at the colon of the time
         isSingleLine = true; maxLines = 1
         typeface = ResourcesCompat.getFont(app, if (inBand) R.font.teko_medium else if (bold) R.font.barlow_bold else R.font.barlow_medium)
