@@ -24,4 +24,17 @@ Einstellungen → Geräte & Dienste → Integration hinzufügen → «Hauszentra
 
 Link und Anmeldungen speichert Home Assistant unverschlüsselt in seiner eigenen Konfiguration (und damit auch in Backups). Die Hockey-PIN wird nicht gespeichert.
 
-Ein fertiges Dashboard steht in [`dashboard.yaml`](dashboard.yaml).
+## Dashboard
+
+Die Integration bringt eigene Karten und ein fertiges Dashboard mit, weitere Karten aus HACS braucht es nicht. Einrichten: [`dashboard.yaml`](dashboard.yaml) in den Raw-Konfigurationseditor eines neuen Dashboards kopieren. Es zeigt nur, was eingerichtet ist, und passt sich Handy, Tablet und Dunkelmodus an.
+
+Einzelne Karten für eigene Dashboards (auch in der Kartenauswahl unter «Hauszentrale»):
+
+| Karte | Inhalt | Optionen |
+|---|---|---|
+| `custom:hauszentrale-panorama` | Uhr, Wetter, Pässe, aktuelle Hinweise | `weather` |
+| `custom:hauszentrale-abfuhr` | nächste Abfuhr und weitere Termine | `rows` |
+| `custom:hauszentrale-schicht` | heute, morgen und die Woche | `title` |
+| `custom:hauszentrale-warnungen` | MeteoSchweiz und Alertswiss | |
+| `custom:hauszentrale-abfahrten` | eine Haltestelle | `entity`, `rows` |
+| `custom:hauszentrale-hockey` | Spiel, Rang, Tabelle, nächste Spiele | `games` |

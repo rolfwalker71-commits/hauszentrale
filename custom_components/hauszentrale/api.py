@@ -362,6 +362,8 @@ class Hockey:
     games: list[dict[str, Any]] = field(default_factory=list)
     rank: int | None = None
     points: int | None = None
+    standings: list[dict[str, Any]] = field(default_factory=list)
+    form: list[str] = field(default_factory=list)
 
     @property
     def status(self) -> str:
@@ -407,7 +409,10 @@ def game_time(g: dict[str, Any]) -> datetime | None:
 def parse_hockey(body: str) -> Hockey:
     o = _json(body, "Hockey")
     team = o.get("team") or {}
-    return Hockey(o.get("mode"), team.get("name"), team.get("logo"), o.get("game"), o.get("games") or [], o.get("rank"), o.get("points"))
+    return Hockey(
+        o.get("mode"), team.get("name"), team.get("logo"), o.get("game"), o.get("games") or [], o.get("rank"), o.get("points"),
+        o.get("standings") or [], o.get("form") or [],
+    )
 
 
 async def hockey(session: aiohttp.ClientSession, base: str, team: str, device: str) -> Hockey:

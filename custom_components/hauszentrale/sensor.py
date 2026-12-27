@@ -161,7 +161,7 @@ class _Hockey(HzEntity[HockeySource], SensorEntity):
 class HockeyStatus(_Hockey):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["none", "scheduled", "live", "intermission", "finished"]
-    _unrecorded_attributes = frozenset({"game", "games"})
+    _unrecorded_attributes = frozenset({"game", "games", "standings", "form"})
 
     def __init__(self, source: HockeySource) -> None:
         super().__init__(source, "game_status")
@@ -173,7 +173,7 @@ class HockeyStatus(_Hockey):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         d = self.coordinator.data
-        return {"team": d.team, "game": d.game, "games": d.games[:6]} if d else {}
+        return {"team": d.team, "game": d.game, "games": d.games[:6], "standings": d.standings, "form": d.form} if d else {}
 
 
 class HockeyScore(_Hockey):
