@@ -182,18 +182,20 @@ object StatusOverlay {
         if (band && Settings.statusClock) {
             val now = java.time.LocalDateTime.now()
             bandClock = LinearLayout(app).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
                 addView(text("%02d:%02d".format(now.hour, now.minute), 28f, Color.WHITE, bold = true))
                 addView(text("   " + DAYS[now.dayOfWeek.value - 1] + " %02d.%02d.%d".format(now.dayOfMonth, now.monthValue, now.year), 16f, Color.rgb(225, 229, 235), bold = true))
+                baselineAlignedChildIndex = 0   // only once the child is there
             }
             sig.append("c${now.hour}${now.minute}${now.dayOfMonth}")
             HouseMonitor.state.value.weather?.let { w ->
                 val night = w.sunrise != null && w.sunset != null && (now.isBefore(w.sunrise) || now.isAfter(w.sunset))
                 bandWeather = LinearLayout(app).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(26f))) }, LinearLayout.LayoutParams(dp(26f), dp(26f)))
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.TOP
+                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(26f))) }, LinearLayout.LayoutParams(dp(26f), dp(26f)).apply { gravity = Gravity.CENTER_VERTICAL })
                     addView(text(" " + Math.round(w.temp) + "°", 26f, Color.WHITE, bold = true))
                     addView(text("  " + Settings.weatherName, 16f, Color.rgb(200, 206, 215), bold = true))
+                    baselineAlignedChildIndex = 1
                 }
                 sig.append("w${w.sky}${Math.round(w.temp)}$night")
             }
@@ -242,13 +244,14 @@ object StatusOverlay {
             root.setBackgroundColor(Color.argb(150, 0, 0, 0))
             val shift = dp(listOf(0f, 4f, 8f, 4f, 0f)[drift])
             root.setPadding(dp(48f) + shift, dp(if (top) 5f else 1f), dp(48f) - shift, dp(if (top) 1f else 5f))
-            bandClock?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
+            // clock/date on the left and temperature/place on the right stand on the same baseline
+            bandClock?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.TOP }) }
             root.addView(LinearLayout(app).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                 items.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(8f) }) }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(12f); marginEnd = dp(12f) })
             bandMoon?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(18f) }) }
-            bandWeather?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
+            bandWeather?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.TOP }) }
         } else {
             root.background = null; root.setPadding(0, 0, 0, 0)
             items.forEachIndexed { i, v -> root.addView(v, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { if (i > 0) marginStart = dp(6f) }) }
@@ -344,11 +347,28 @@ object StatusOverlay {
         content()
     }
 
-    private fun text(s: String, size: Float, color: Int, bold: Boolean = false, heavy: Boolean = false, black: Boolean = false) = TextView(app).apply {
-        text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, size); setTextColor(color); includeFontPadding = false
+    /** In the band everything is set in Teko: tall and narrow, so it needs a larger size for the same presence. */
+    private const val TEKO_SCALE = 1.45f
+
+    /** Teko brings a lot of empty room below the letters: line only as high as the digits plus [room] (share of the size) above and below. */
+    private class TightLine(private val paint: android.graphics.Paint, private val room: Float) : android.text.style.LineHeightSpan {
+        override fun chooseHeight(t: CharSequence?, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: android.graphics.Paint.FontMetricsInt) {
+            val r = android.graphics.Rect(); paint.getTextBounds("0", 0, 1, r)
+            val d = (paint.textSize * room).toInt()
+            fm.ascent = r.top - d; fm.top = fm.ascent; fm.descent = d; fm.bottom = d
+        }
+    }
+
+    private fun text(s: String, size: Float, color: Int, bold: Boolean = false, heavy: Boolean = false) = TextView(app).apply {
+        text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, if (inBand) size * TEKO_SCALE else size); setTextColor(color); includeFontPadding = false
         // one line, never broken at the colon of the time
         isSingleLine = true; maxLines = 1
-        typeface = ResourcesCompat.getFont(app, if (black) R.font.barlow_black else if (bold) R.font.barlow_bold else R.font.barlow_medium)
+        typeface = ResourcesCompat.getFont(app, if (inBand) R.font.teko_medium else if (bold) R.font.barlow_bold else R.font.barlow_medium)
+        if (inBand) {
+            // clock and temperature have only digits; other texts need room for g, p and y
+            isFallbackLineSpacing = false
+            text = android.text.SpannableString(s).apply { setSpan(TightLine(paint, if (size > 20f) 0.05f else 0.2f), 0, length, 0) }
+        }
         // heavier than the bold font: for the clock and temperature over bright films
         if (heavy) paint.isFakeBoldText = true
         setShadowLayer(4f, 0f, 1f, Color.argb(160, 0, 0, 0))
