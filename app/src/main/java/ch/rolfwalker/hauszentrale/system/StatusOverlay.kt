@@ -191,7 +191,7 @@ object StatusOverlay {
                 val night = w.sunrise != null && w.sunset != null && (now.isBefore(w.sunrise) || now.isAfter(w.sunset))
                 bandWeather = LinearLayout(app).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(26f))) }, LinearLayout.LayoutParams(dp(26f), dp(26f)))
+                    addView(ImageView(app).apply { setImageBitmap(WeatherGlyph.draw(w.sky, night, dp(22f))) }, LinearLayout.LayoutParams(dp(22f), dp(22f)))
                     addView(text(" " + Math.round(w.temp) + "°", 26f, Color.WHITE, bold = true))
                     addView(text("  " + Settings.weatherName, 16f, Color.rgb(200, 206, 215), bold = true))
                 }
@@ -241,7 +241,7 @@ object StatusOverlay {
             // dark, half transparent band over the whole width; the content sits inside the TV safe area (overscan)
             root.setBackgroundColor(Color.argb(150, 0, 0, 0))
             val shift = dp(listOf(0f, 4f, 8f, 4f, 0f)[drift])
-            root.setPadding(dp(48f) + shift, dp(3f), dp(48f) - shift, dp(3f))
+            root.setPadding(dp(48f) + shift, dp(2f), dp(48f) - shift, dp(2f))
             // everything sits on the middle line of the band
             bandClock?.let { root.addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
             root.addView(LinearLayout(app).apply {
@@ -346,7 +346,7 @@ object StatusOverlay {
     }
 
     /** In the band everything is set in Teko: tall and narrow, so it needs a larger size for the same presence. */
-    private const val TEKO_SCALE = 1.45f
+    private const val TEKO_SCALE = 1.28f
 
     /** Teko brings a lot of empty room below the letters: line only as high as the digits plus [room] (share of the size) above and below. */
     private class TightLine(private val paint: android.graphics.Paint, private val room: Float) : android.text.style.LineHeightSpan {
@@ -361,7 +361,7 @@ object StatusOverlay {
         text = s; setTextSize(TypedValue.COMPLEX_UNIT_SP, if (inBand) size * TEKO_SCALE - 2f else size); setTextColor(color); includeFontPadding = false
         // one line, never broken at the colon of the time
         isSingleLine = true; maxLines = 1
-        typeface = ResourcesCompat.getFont(app, if (inBand) R.font.teko_medium else if (bold) R.font.barlow_bold else R.font.barlow_medium)
+        typeface = ResourcesCompat.getFont(app, if (inBand) R.font.teko_regular else if (bold) R.font.barlow_bold else R.font.barlow_medium)
         if (inBand) {
             // clock and temperature have only digits; other texts need room for g, p and y
             isFallbackLineSpacing = false
@@ -373,7 +373,8 @@ object StatusOverlay {
     }
 
     private fun logo(url: String?): ImageView? {
-        val bmp = ch.rolfwalker.hauszentrale.net.Logos.sharp(url, dp(22f)) ?: return null
-        return ImageView(app).apply { setImageBitmap(bmp); layoutParams = LinearLayout.LayoutParams(dp(22f), dp(22f)) }
+        val size = dp(if (inBand) 20f else 22f)
+        val bmp = ch.rolfwalker.hauszentrale.net.Logos.sharp(url, size) ?: return null
+        return ImageView(app).apply { setImageBitmap(bmp); layoutParams = LinearLayout.LayoutParams(size, size) }
     }
 }
