@@ -84,7 +84,7 @@ fun FlightBoard(icao: String, tv: Boolean, onPick: (BoardRow) -> Unit, modifier:
                 Text(
                     "${b.name} (${b.icao}) · live aus dem Luftraum um den Flughafen, kein Flugplan" +
                         (b.at?.let { " · Stand ${Fmt.clock(it)}" } ?: "") + (if (error != null) " · $error" else "") +
-                        " · orange Zeiten: Schätzung von Flightradar24",
+                        " · orange Zeiten: Flightradar24 (Landeschätzung, echte Startzeit)",
                     fontSize = 11.sp, color = Hz.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -159,6 +159,8 @@ data class FlightState(
     val homeLon: Double = 0.0,
     /** Favourite callsign → the aircraft while it flies, null when it is not in the air; missing = not checked yet. */
     val favorites: Map<String, Plane?> = emptyMap(),
+    /** Flightradar24 times of the favourites in the air (take-off, arrival estimate), by callsign. */
+    val favTimes: Map<String, FlightExtra> = emptyMap(),
     /** The place the live view looks at instead of the house (e.g. an airport), or null for home. */
     val area: Flights.Area? = null,
 )
@@ -206,6 +208,10 @@ object Flights {
     private var favJob: Job? = null
     /** Favourite → when it was last seen in the air (a new note only after 30 minutes without). */
     private val favSeen = mutableMapOf<String, Long>()
+    /** Favourite → when its Flightradar24 times were last asked (they cost credits: every 15 minutes, 5 near landing). */
+    private val favAsked = mutableMapOf<String, Long>()
+    /** Favourite → it was in the air at the last check, so seeing it on the ground means it has landed. */
+    private val favAir = mutableMapOf<String, Boolean>()
 
     val configured: Boolean get() = Settings.flightServer.isNotBlank() && Secrets.has(Secrets.FLIGHT_TOKEN)
 
@@ -407,29 +413,67 @@ object Flights {
         try {
             for (cs in Settings.flightFavorites) {
                 val res = runCatching { get("/api/flight/$cs") }.getOrElse { continue }
-                val plane = res?.a("aircraft")?.mapNotNull { runCatching { plane(it.jsonObject) }.getOrNull() }?.firstOrNull { !it.onGround }
+                val found = res?.a("aircraft")?.mapNotNull { runCatching { plane(it.jsonObject) }.getOrNull() }.orEmpty()
+                val plane = found.firstOrNull { !it.onGround }
                 _state.value = _state.value.copy(favorites = _state.value.favorites + (cs to plane))
+                val now = System.currentTimeMillis()
                 if (plane != null) {
-                    val now = System.currentTimeMillis()
+                    val known = _state.value.favTimes[cs]
+                    val nearLanding = known?.eta?.let { it - now < 25 * 60_000 } == true
+                    val asked = favAsked[cs]
+                    if (asked == null || now - asked > (if (nearLanding) 5 else 15) * 60_000) {
+                        favAsked[cs] = now
+                        extra(plane)?.let { _state.value = _state.value.copy(favTimes = _state.value.favTimes + (cs to it)) }
+                    }
                     val last = favSeen[cs]
                     favSeen[cs] = now
-                    if (last == null || now - last > 30 * 60_000) noteFavorite(plane)
+                    if (last == null || now - last > 30 * 60_000) noteFavorite(plane, timesLine(_state.value.favTimes[cs]))
+                } else {
+                    val ground = found.firstOrNull { it.onGround }
+                    if (favAir[cs] == true && ground != null) noteLanded(ground, _state.value.favTimes[cs])
+                    if (ground != null || found.isEmpty()) {
+                        favAsked.remove(cs)
+                        _state.value = _state.value.copy(favTimes = _state.value.favTimes - cs)
+                    }
                 }
+                favAir[cs] = plane != null
                 delay(2_000)
             }
         } finally { favLock.unlock() }
     }
 
-    private fun noteFavorite(p: Plane) {
+    private val hhmm = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+    private fun clock(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).format(hhmm)
+
+    /** «Gestartet 13:07 (Piste 32) · Ankunft ca. 14:35 in SFO» from Flightradar24; null when it said nothing. */
+    fun timesLine(x: FlightExtra?): String? {
+        if (x == null) return null
+        val start = x.takeoff?.let { "Gestartet ${clock(it)}" + (x.runwayTakeoff?.let { r -> " (Piste $r)" } ?: "") }
+        val dest = x.toActual ?: x.to
+        val arrive = x.eta?.let { "Ankunft ca. ${clock(it)}" + (dest?.let { d -> " in $d" } ?: "") }
+        val diverted = x.toActual?.let { "umgeleitet" }
+        return listOfNotNull(start, arrive, diverted).joinToString(" · ").ifEmpty { null }
+    }
+
+    private fun noteFavorite(p: Plane, times: String?) {
         if (!::app.isInitialized || !Settings.overlay) return
-        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) showCard(p, true)
+        if (ch.rolfwalker.hauszentrale.system.Device.isTv(app) && ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) showCard(p, true, times = times)
+    }
+
+    /** A favourite seen in the air before is now on the ground. */
+    private fun noteLanded(p: Plane, x: FlightExtra?) {
+        if (!::app.isInitialized || !Settings.overlay) return
+        if (!ch.rolfwalker.hauszentrale.system.Device.isTv(app) || !ch.rolfwalker.hauszentrale.system.Device.canDrawOverlays(app)) return
+        val where = x?.toActual ?: x?.to ?: p.toName ?: p.to
+        val line = listOfNotNull("Gelandet um ${clock(System.currentTimeMillis())}" + (where?.let { " in $it" } ?: ""), x?.takeoff?.let { "gestartet ${clock(it)}" }).joinToString(" · ")
+        showCard(p, true, label = "FAVORIT GELANDET", times = line)
     }
 
     /** The card over running apps, with a photo of the aircraft when one comes within a few seconds. */
-    private fun showCard(p: Plane, favorite: Boolean) {
+    private fun showCard(p: Plane, favorite: Boolean, label: String? = null, times: String? = null) {
         scope.launch(Dispatchers.IO) {
             val photo = if (Settings.flightPhotos) runCatching { ch.rolfwalker.hauszentrale.net.PlanePhotos.fetch(p.hex, p.reg) }.getOrNull() else null
-            WarningOverlay.flight(app, p, favorite, photo)
+            WarningOverlay.flight(app, p, favorite, photo, label, times)
         }
     }
 
@@ -547,7 +591,7 @@ object Flights {
         if (stale && viewUsers > 0 && !staleFallback) synchronized(this) { staleFallback = true; update() }
         if (stale && staleFallback) return
         val target = snap.o("target")
-        _state.value = FlightState(true, if (stale) emptyList() else planes, at, radius, live, null, trails, target.d("lat") ?: 0.0, target.d("lon") ?: 0.0, _state.value.favorites, a)
+        _state.value = FlightState(true, if (stale) emptyList() else planes, at, radius, live, null, trails, target.d("lat") ?: 0.0, target.d("lon") ?: 0.0, _state.value.favorites, _state.value.favTimes, a)
         if (!stale && a == null) note(planes)
     }
 

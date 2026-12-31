@@ -413,7 +413,8 @@ fun FlightScreen(tv: Boolean, onBack: () -> Unit) {
                 val text = when {
                     cs !in st.favorites -> "$cs · wird geprüft"
                     fp == null -> "$cs · nicht in der Luft"
-                    else -> "$cs · unterwegs, ${Fmt.km(fp.distKm).substringBefore(" (")} ${compass(fp.bearing)}"
+                    else -> "$cs · unterwegs, ${Fmt.km(fp.distKm).substringBefore(" (")} ${compass(fp.bearing)}" +
+                        (ch.rolfwalker.hauszentrale.home.Flights.timesLine(st.favTimes[cs])?.let { " · $it" } ?: "")
                 }
                 Row(
                     Modifier.background(if (fp != null) Hz.accent.copy(alpha = 0.18f) else Color(0x14FFFFFF), RoundedCornerShape(50)).border(1.dp, if (fp != null) Hz.accent.copy(alpha = 0.6f) else Color(0x30FFFFFF), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 4.dp),

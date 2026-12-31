@@ -137,15 +137,16 @@ object WarningOverlay {
     }
 
     /** An aircraft worth a look: teal card, 10 seconds. */
-    fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false, photo: ch.rolfwalker.hauszentrale.net.PlanePhotos.Photo? = null) {
+    fun flight(ctx: Context, p: ch.rolfwalker.hauszentrale.home.Plane, favorite: Boolean = false, photo: ch.rolfwalker.hauszentrale.net.PlanePhotos.Photo? = null, labelText: String? = null, times: String? = null) {
         if (!Settings.overlay) return
         val now = java.time.LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm"))
-        val label = if (favorite) "FAVORIT UNTERWEGS" else p.special?.uppercase() ?: "ÜBER DEM HAUS"
+        val label = labelText ?: if (favorite) "FAVORIT UNTERWEGS" else p.special?.uppercase() ?: "ÜBER DEM HAUS"
         val title = listOfNotNull(p.label, p.airline?.takeIf { it != p.label }).joinToString(" · ")
         val detail = listOfNotNull(
             p.route?.let { r -> listOfNotNull(p.fromName, p.toName).takeIf { it.size == 2 }?.joinToString(" → ") ?: r },
             p.typeName ?: p.type,
-            listOfNotNull(p.altM?.let { ch.rolfwalker.hauszentrale.ui.Fmt.altitude(it) }, ch.rolfwalker.hauszentrale.ui.Fmt.km(p.distKm) + " " + ch.rolfwalker.hauszentrale.ui.compassName(p.bearing) + " von zu Hause").joinToString(" · "),
+            times,
+            listOfNotNull(p.altM?.takeIf { !p.onGround }?.let { ch.rolfwalker.hauszentrale.ui.Fmt.altitude(it) }, ch.rolfwalker.hauszentrale.ui.Fmt.km(p.distKm) + " " + ch.rolfwalker.hauszentrale.ui.compassName(p.bearing) + " von zu Hause").joinToString(" · "),
         ).joinToString("\n")
         val ms = if (photo != null) 15_000L else if (favorite) 15_000L else 10_000L
         place(ctx, ms) { build(ctx, label, now, title, detail, listOfNotNull(photo?.credit, "Live: Home-Taste → Flüge").joinToString("\n"), if (favorite) Color.rgb(242, 165, 65) else if (p.alarm) Color.rgb(255, 90, 80) else Color.rgb(79, 209, 197), if (favorite) Color.rgb(255, 205, 140) else if (p.alarm) Color.rgb(255, 170, 160) else Color.rgb(150, 235, 225), ms, photo = photo?.bitmap) }
